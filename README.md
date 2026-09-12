@@ -33,26 +33,37 @@ El sistema adopta una **Arquitectura Cliente - Servidor Desacoplada (API REST)**
 ## Estructura del Proyecto
 
 ```text
-gestion-alquileres/
-├── backend/
-│   ├── app/
-│   │   ├── models/         # Entidades de dominio y ORM (Propiedad, Inquilino, Contrato, Pago)
-│   │   ├── services/       # Lógica de negocio (cálculo de deudas, conciliación, validaciones)
-│   │   ├── routes/         # Endpoints de la API REST (Blueprints)
-│   │   ├── config.py       # Configuraciones de entorno
-│   │   └── __init__.py     # Inicialización y Application Factory
-│   ├── requirements.txt    # Dependencias de Python
-│   ├── .env.example        # Plantilla de variables de entorno del servidor
-│   └── run.py              # Punto de entrada de la API
-│
-├── frontend/
-│   ├── src/
-│   │   ├── components/     # Componentes visuales reutilizables
-│   │   ├── pages/          # Vistas principales (Dashboard, Cobros, Directorio)
-│   │   ├── services/       # Clientes HTTP para consumo de la API
-│   │   └── App.jsx
-│   ├── package.json
-│   └── tailwind.config.js
-│
-├── .gitignore
-└── README.md
+backend/
+├── app/
+│   ├── __init__.py          # Fábrica de la aplicación (create_app)
+│   ├── config.py            # Configuración de entorno y MariaDB
+│   ├── models/              # Capa de datos (Propiedad, Inquilino, Contrato, Pago)
+│   │   ├── __init__.py
+│   │   ├── propiedad.py
+│   │   ├── inquilino.py
+│   │   ├── contrato.py
+│   │   └── pago.py
+│   ├── routes/              # Controladores / Endpoints (Blueprints)
+│   │   ├── __init__.py
+│   │   ├── propiedad_routes.py
+│   │   ├── inquilino_routes.py
+│   │   ├── contrato_routes.py
+│   │   └── pago_routes.py
+│   ├── services/            # Lógica de negocio (Cálculo de saldos, moras)
+│   │   ├── __init__.py
+│   │   ├── contrato_service.py
+│   │   └── pago_service.py
+│   ├── utils/               # Funciones auxiliares (respuestas estandarizadas, helpers)
+│   │   ├── __init__.py
+│   │   └── response_helper.py
+│   └── middlewares/         # Manejo global de excepciones y filtros
+│       ├── __init__.py
+│       └── error_handler.py
+├── tests/                   # Pruebas automatizadas (unitarias e integración)
+│   ├── unit/
+│   └── integration/
+├── venv/                    # Entorno virtual aislado
+├── .env                     # Variables locales
+├── .env.example
+├── requirements.txt         # Dependencias pip
+└── run.py                   # Entry point para ejecutar la API
