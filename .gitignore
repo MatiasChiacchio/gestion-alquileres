@@ -216,3 +216,43 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ==========================================
+# Frontend (Node / React / Vite / PWA)
+# ==========================================
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+dist/
+build/
+.output/
+
+# ==========================================
+# Entorno y Configuracion (Permitir template)
+# ==========================================
+# Permite versionar la plantilla de ejemplo de variables
+!.env.example
+
+# ==========================================
+# Bases de datos y volcados locales
+# ==========================================
+*.sql.gz
+*.dump
+*.backup
+
+# ==========================================
+# Archivos del Sistema Operativo
+# ==========================================
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ==========================================
+# IDEs (Descomentar para ignorar configuracion local)
+# ==========================================
+.idea/
+.vscode/
+*.sublime-project
+*.sublime-workspace
