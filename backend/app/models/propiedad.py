@@ -1,0 +1,36 @@
+"""Modelo de dominio Propiedad."""
+from datetime import datetime
+from decimal import Decimal
+
+from app import db
+
+
+class Propiedad(db.Model):
+    """Entidad de persistencia para una propiedad en alquiler."""
+
+    __tablename__ = "propiedades"
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    direccion = db.Column(db.String(255), nullable=False)
+    tipo = db.Column(db.String(50), nullable=True)
+    precio_base = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"))
+    estado = db.Column(db.String(20), nullable=False, default="disponible")
+    fecha_creacion = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    # Relación uno a muchos con contratos.
+    contratos = db.relationship("Contrato", back_populates="propiedad", lazy="select")
+
+    def __repr__(self) -> str:
+        """Representación legible de la propiedad."""
+        return f"<Propiedad {self.id} {self.direccion}>"
+
+    def to_dict(self) -> dict:
+        """Serializa la propiedad a diccionario apto para JSON."""
+        return {
+            "id": self.id,
+            "direccion": self.direccion,
+            "tipo": self.tipo,
+            "precio_base": float(self.precio_base) if self.precio_base is not None else None,
+            "estado": self.estado,
+            "fecha_creacion": self.fecha_creacion.isoformat() if self.fecha_creacion else None,
+        }

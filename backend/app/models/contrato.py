@@ -1,0 +1,47 @@
+"""Modelo de dominio Contrato."""
+from datetime import datetime
+
+from app import db
+
+
+class Contrato(db.Model):
+    """Entidad de persistencia para un contrato de alquiler."""
+
+    __tablename__ = "contratos"
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    propiedad_id = db.Column(db.Integer, db.ForeignKey("propiedades.id"), nullable=False)
+    inquilino_id = db.Column(db.Integer, db.ForeignKey("inquilinos.id"), nullable=False)
+    fecha_inicio = db.Column(db.Date, nullable=False)
+    fecha_fin = db.Column(db.Date, nullable=False)
+    monto_mensual = db.Column(db.Numeric(12, 2), nullable=False)
+    estado = db.Column(db.String(20), nullable=False, default="activo")
+    fecha_creacion = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    # Relaciones muchos a uno con propiedad e inquilino.
+    propiedad = db.relationship("Propiedad", back_populates="contratos", lazy="select")
+    inquilino = db.relationship("Inquilino", back_populates="contratos", lazy="select")
+    # Relación uno a muchos con pagos.
+    pagos = db.relationship(
+        "Pago",
+        back_populates="contrato",
+        lazy="select",
+        cascade="all, delete-orphan",
+    )
+
+    def __repr__(self) -> str:
+        """Representación legible del contrato."""
+        return f"<Contrato {self.id} propiedad={self.propiedad_id} inquilino={self.inquilino_id}>"
+
+    def to_dict(self) -> dict:
+        """Serializa el contrato a diccionario apto para JSON."""
+        return {
+            "id": self.id,
+            "propiedad_id": self.propiedad_id,
+            "inquilino_id": self.inquilino_id,
+            "fecha_inicio": self.fecha_inicio.isoformat() if self.fecha_inicio else None,
+            "fecha_fin": self.fecha_fin.isoformat() if self.fecha_fin else None,
+            "monto_mensual": float(self.monto_mensual) if self.monto_mensual is not None else None,
+            "estado": self.estado,
+            "fecha_creacion": self.fecha_creacion.isoformat() if self.fecha_creacion else None,
+        }
