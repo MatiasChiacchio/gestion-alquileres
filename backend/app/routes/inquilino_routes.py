@@ -1,0 +1,77 @@
+"""Rutas REST para Inquilinos.
+
+Delega toda la persistencia a inquilino_service; prohibido usar
+db/session en esta capa. Serializa con .to_dict().
+"""
+from flask import Blueprint, jsonify, request
+
+from app.services import inquilino_service
+
+inquilino_bp = Blueprint("inquilinos", __name__, url_prefix="/api/inquilinos")
+
+
+def _codigo_error(exc: ValueError) -> int:
+    """404 si el recurso no existe, 400 para el resto de reglas de negocio."""
+    return 404 if "no encontrad" in str(exc).lower() else 400
+
+
+def _cuerpo_json():
+    """Retorna el cuerpo JSON o None si es ausente/inválido."""
+    datos = request.get_json(silent=True)
+    return datos if isinstance(datos, dict) else None
+
+
+@inquilino_bp.route("/", methods=["GET"])
+def listar_inquilinos():
+    """Lista todos los inquilinos."""
+    try:
+        inquilinos = inquilino_service.listar_inquilinos()
+        return jsonify({"data": [i.to_dict() for i in inquilinos]}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@inquilino_bp.route("/<int:inquilino_id>", methods=["GET"])
+def obtener_inquilino(inquilino_id: int):
+    """Retorna el detalle de un inquilino."""
+    try:
+        inquilino = inquilino_service.obtener_inquilino_por_id(inquilino_id)
+        return jsonify({"data": inquilino.to_dict()}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@inquilino_bp.route("/", methods=["POST"])
+def crear_inquilino():
+    """Crea un inquilino a partir del JSON recibido."""
+    datos = _cuerpo_json()
+    if datos is None:
+        return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    try:
+        inquilino = inquilino_service.crear_inquilino(datos)
+        return jsonify({"data": inquilino.to_dict()}), 201
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@inquilino_bp.route("/<int:inquilino_id>", methods=["PUT"])
+def actualizar_inquilino(inquilino_id: int):
+    """Actualiza parcialmente un inquilino existente."""
+    datos = _cuerpo_json()
+    if datos is None:
+        return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    try:
+        inquilino = inquilino_service.actualizar_inquilino(inquilino_id, datos)
+        return jsonify({"data": inquilino.to_dict()}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@inquilino_bp.route("/<int:inquilino_id>", methods=["DELETE"])
+def eliminar_inquilino(inquilino_id: int):
+    """Da de baja un inquilino si no tiene contratos asociados."""
+    try:
+        inquilino_service.eliminar_inquilino(inquilino_id)
+        return jsonify({"data": {"id": inquilino_id, "eliminado": True}}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)

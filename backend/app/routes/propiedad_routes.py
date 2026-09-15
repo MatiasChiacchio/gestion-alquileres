@@ -1,0 +1,82 @@
+"""Rutas REST para Propiedades.
+
+Delega toda la persistencia a propiedad_service; prohibido usar
+db/session en esta capa. Serializa con .to_dict().
+"""
+from flask import Blueprint, jsonify, request
+
+from app.services import propiedad_service
+
+propiedad_bp = Blueprint("propiedades", __name__, url_prefix="/api/propiedades")
+
+
+def _codigo_error(exc: ValueError) -> int:
+    """404 si el recurso no existe, 400 para el resto de reglas de negocio."""
+    return 404 if "no encontrad" in str(exc).lower() else 400
+
+
+def _cuerpo_json():
+    """Retorna el cuerpo JSON o None si es ausente/inválido."""
+    datos = request.get_json(silent=True)
+    return datos if isinstance(datos, dict) else None
+
+
+@propiedad_bp.route("/", methods=["GET"])
+def listar_propiedades():
+    """Lista propiedades con filtros opcionales ?estado= y ?tipo=."""
+    estado = request.args.get("estado") or None
+    tipo = request.args.get("tipo")
+    tipo = tipo.strip() if isinstance(tipo, str) and tipo.strip() else None
+    try:
+        propiedades = propiedad_service.listar_propiedades(estado=estado)
+        if tipo is not None:
+            propiedades = [p for p in propiedades if (p.tipo or "") == tipo]
+        return jsonify({"data": [p.to_dict() for p in propiedades]}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@propiedad_bp.route("/<int:propiedad_id>", methods=["GET"])
+def obtener_propiedad(propiedad_id: int):
+    """Retorna el detalle de una propiedad."""
+    try:
+        propiedad = propiedad_service.obtener_propiedad_por_id(propiedad_id)
+        return jsonify({"data": propiedad.to_dict()}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@propiedad_bp.route("/", methods=["POST"])
+def crear_propiedad():
+    """Crea una propiedad a partir del JSON recibido."""
+    datos = _cuerpo_json()
+    if datos is None:
+        return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    try:
+        propiedad = propiedad_service.crear_propiedad(datos)
+        return jsonify({"data": propiedad.to_dict()}), 201
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@propiedad_bp.route("/<int:propiedad_id>", methods=["PUT"])
+def actualizar_propiedad(propiedad_id: int):
+    """Actualiza parcialmente una propiedad existente."""
+    datos = _cuerpo_json()
+    if datos is None:
+        return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    try:
+        propiedad = propiedad_service.actualizar_propiedad(propiedad_id, datos)
+        return jsonify({"data": propiedad.to_dict()}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@propiedad_bp.route("/<int:propiedad_id>", methods=["DELETE"])
+def eliminar_propiedad(propiedad_id: int):
+    """Elimina una propiedad si no tiene contratos asociados."""
+    try:
+        propiedad_service.eliminar_propiedad(propiedad_id)
+        return jsonify({"data": {"id": propiedad_id, "eliminado": True}}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)

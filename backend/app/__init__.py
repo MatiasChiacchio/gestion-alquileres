@@ -13,6 +13,10 @@ def create_app(config_class=Config):
     db.init_app(app)
     CORS(app)
 
+    from app.routes import registrar_rutas
+
+    registrar_rutas(app)
+
     @app.route("/api/health", methods=["GET"])
     def health_check():
         try:

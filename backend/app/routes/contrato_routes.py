@@ -1,0 +1,105 @@
+"""Rutas REST para Contratos.
+
+Delega toda la persistencia a contrato_service; prohibido usar
+db/session en esta capa. Serializa con .to_dict().
+"""
+from flask import Blueprint, jsonify, request
+
+from app.services import contrato_service
+
+contrato_bp = Blueprint("contratos", __name__, url_prefix="/api/contratos")
+
+
+def _codigo_error(exc: ValueError) -> int:
+    """404 si el recurso no existe, 400 para el resto de reglas de negocio."""
+    return 404 if "no encontrad" in str(exc).lower() else 400
+
+
+def _cuerpo_json():
+    """Retorna el cuerpo JSON o None si es ausente/inválido."""
+    datos = request.get_json(silent=True)
+    return datos if isinstance(datos, dict) else None
+
+
+def _entero_query(nombre: str):
+    """Lee un query param entero opcional; lanza ValueError si es inválido."""
+    valor = request.args.get(nombre)
+    if valor is None or valor == "":
+        return None
+    try:
+        return int(valor)
+    except (TypeError, ValueError):
+        raise ValueError(f"El parámetro '{nombre}' debe ser un entero.")
+
+
+@contrato_bp.route("/", methods=["GET"])
+def listar_contratos():
+    """Lista contratos con filtros opcionales ?estado=, ?propiedad_id= e ?inquilino_id=."""
+    try:
+        contratos = contrato_service.listar_contratos(
+            estado=request.args.get("estado") or None,
+            propiedad_id=_entero_query("propiedad_id"),
+            inquilino_id=_entero_query("inquilino_id"),
+        )
+        return jsonify({"data": [c.to_dict() for c in contratos]}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@contrato_bp.route("/<int:contrato_id>", methods=["GET"])
+def obtener_contrato(contrato_id: int):
+    """Retorna el detalle de un contrato."""
+    try:
+        contrato = contrato_service.obtener_contrato_por_id(contrato_id)
+        return jsonify({"data": contrato.to_dict()}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@contrato_bp.route("/", methods=["POST"])
+def crear_contrato():
+    """Crea un contrato atómico (propiedad pasa a 'alquilada')."""
+    datos = _cuerpo_json()
+    if datos is None:
+        return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    try:
+        contrato = contrato_service.crear_contrato(
+            propiedad_id=datos.get("propiedad_id"),
+            inquilino_id=datos.get("inquilino_id"),
+            fecha_inicio=datos.get("fecha_inicio"),
+            fecha_fin=datos.get("fecha_fin"),
+            monto_mensual=datos.get("monto_mensual"),
+        )
+        return jsonify({"data": contrato.to_dict()}), 201
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@contrato_bp.route("/<int:contrato_id>/finalizar", methods=["POST"])
+def finalizar_contrato(contrato_id: int):
+    """Finaliza un contrato activo y libera la propiedad a 'disponible'."""
+    try:
+        contrato = contrato_service.finalizar_contrato(contrato_id)
+        return jsonify({"data": contrato.to_dict()}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@contrato_bp.route("/<int:contrato_id>/rescindir", methods=["POST"])
+def rescindir_contrato(contrato_id: int):
+    """Rescinde un contrato activo y libera la propiedad a 'disponible'."""
+    try:
+        contrato = contrato_service.rescindir_contrato(contrato_id)
+        return jsonify({"data": contrato.to_dict()}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@contrato_bp.route("/<int:contrato_id>", methods=["DELETE"])
+def eliminar_contrato(contrato_id: int):
+    """Elimina un contrato si no está activo."""
+    try:
+        contrato_service.eliminar_contrato(contrato_id)
+        return jsonify({"data": {"id": contrato_id, "eliminado": True}}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)

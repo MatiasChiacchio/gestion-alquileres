@@ -1,0 +1,79 @@
+"""Rutas REST para Pagos.
+
+Delega toda la persistencia a pago_service; prohibido usar
+db/session en esta capa. Serializa con .to_dict().
+"""
+from flask import Blueprint, jsonify, request
+
+from app.services import pago_service
+
+pago_bp = Blueprint("pagos", __name__, url_prefix="/api/pagos")
+
+
+def _codigo_error(exc: ValueError) -> int:
+    """404 si el recurso no existe, 400 para el resto de reglas de negocio."""
+    return 404 if "no encontrad" in str(exc).lower() else 400
+
+
+def _cuerpo_json():
+    """Retorna el cuerpo JSON o None si es ausente/inválido."""
+    datos = request.get_json(silent=True)
+    return datos if isinstance(datos, dict) else None
+
+
+@pago_bp.route("/", methods=["GET"])
+def listar_pagos():
+    """Lista pagos con filtros opcionales ?contrato_id= y ?periodo= (YYYY-MM)."""
+    contrato_id = request.args.get("contrato_id")
+    if contrato_id is not None and contrato_id != "":
+        try:
+            contrato_id = int(contrato_id)
+        except (TypeError, ValueError):
+            return jsonify({"error": "El parámetro 'contrato_id' debe ser un entero."}), 400
+    else:
+        contrato_id = None
+    periodo = request.args.get("periodo") or None
+    try:
+        pagos = pago_service.listar_pagos(contrato_id=contrato_id, periodo=periodo)
+        return jsonify({"data": [p.to_dict() for p in pagos]}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@pago_bp.route("/<int:pago_id>", methods=["GET"])
+def obtener_pago(pago_id: int):
+    """Retorna el detalle de un pago."""
+    try:
+        pago = pago_service.obtener_pago_por_id(pago_id)
+        return jsonify({"data": pago.to_dict()}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@pago_bp.route("/", methods=["POST"])
+def registrar_pago():
+    """Registra un pago asociado a un contrato activo."""
+    datos = _cuerpo_json()
+    if datos is None:
+        return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    try:
+        pago = pago_service.registrar_pago(
+            contrato_id=datos.get("contrato_id"),
+            monto=datos.get("monto"),
+            fecha_pago=datos.get("fecha_pago"),
+            periodo=datos.get("periodo"),
+            medio_pago=datos.get("medio_pago"),
+        )
+        return jsonify({"data": pago.to_dict()}), 201
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@pago_bp.route("/<int:pago_id>", methods=["DELETE"])
+def eliminar_pago(pago_id: int):
+    """Anula un pago registrado eliminándolo por id."""
+    try:
+        pago_service.eliminar_pago(pago_id)
+        return jsonify({"data": {"id": pago_id, "eliminado": True}}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
