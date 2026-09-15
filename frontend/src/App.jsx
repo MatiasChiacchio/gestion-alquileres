@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import Layout from './components/Layout';
+import ContratosPage from './pages/ContratosPage';
 import PropiedadesPage from './pages/PropiedadesPage';
 import InquilinosPage from './pages/InquilinosPage';
 
@@ -20,7 +21,7 @@ function App() {
           <Route path="/" element={<Navigate to="/propiedades" replace />} />
           <Route path="/propiedades" element={<PropiedadesPage />} />
           <Route path="/inquilinos" element={<InquilinosPage />} />
-          <Route path="/contratos" element={<Placeholder titulo="Contratos" />} />
+          <Route path="/contratos" element={<ContratosPage />} />
           <Route path="/pagos" element={<Placeholder titulo="Pagos" />} />
         </Route>
       </Routes>
