@@ -1,0 +1,162 @@
+"""Servicio de dominio para Inquilinos.
+
+CRUD con validación de DNI único y control de bajas: no se permite
+eliminar un inquilino con contratos activos. Única capa con
+commit() y rollback().
+"""
+import re
+
+from sqlalchemy.exc import IntegrityError
+
+from app import db
+from app.models.contrato import Contrato
+from app.models.inquilino import Inquilino
+
+_PATRON_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _validar_texto_obligatorio(valor, nombre_campo: str, maximo: int) -> str:
+    """Valida un campo de texto obligatorio y lo retorna normalizado."""
+    if not isinstance(valor, str) or not valor.strip():
+        raise ValueError(f"{nombre_campo} es obligatorio y debe ser texto no vacío.")
+    if len(valor.strip()) > maximo:
+        raise ValueError(f"{nombre_campo} no puede superar {maximo} caracteres.")
+    return valor.strip()
+
+
+def _validar_datos(datos: dict, es_actualizacion: bool = False) -> dict:
+    """Valida tipos de un inquilino. Retorna datos normalizados."""
+    if not isinstance(datos, dict):
+        raise ValueError("Los datos del inquilino deben ser un diccionario.")
+    normalizados = {}
+
+    if "nombre" in datos or not es_actualizacion:
+        if "nombre" not in datos and not es_actualizacion:
+            raise ValueError("El nombre es obligatorio.")
+        if "nombre" in datos:
+            normalizados["nombre"] = _validar_texto_obligatorio(datos.get("nombre"), "El nombre", 100)
+
+    if "apellido" in datos or not es_actualizacion:
+        if "apellido" not in datos and not es_actualizacion:
+            raise ValueError("El apellido es obligatorio.")
+        if "apellido" in datos:
+            normalizados["apellido"] = _validar_texto_obligatorio(
+                datos.get("apellido"), "El apellido", 100
+            )
+
+    if "dni" in datos or not es_actualizacion:
+        if "dni" not in datos and not es_actualizacion:
+            raise ValueError("El DNI es obligatorio.")
+        if "dni" in datos:
+            normalizados["dni"] = _validar_texto_obligatorio(datos.get("dni"), "El DNI", 20)
+
+    if "telefono" in datos:
+        telefono = datos.get("telefono")
+        if telefono is not None:
+            if not isinstance(telefono, str):
+                raise ValueError("El teléfono debe ser texto.")
+            if len(telefono.strip()) > 50:
+                raise ValueError("El teléfono no puede superar 50 caracteres.")
+            normalizados["telefono"] = telefono.strip() or None
+        else:
+            normalizados["telefono"] = None
+
+    if "email" in datos:
+        email = datos.get("email")
+        if email is not None and str(email).strip() != "":
+            if not isinstance(email, str):
+                raise ValueError("El email debe ser texto.")
+            email_normalizado = email.strip()
+            if len(email_normalizado) > 120:
+                raise ValueError("El email no puede superar 120 caracteres.")
+            if not _PATRON_EMAIL.match(email_normalizado):
+                raise ValueError("El email no tiene un formato válido.")
+            normalizados["email"] = email_normalizado
+        else:
+            normalizados["email"] = None
+
+    return normalizados
+
+
+def _exigir_dni_unico(dni: str, excluir_id: int | None = None) -> None:
+    """Lanza ValueError si el DNI ya pertenece a otro inquilino."""
+    consulta = Inquilino.query.filter_by(dni=dni)
+    if excluir_id is not None:
+        consulta = consulta.filter(Inquilino.id != excluir_id)
+    if consulta.first() is not None:
+        raise ValueError(f"Ya existe un inquilino con DNI {dni}.")
+
+
+def listar_inquilinos() -> list[Inquilino]:
+    """Lista todos los inquilinos ordenados por id."""
+    return Inquilino.query.order_by(Inquilino.id.asc()).all()
+
+
+def obtener_inquilino_por_id(inquilino_id: int) -> Inquilino:
+    """Obtiene un inquilino por id o lanza ValueError si no existe."""
+    inquilino = db.session.get(Inquilino, inquilino_id)
+    if inquilino is None:
+        raise ValueError(f"Inquilino con id {inquilino_id} no encontrado.")
+    return inquilino
+
+
+def crear_inquilino(datos: dict) -> Inquilino:
+    """Crea un inquilino validando DNI único."""
+    normalizados = _validar_datos(datos, es_actualizacion=False)
+    _exigir_dni_unico(normalizados["dni"])
+    inquilino = Inquilino(**normalizados)
+    try:
+        db.session.add(inquilino)
+        db.session.commit()
+    except IntegrityError as exc:
+        db.session.rollback()
+        raise ValueError(f"No se pudo crear el inquilino: {exc.orig}")
+    except Exception:
+        db.session.rollback()
+        raise
+    return inquilino
+
+
+def actualizar_inquilino(inquilino_id: int, datos: dict) -> Inquilino:
+    """Actualiza parcialmente un inquilino validando DNI único."""
+    inquilino = obtener_inquilino_por_id(inquilino_id)
+    normalizados = _validar_datos(datos, es_actualizacion=True)
+    if not normalizados:
+        raise ValueError("No hay campos válidos para actualizar.")
+    if "dni" in normalizados and normalizados["dni"] != inquilino.dni:
+        _exigir_dni_unico(normalizados["dni"], excluir_id=inquilino.id)
+    for campo, valor in normalizados.items():
+        setattr(inquilino, campo, valor)
+    try:
+        db.session.commit()
+    except IntegrityError as exc:
+        db.session.rollback()
+        raise ValueError(f"No se pudo actualizar el inquilino: {exc.orig}")
+    except Exception:
+        db.session.rollback()
+        raise
+    return inquilino
+
+
+def eliminar_inquilino(inquilino_id: int) -> None:
+    """Da de baja un inquilino si no tiene contratos activos ni historial."""
+    inquilino = obtener_inquilino_por_id(inquilino_id)
+    activo = Contrato.query.filter_by(inquilino_id=inquilino.id, estado="activo").first()
+    if activo is not None:
+        raise ValueError(
+            "No se puede dar de baja: el inquilino tiene un contrato activo."
+        )
+    historial = Contrato.query.filter_by(inquilino_id=inquilino.id).first()
+    if historial is not None:
+        raise ValueError(
+            "No se puede eliminar: el inquilino tiene contratos asociados en el historial."
+        )
+    try:
+        db.session.delete(inquilino)
+        db.session.commit()
+    except IntegrityError as exc:
+        db.session.rollback()
+        raise ValueError(f"No se pudo eliminar el inquilino: {exc.orig}")
+    except Exception:
+        db.session.rollback()
+        raise
