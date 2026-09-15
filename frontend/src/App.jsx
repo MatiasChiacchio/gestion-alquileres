@@ -1,17 +1,9 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import Layout from './components/Layout';
 import ContratosPage from './pages/ContratosPage';
-import PropiedadesPage from './pages/PropiedadesPage';
 import InquilinosPage from './pages/InquilinosPage';
-
-function Placeholder({ titulo }) {
-  return (
-    <div style={{ padding: '20px', fontFamily: 'sans-serif' }}>
-      <h1>{titulo}</h1>
-      <p>Sección en construcción.</p>
-    </div>
-  );
-}
+import PagosPage from './pages/PagosPage';
+import PropiedadesPage from './pages/PropiedadesPage';
 
 function App() {
   return (
@@ -22,7 +14,7 @@ function App() {
           <Route path="/propiedades" element={<PropiedadesPage />} />
           <Route path="/inquilinos" element={<InquilinosPage />} />
           <Route path="/contratos" element={<ContratosPage />} />
-          <Route path="/pagos" element={<Placeholder titulo="Pagos" />} />
+          <Route path="/pagos" element={<PagosPage />} />
         </Route>
       </Routes>
     </BrowserRouter>
