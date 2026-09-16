@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
+import { Edit, Trash2 } from 'lucide-react';
 import { getContratos } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
-import { createPago, getPagos } from '../api/pagoService';
+import { createPago, deletePago, getPagos, updatePago } from '../api/pagoService';
 import { getPropiedades } from '../api/propiedadService';
 
 const fechaHoy = () => new Date().toISOString().slice(0, 10);
@@ -13,6 +14,8 @@ const valoresIniciales = {
   medio_pago: '',
   periodo: '',
 };
+
+const MEDIOS_PAGO = ['efectivo', 'transferencia', 'deposito'];
 
 const PATRON_PERIODO = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -27,6 +30,13 @@ export default function PagosPage() {
   const [formulario, setFormulario] = useState(valoresIniciales);
   const [guardando, setGuardando] = useState(false);
   const [errorFormulario, setErrorFormulario] = useState(null);
+
+  // Estado para edición en modal
+  const [pagoEnEdicion, setPagoEnEdicion] = useState(null);
+  const [formEdicion, setFormEdicion] = useState({ monto: '', fecha_pago: '', periodo: '', medio_pago: '' });
+  const [guardandoEdicion, setGuardandoEdicion] = useState(false);
+  const [errorEdicion, setErrorEdicion] = useState(null);
+  const [eliminandoId, setEliminandoId] = useState(null);
 
   const cargarDatos = async () => {
     try {
@@ -81,6 +91,10 @@ export default function PagosPage() {
     });
   };
 
+  const actualizarCampoEdicion = (campo) => (evento) => {
+    setFormEdicion((previo) => ({ ...previo, [campo]: evento.target.value }));
+  };
+
   const cerrarFormulario = () => {
     setMostrarFormulario(false);
     setFormulario({ ...valoresIniciales, fecha_pago: fechaHoy() });
@@ -129,6 +143,80 @@ export default function PagosPage() {
       setErrorFormulario(mensajeBackend || 'No se pudo registrar el pago. Intentá de nuevo.');
     } finally {
       setGuardando(false);
+    }
+  };
+
+  const abrirEdicion = (pago) => {
+    setPagoEnEdicion(pago);
+    setFormEdicion({
+      monto: pago.monto ?? '',
+      fecha_pago: pago.fecha_pago ?? fechaHoy(),
+      periodo: pago.periodo ?? '',
+      medio_pago: pago.medio_pago ?? '',
+    });
+    setErrorEdicion(null);
+  };
+
+  const cerrarEdicion = () => {
+    setPagoEnEdicion(null);
+    setErrorEdicion(null);
+    setGuardandoEdicion(false);
+  };
+
+  const manejarEnvioEdicion = async (evento) => {
+    evento.preventDefault();
+    setErrorEdicion(null);
+
+    if (formEdicion.monto === '' || Number(formEdicion.monto) <= 0) {
+      setErrorEdicion('El monto debe ser mayor a 0.');
+      return;
+    }
+    if (!formEdicion.fecha_pago) {
+      setErrorEdicion('La fecha de pago es obligatoria.');
+      return;
+    }
+    if (!PATRON_PERIODO.test(String(formEdicion.periodo).trim())) {
+      setErrorEdicion('El período debe tener formato YYYY-MM (ej. 2026-09).');
+      return;
+    }
+    if (!MEDIOS_PAGO.includes(formEdicion.medio_pago)) {
+      setErrorEdicion('Seleccioná un medio de pago válido.');
+      return;
+    }
+
+    try {
+      setGuardandoEdicion(true);
+      await updatePago(pagoEnEdicion.id, {
+        monto: formEdicion.monto,
+        fecha_pago: formEdicion.fecha_pago,
+        periodo: String(formEdicion.periodo).trim(),
+        medio_pago: formEdicion.medio_pago,
+      });
+      cerrarEdicion();
+      await cargarDatos();
+    } catch (err) {
+      console.error('Error al actualizar pago:', err);
+      const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
+      setErrorEdicion(mensajeBackend || 'No se pudo actualizar el pago. Intentá de nuevo.');
+    } finally {
+      setGuardandoEdicion(false);
+    }
+  };
+
+  const manejarEliminar = async (pago) => {
+    const confirmado = window.confirm('¿Eliminar este registro de pago? Esta acción no se puede deshacer.');
+    if (!confirmado) return;
+    try {
+      setEliminandoId(pago.id);
+      setError(null);
+      await deletePago(pago.id);
+      await cargarDatos();
+    } catch (err) {
+      console.error('Error al eliminar pago:', err);
+      const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
+      setError(mensajeBackend || 'No se pudo eliminar el pago. Intentá de nuevo.');
+    } finally {
+      setEliminandoId(null);
     }
   };
 
@@ -244,12 +332,112 @@ export default function PagosPage() {
                   <p><strong>Período:</strong> {pago.periodo}</p>
                   <p><strong>Monto:</strong> ${pago.monto}</p>
                   <p><strong>Medio de pago:</strong> {pago.medio_pago}</p>
+                  <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
+                    <button
+                      type="button"
+                      onClick={() => abrirEdicion(pago)}
+                      title="Editar"
+                      aria-label={`Editar pago ${pago.id}`}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 12px', borderRadius: '6px', border: '1px solid #333', cursor: 'pointer' }}
+                    >
+                      <Edit size={16} /> Editar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => manejarEliminar(pago)}
+                      disabled={eliminandoId === pago.id}
+                      title="Eliminar"
+                      aria-label={`Eliminar pago ${pago.id}`}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 12px', borderRadius: '6px', border: '1px solid #a00', color: '#a00', cursor: eliminandoId === pago.id ? 'wait' : 'pointer' }}
+                    >
+                      <Trash2 size={16} /> {eliminandoId === pago.id ? 'Eliminando...' : 'Eliminar'}
+                    </button>
+                  </div>
                 </div>
               );
             })}
           </div>
         )}
       </div>
+
+      {pagoEnEdicion && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Editar pago"
+          style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', zIndex: 50 }}
+          onClick={(e) => { if (e.target === e.currentTarget) cerrarEdicion(); }}
+        >
+          <form
+            onSubmit={manejarEnvioEdicion}
+            style={{ backgroundColor: '#fff', borderRadius: '8px', padding: '20px', display: 'grid', gap: '10px', width: '100%', maxWidth: '450px' }}
+          >
+            <h2 style={{ margin: 0 }}>Editar pago #{pagoEnEdicion.id}</h2>
+            <label>
+              Monto
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                value={formEdicion.monto}
+                onChange={actualizarCampoEdicion('monto')}
+                style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+              />
+            </label>
+            <label>
+              Fecha de pago
+              <input
+                type="date"
+                value={formEdicion.fecha_pago}
+                onChange={actualizarCampoEdicion('fecha_pago')}
+                style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+              />
+            </label>
+            <label>
+              Período (YYYY-MM)
+              <input
+                type="month"
+                value={formEdicion.periodo}
+                onChange={actualizarCampoEdicion('periodo')}
+                style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+              />
+            </label>
+            <label>
+              Medio de pago
+              <select
+                value={formEdicion.medio_pago}
+                onChange={actualizarCampoEdicion('medio_pago')}
+                style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+              >
+                <option value="">Seleccionar...</option>
+                {MEDIOS_PAGO.map((medio) => (
+                  <option key={medio} value={medio}>{medio}</option>
+                ))}
+              </select>
+            </label>
+            {errorEdicion && (
+              <p role="alert" style={{ color: 'red', margin: 0 }}>{errorEdicion}</p>
+            )}
+            <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={cerrarEdicion}
+                disabled={guardandoEdicion}
+                style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #333', cursor: 'pointer' }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={guardandoEdicion}
+                style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #333', cursor: guardandoEdicion ? 'wait' : 'pointer' }}
+              >
+                {guardandoEdicion ? 'Guardando...' : 'Guardar cambios'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

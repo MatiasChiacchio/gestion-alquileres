@@ -69,6 +69,19 @@ def registrar_pago():
         return jsonify({"error": str(exc)}), _codigo_error(exc)
 
 
+@pago_bp.route("/<int:pago_id>", methods=["PUT"])
+def actualizar_pago(pago_id: int):
+    """Actualiza monto, fecha_pago, periodo y medio_pago de un pago existente."""
+    datos = _cuerpo_json()
+    if datos is None:
+        return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    try:
+        pago = pago_service.actualizar_pago(pago_id, datos)
+        return jsonify({"data": pago.to_dict()}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
 @pago_bp.route("/<int:pago_id>", methods=["DELETE"])
 def eliminar_pago(pago_id: int):
     """Anula un pago registrado eliminándolo por id."""

@@ -134,6 +134,48 @@ def registrar_pago(
     return pago
 
 
+def actualizar_pago(pago_id: int, datos: dict) -> Pago:
+    """Actualiza monto, fecha_pago, periodo y medio_pago con validaciones."""
+    if not isinstance(datos, dict):
+        raise ValueError("Los datos del pago deben ser un diccionario.")
+    pago = obtener_pago_por_id(pago_id)
+    normalizados = {}
+
+    if "monto" in datos:
+        normalizados["monto"] = _convertir_monto(datos.get("monto"))
+    if "fecha_pago" in datos:
+        normalizados["fecha_pago"] = _convertir_fecha_pago(datos.get("fecha_pago"))
+    if "periodo" in datos:
+        normalizados["periodo"] = _validar_periodo(datos.get("periodo"))
+    if "medio_pago" in datos:
+        normalizados["medio_pago"] = _validar_medio_pago(datos.get("medio_pago"))
+
+    if not normalizados:
+        raise ValueError("No hay campos válidos para actualizar.")
+
+    periodo_final = normalizados.get("periodo", pago.periodo)
+    duplicado = Pago.query.filter_by(
+        contrato_id=pago.contrato_id, periodo=periodo_final
+    ).filter(Pago.id != pago.id).first()
+    if duplicado is not None:
+        raise ValueError(
+            f"Ya existe un pago para el contrato {pago.contrato_id} "
+            f"en el período {periodo_final}."
+        )
+
+    for campo, valor in normalizados.items():
+        setattr(pago, campo, valor)
+    try:
+        db.session.commit()
+    except IntegrityError as exc:
+        db.session.rollback()
+        raise ValueError(f"No se pudo actualizar el pago: {exc.orig}")
+    except Exception:
+        db.session.rollback()
+        raise
+    return pago
+
+
 def eliminar_pago(pago_id: int) -> None:
     """Anula un pago registrado eliminándolo por id."""
     pago = obtener_pago_por_id(pago_id)
