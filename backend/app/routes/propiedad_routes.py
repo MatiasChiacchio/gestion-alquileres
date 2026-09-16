@@ -74,9 +74,12 @@ def actualizar_propiedad(propiedad_id: int):
 
 @propiedad_bp.route("/<int:propiedad_id>", methods=["DELETE"])
 def eliminar_propiedad(propiedad_id: int):
-    """Elimina una propiedad si no tiene contratos asociados."""
+    """Elimina físicamente si no tiene contratos; 409 si tiene historial/activo."""
     try:
         propiedad_service.eliminar_propiedad(propiedad_id)
         return jsonify({"data": {"id": propiedad_id, "eliminado": True}}), 200
     except ValueError as exc:
-        return jsonify({"error": str(exc)}), _codigo_error(exc)
+        mensaje = str(exc)
+        if "no se puede eliminar" in mensaje.lower():
+            return jsonify({"error": mensaje}), 409
+        return jsonify({"error": mensaje}), _codigo_error(exc)
