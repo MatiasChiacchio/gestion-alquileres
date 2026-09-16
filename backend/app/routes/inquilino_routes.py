@@ -69,9 +69,12 @@ def actualizar_inquilino(inquilino_id: int):
 
 @inquilino_bp.route("/<int:inquilino_id>", methods=["DELETE"])
 def eliminar_inquilino(inquilino_id: int):
-    """Da de baja un inquilino si no tiene contratos asociados."""
+    """Da de baja física si no tiene contratos; 409 si tiene historial/activo."""
     try:
         inquilino_service.eliminar_inquilino(inquilino_id)
         return jsonify({"data": {"id": inquilino_id, "eliminado": True}}), 200
     except ValueError as exc:
-        return jsonify({"error": str(exc)}), _codigo_error(exc)
+        mensaje = str(exc)
+        if "no se puede eliminar" in mensaje.lower() or "no se puede dar de baja" in mensaje.lower():
+            return jsonify({"error": mensaje}), 409
+        return jsonify({"error": mensaje}), _codigo_error(exc)
