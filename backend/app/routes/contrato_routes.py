@@ -95,11 +95,30 @@ def rescindir_contrato(contrato_id: int):
         return jsonify({"error": str(exc)}), _codigo_error(exc)
 
 
+@contrato_bp.route("/<int:contrato_id>/estado", methods=["PUT"])
+def actualizar_estado_contrato(contrato_id: int):
+    """Cambia activo -> finalizado/rescindido y libera la propiedad (atómico)."""
+    datos = _cuerpo_json()
+    if datos is None:
+        return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    estado = datos.get("estado")
+    if estado not in ("finalizado", "rescindido"):
+        return jsonify({"error": "Estado inválido. Permitidos: finalizado, rescindido."}), 400
+    try:
+        contrato = contrato_service.actualizar_estado_contrato(contrato_id, estado)
+        return jsonify({"data": contrato.to_dict()}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
 @contrato_bp.route("/<int:contrato_id>", methods=["DELETE"])
 def eliminar_contrato(contrato_id: int):
-    """Elimina un contrato si no está activo."""
+    """Elimina un contrato no activo sin pagos; 409 si tiene pagos o está activo."""
     try:
         contrato_service.eliminar_contrato(contrato_id)
         return jsonify({"data": {"id": contrato_id, "eliminado": True}}), 200
     except ValueError as exc:
-        return jsonify({"error": str(exc)}), _codigo_error(exc)
+        mensaje = str(exc)
+        if "no se puede eliminar" in mensaje.lower():
+            return jsonify({"error": mensaje}), 409
+        return jsonify({"error": mensaje}), _codigo_error(exc)

@@ -158,15 +158,42 @@ def rescindir_contrato(contrato_id: int) -> Contrato:
     return _liberar_propiedad(contrato, "rescindido")
 
 
+def actualizar_estado_contrato(contrato_id: int, nuevo_estado: str) -> Contrato:
+    """Actualiza activo -> finalizado/rescindido liberando propiedad (atómico)."""
+    contrato = obtener_contrato_por_id(contrato_id)
+    if not isinstance(nuevo_estado, str) or not nuevo_estado.strip():
+        raise ValueError("El estado es obligatorio ('finalizado' o 'rescindido').")
+    normalizado = nuevo_estado.strip().lower()
+    if normalizado not in ("finalizado", "rescindido"):
+        raise ValueError("Estado inválido. Permitidos: finalizado, rescindido.")
+    return _liberar_propiedad(contrato, normalizado)
+
+
 def eliminar_contrato(contrato_id: int) -> None:
-    """Elimina un contrato solo si no está activo (preserva historial vigente)."""
+    """Elimina un contrato no activo sin pagos; libera la propiedad (atómico)."""
+    from app.models.pago import Pago
+
     contrato = obtener_contrato_por_id(contrato_id)
     if contrato.estado == "activo":
         raise ValueError(
             "No se puede eliminar un contrato activo. Finalícelo o rescándalo primero."
         )
+    pago_asociado = Pago.query.filter_by(contrato_id=contrato.id).first()
+    if pago_asociado is not None:
+        raise ValueError(
+            "No se puede eliminar: el contrato tiene pagos asociados en el historial."
+        )
+    propiedad_id = contrato.propiedad_id
     try:
         db.session.delete(contrato)
+        db.session.flush()
+        otro_activo = Contrato.query.filter_by(
+            propiedad_id=propiedad_id, estado="activo"
+        ).first()
+        if otro_activo is None:
+            propiedad = db.session.get(Propiedad, propiedad_id)
+            if propiedad is not None and propiedad.estado != "disponible":
+                propiedad.estado = "disponible"
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()

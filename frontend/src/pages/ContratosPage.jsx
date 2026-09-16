@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { createContrato, getContratos } from '../api/contratoService';
+import { CheckCircle, XCircle } from 'lucide-react';
+import { cambiarEstadoContrato, createContrato, getContratos } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { getPropiedades } from '../api/propiedadService';
 
@@ -9,6 +10,13 @@ const valoresIniciales = {
   fecha_inicio: '',
   fecha_fin: '',
   monto_mensual: '',
+};
+
+const estiloInsignia = (estado) => {
+  const base = { display: 'inline-block', padding: '2px 10px', borderRadius: '999px', fontSize: '12px', fontWeight: 'bold' };
+  if (estado === 'activo') return { ...base, backgroundColor: '#e6f4ea', color: '#137333', border: '1px solid #137333' };
+  if (estado === 'finalizado') return { ...base, backgroundColor: '#f1f3f4', color: '#5f6368', border: '1px solid #9aa0a6' };
+  return { ...base, backgroundColor: '#fce8e6', color: '#a50e0e', border: '1px solid #d93025' };
 };
 
 export default function ContratosPage() {
@@ -21,6 +29,7 @@ export default function ContratosPage() {
   const [formulario, setFormulario] = useState(valoresIniciales);
   const [guardando, setGuardando] = useState(false);
   const [errorFormulario, setErrorFormulario] = useState(null);
+  const [accionandoId, setAccionandoId] = useState(null);
 
   const cargarDatos = async () => {
     try {
@@ -102,6 +111,26 @@ export default function ContratosPage() {
       setErrorFormulario(mensajeBackend || 'No se pudo guardar el contrato. Intentá de nuevo.');
     } finally {
       setGuardando(false);
+    }
+  };
+
+  const manejarCambioEstado = async (contrato, nuevoEstado) => {
+    const accion = nuevoEstado === 'finalizado' ? 'Finalizar' : 'Rescindir';
+    const confirmado = window.confirm(
+      `¿${accion} el contrato #${contrato.id}? La propiedad volverá a estar disponible.`
+    );
+    if (!confirmado) return;
+    try {
+      setAccionandoId(contrato.id);
+      setError(null);
+      await cambiarEstadoContrato(contrato.id, nuevoEstado);
+      await cargarDatos();
+    } catch (err) {
+      console.error(`Error al ${accion.toLowerCase()} contrato:`, err);
+      const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
+      setError(mensajeBackend || `No se pudo ${accion.toLowerCase()} el contrato. Intentá de nuevo.`);
+    } finally {
+      setAccionandoId(null);
     }
   };
 
@@ -226,7 +255,35 @@ export default function ContratosPage() {
                 <p><strong>Inquilino:</strong> {nombreInquilino(contrato)}</p>
                 <p><strong>Inicio:</strong> {contrato.fecha_inicio} <strong>Fin:</strong> {contrato.fecha_fin}</p>
                 <p><strong>Monto mensual:</strong> ${contrato.monto_mensual}</p>
-                <p><strong>Estado:</strong> {contrato.estado}</p>
+                <p><strong>Estado:</strong> <span style={estiloInsignia(contrato.estado)}>{contrato.estado}</span></p>
+                {contrato.estado === 'activo' ? (
+                  <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
+                    <button
+                      type="button"
+                      onClick={() => manejarCambioEstado(contrato, 'finalizado')}
+                      disabled={accionandoId === contrato.id}
+                      title="Finalizar"
+                      aria-label={`Finalizar contrato ${contrato.id}`}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 12px', borderRadius: '6px', border: '1px solid #137333', color: '#137333', cursor: accionandoId === contrato.id ? 'wait' : 'pointer' }}
+                    >
+                      <CheckCircle size={16} /> Finalizar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => manejarCambioEstado(contrato, 'rescindido')}
+                      disabled={accionandoId === contrato.id}
+                      title="Rescindir"
+                      aria-label={`Rescindir contrato ${contrato.id}`}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 12px', borderRadius: '6px', border: '1px solid #a00', color: '#a00', cursor: accionandoId === contrato.id ? 'wait' : 'pointer' }}
+                    >
+                      <XCircle size={16} /> Rescindir
+                    </button>
+                  </div>
+                ) : (
+                  <p style={{ marginTop: '12px', color: '#5f6368', fontSize: '13px' }}>
+                    Contrato {contrato.estado} — sin acciones disponibles.
+                  </p>
+                )}
               </div>
             ))}
           </div>

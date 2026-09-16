@@ -11,3 +11,15 @@ export const createContrato = async (data) => {
   const response = await api.post('/contratos/', data);
   return response.data.data;
 };
+
+// Cambia activo -> finalizado/rescindido y libera la propiedad (atómico)
+export const cambiarEstadoContrato = async (id, nuevoEstado) => {
+  const response = await api.put(`/contratos/${id}/estado`, { estado: nuevoEstado });
+  return response.data.data;
+};
+
+// Elimina un contrato no activo sin pagos (409 si tiene historial financiero)
+export const deleteContrato = async (id) => {
+  const response = await api.delete(`/contratos/${id}`);
+  return response.data;
+};
