@@ -7,6 +7,7 @@ import io
 import re
 from datetime import date, datetime
 from decimal import Decimal
+from xml.sax.saxutils import escape as escapar_xml
 
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
@@ -58,19 +59,29 @@ def _formato_moneda(valor) -> str:
     return "$" + texto.replace(",", "X").replace(".", ",").replace("X", ".")
 
 
+def _texto_plano(valor, reemplazo="-") -> str:
+    """Escapa markup para Paragraph de reportlab.
+
+    Neutraliza etiquetas inyectadas desde datos (<img>, <b>, <a>) para que se
+    impriman como texto literal sin leer archivos ni alterar el documento.
+    """
+    texto = str(valor) if valor is not None and str(valor).strip() else reemplazo
+    return escapar_xml(texto)
+
+
 def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
     """Genera el recibo del pago en PDF y retorna el buffer al inicio."""
     contrato = getattr(pago, "contrato", None)
     inquilino = getattr(contrato, "inquilino", None) if contrato else None
     propiedad = getattr(contrato, "propiedad", None) if contrato else None
 
-    nombre_locatario = (
+    nombre_locatario = _texto_plano(
         f"{inquilino.nombre} {inquilino.apellido}" if inquilino else "-"
     )
-    dni = getattr(inquilino, "dni", None) or "-"
-    direccion = getattr(propiedad, "direccion", None) or "-"
-    tipo = getattr(propiedad, "tipo", None) or "Sin categoría"
-    medio = _MEDIOS_LEGIBLES.get(pago.medio_pago, str(pago.medio_pago or "-"))
+    dni = _texto_plano(getattr(inquilino, "dni", None))
+    direccion = _texto_plano(getattr(propiedad, "direccion", None))
+    tipo = _texto_plano(getattr(propiedad, "tipo", None), "Sin categoría")
+    medio = _texto_plano(_MEDIOS_LEGIBLES.get(pago.medio_pago, str(pago.medio_pago or "-")))
 
     # Acumulado del período hasta esta transacción (RF05: total vs. a cuenta).
     canon = Decimal(str(getattr(contrato, "monto_mensual", 0) or 0))
@@ -89,7 +100,7 @@ def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
     saldo_restante = canon - total_acumulado
     if saldo_restante < Decimal("0.00"):
         saldo_restante = Decimal("0.00")
-    periodo_txt = _periodo_legible(pago.periodo)
+    periodo_txt = _texto_plano(_periodo_legible(pago.periodo))
     if canon > Decimal("0.00") and total_acumulado >= canon:
         concepto = f"Concepto: Cancelación total de canon locativo - Período {periodo_txt}"
         leyenda = (

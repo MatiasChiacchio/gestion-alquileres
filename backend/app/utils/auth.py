@@ -16,11 +16,12 @@ def _cargar_usuario_actual(usuario_id) -> Usuario | None:
 
 
 def jwt_required(vista):
-    """Exige 'Authorization: Bearer <token>' válido, vigente y de cuenta activa.
+    """Exige 'Authorization: Bearer <token>' válido, vigente y no revocado.
 
     Expone la entidad completa en ``flask.g.usuario_actual`` (y el id en
-    ``flask.g.usuario_id``). Retorna 401 si falta/es inválido/expiró y 403
-    si la cuenta está deshabilitada. El preflight CORS (OPTIONS) pasa libre.
+    ``flask.g.usuario_id``). Retorna 401 si falta/es inválido/expiró/fue
+    revocado (cambio de clave o deshabilitación) y 403 si la cuenta está
+    deshabilitada. El preflight CORS (OPTIONS) pasa libre.
     """
     @wraps(vista)
     def envoltura(*args, **kwargs):
@@ -38,6 +39,8 @@ def jwt_required(vista):
             return jsonify({"error": "Token inválido."}), 401
         usuario = _cargar_usuario_actual(datos.get("sub"))
         if usuario is None:
+            return jsonify({"error": "Token inválido."}), 401
+        if datos.get("token_version") != (usuario.token_version or 1):
             return jsonify({"error": "Token inválido."}), 401
         if not usuario.activo:
             return jsonify({"error": "Cuenta deshabilitada. Contacte al administrador."}), 403

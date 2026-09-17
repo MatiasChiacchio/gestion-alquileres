@@ -18,6 +18,9 @@ class Usuario(db.Model):
     email = db.Column(db.String(120), unique=True, nullable=True)
     rol = db.Column(db.String(20), nullable=False, default="OPERADOR")
     activo = db.Column(db.Boolean, nullable=False, default=True)
+    # Versión de credenciales: se incrementa al cambiar la clave o deshabilitar
+    # la cuenta para revocar JWT y tokens de recupero emitidos previamente.
+    token_version = db.Column(db.Integer, nullable=False, default=1)
     creado_en = db.Column(db.DateTime, nullable=True, default=datetime.utcnow)
 
     def __repr__(self) -> str:

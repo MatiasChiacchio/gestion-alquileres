@@ -1,9 +1,10 @@
 import axios from 'axios';
 import { limpiarSesion, obtenerToken } from './authStorage';
 
-// Le decimos a Axios dónde está corriendo nuestro backend Flask
+// Le decimos a Axios dónde está corriendo nuestro backend Flask.
+// URL configurable por entorno (https en producción); '/api' como valor base.
 const api = axios.create({
-  baseURL: 'http://127.0.0.1:5000/api',
+  baseURL: import.meta.env.VITE_API_URL || '/api',
   headers: {
     'Content-Type': 'application/json',
   },

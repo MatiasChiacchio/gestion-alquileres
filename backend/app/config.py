@@ -1,10 +1,32 @@
 import os
+import secrets
 from dotenv import load_dotenv
 
 load_dotenv()
 
+LONGITUD_MINIMA_SECRET_KEY = 32
+
+
+def _es_produccion() -> bool:
+    """Detecta modo productivo (FLASK_ENV=production o debug apagado con FLASK_DEBUG=0)."""
+    return os.getenv("FLASK_ENV", "development").lower() == "production" or os.getenv("FLASK_DEBUG", "") == "0"
+
+
+def _resolver_clave_secreta() -> str:
+    """Lee SECRET_KEY solo del entorno; fail-closed en producción, efímera en desarrollo."""
+    clave = (os.getenv("SECRET_KEY") or "").strip()
+    if clave:
+        if len(clave) < LONGITUD_MINIMA_SECRET_KEY:
+            raise RuntimeError("SECRET_KEY no configurada o insegura. Debe contener al menos 32 caracteres.")
+        return clave
+    if _es_produccion():
+        raise RuntimeError("SECRET_KEY no configurada o insegura. Debe contener al menos 32 caracteres.")
+    print("Advertencia: SECRET_KEY no configurada; se generó una clave efímera solo para desarrollo local.")
+    return secrets.token_hex(32)
+
+
 class Config:
-    SECRET_KEY = os.getenv("SECRET_KEY", "clave_por_defecto")
+    SECRET_KEY = _resolver_clave_secreta()
     SQLALCHEMY_DATABASE_URI = os.getenv(
         "DATABASE_URL", 
         "mysql+pymysql://root:@localhost:3306/gestion_alquileres_db"

@@ -103,7 +103,7 @@ const normalizarTelefonoAR = (telefono) => {
 
 function ModalComprobante({ pago, inquilino, propiedad, onClose }) {
   const telefonoNormalizado = normalizarTelefonoAR(inquilino?.telefono);
-  const baseBackend = String(api.defaults?.baseURL ?? 'http://127.0.0.1:5000/api').replace(/\/$/, '');
+  const baseBackend = String(api.defaults?.baseURL ?? '/api').replace(/\/$/, '');
   const reciboUrl = `${baseBackend}/pagos/${pago.id}/recibo`;
   const mensajeWhatsApp =
     `Hola ${inquilino?.nombre ?? `Contrato #${pago.contrato_id}`}, confirmamos la recepción de tu pago de ` +

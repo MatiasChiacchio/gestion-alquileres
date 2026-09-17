@@ -8,12 +8,14 @@ from flask import current_app
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from app import db
+from app.extensions import security_logger
 from app.models.usuario import Usuario
 
 HORAS_VIGENCIA_TOKEN = 12
 MINUTOS_VIGENCIA_RECUPERACION = 15
 PROPOSITO_RECUPERACION = "recuperacion-clave"
 LONGITUD_MINIMA_CLAVE = 6
+LONGITUD_MINIMA_CLAVE_ADMIN = 12
 PATRON_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -22,6 +24,7 @@ def generar_token(usuario: Usuario) -> str:
     datos = {
         "sub": str(usuario.id),
         "username": usuario.username,
+        "token_version": usuario.token_version or 1,
         "exp": datetime.utcnow() + timedelta(hours=HORAS_VIGENCIA_TOKEN),
     }
     return jwt.encode(datos, current_app.config["SECRET_KEY"], algorithm="HS256")
@@ -59,17 +62,26 @@ def obtener_usuario_por_email(email: str) -> Usuario:
 
 
 def generar_token_recuperacion(usuario: Usuario) -> str:
-    """Genera un token de recuperación firmado, vigente por 15 minutos."""
+    """Genera un token de recuperación firmado, vigente por 15 minutos.
+
+    Ata el token a la versión vigente de credenciales: cualquier cambio de
+    clave o deshabilitación posterior lo invalida automáticamente.
+    """
     datos = {
         "sub": str(usuario.id),
         "proposito": PROPOSITO_RECUPERACION,
+        "token_version": usuario.token_version or 1,
         "exp": datetime.utcnow() + timedelta(minutes=MINUTOS_VIGENCIA_RECUPERACION),
     }
     return jwt.encode(datos, current_app.config["SECRET_KEY"], algorithm="HS256")
 
 
 def verificar_token_recuperacion(token: str) -> Usuario | None:
-    """Valida firma, propósito y expiración; retorna el usuario o None."""
+    """Valida firma, propósito, expiración, cuenta activa y versión vigente.
+
+    Retorna el usuario o None. El uso exitoso (vía restablecer_clave) incrementa
+    la versión, por lo que cada token es de un solo uso.
+    """
     try:
         datos = jwt.decode(token, current_app.config["SECRET_KEY"], algorithms=["HS256"])
     except jwt.PyJWTError:
@@ -77,16 +89,26 @@ def verificar_token_recuperacion(token: str) -> Usuario | None:
     if datos.get("proposito") != PROPOSITO_RECUPERACION:
         return None
     try:
-        return obtener_usuario_por_id(int(datos.get("sub")))
+        usuario = obtener_usuario_por_id(int(datos.get("sub")))
     except (TypeError, ValueError):
         return None
+    if not usuario.activo:
+        return None
+    if datos.get("token_version") != (usuario.token_version or 1):
+        return None
+    return usuario
 
 
 def restablecer_clave(usuario: Usuario, nueva_clave: str) -> Usuario:
-    """Aplica generate_password_hash a la nueva clave y la persiste."""
+    """Aplica generate_password_hash y revoca sesiones/recuperos previos.
+
+    Incrementa token_version: los JWT en vuelo y cualquier token de
+    recuperación pendiente quedan invalidados de inmediato.
+    """
     if not nueva_clave or len(nueva_clave) < LONGITUD_MINIMA_CLAVE:
         raise ValueError("La nueva contraseña debe tener al menos 6 caracteres.")
     usuario.password_hash = generate_password_hash(nueva_clave)
+    usuario.token_version = (usuario.token_version or 1) + 1
     db.session.commit()
     return usuario
 
@@ -130,11 +152,17 @@ def listar_usuarios() -> list:
 
 
 def cambiar_estado_usuario(admin_id: int, usuario_id: int, activo: bool) -> Usuario:
-    """Conmuta la baja lógica; impide que el admin se desactive a sí mismo."""
+    """Conmuta la baja lógica; impide que el admin se desactive a sí mismo.
+
+    Al deshabilitar incrementa token_version para revocar sesiones en vuelo
+    y tokens de recupero pendientes de inmediato.
+    """
     if int(admin_id) == int(usuario_id) and not activo:
         raise ValueError("No puede desactivar su propia cuenta.")
     usuario = obtener_usuario_por_id(usuario_id)
     usuario.activo = bool(activo)
+    if not usuario.activo:
+        usuario.token_version = (usuario.token_version or 1) + 1
     db.session.commit()
     return usuario
 
@@ -168,6 +196,9 @@ def asegurar_esquema_usuarios() -> None:
         if es_sqlite
         else "ADD COLUMN activo TINYINT(1) NOT NULL DEFAULT 1",
         "creado_en": "ADD COLUMN creado_en DATETIME",
+        "token_version": "ADD COLUMN token_version INTEGER DEFAULT 1"
+        if es_sqlite
+        else "ADD COLUMN token_version INT NOT NULL DEFAULT 1",
     }
     for columna, clausula in agregados.items():
         if columna not in existentes:
@@ -182,13 +213,18 @@ def asegurar_columna_email() -> bool:
 
 
 def asegurar_usuario_inicial() -> Usuario | None:
-    """Seeder defensivo: crea el admin inicial solo si 'usuarios' está vacía."""
-    email_admin = os.getenv("ADMIN_EMAIL", "admin@example.com")
+    """Seeder fail-closed: crea el admin inicial solo con credenciales del entorno.
+
+    Si 'usuarios' está vacía exige ADMIN_USERNAME, ADMIN_EMAIL y ADMIN_PASSWORD;
+    ante cualquier faltante, correo inválido o clave menor a 12 caracteres registra
+    la advertencia y no crea ningún usuario (sin credenciales por defecto).
+    """
+    email_entorno = (os.getenv("ADMIN_EMAIL") or "").strip()
     existente = Usuario.query.first()
     if existente is not None:
         cambios = False
-        if not existente.email and email_admin:
-            existente.email = email_admin
+        if not existente.email and email_entorno:
+            existente.email = email_entorno
             cambios = True
         if not existente.rol:
             existente.rol = "ADMIN" if existente.id == 1 else "OPERADOR"
@@ -199,14 +235,30 @@ def asegurar_usuario_inicial() -> Usuario | None:
         if existente.activo is None:
             existente.activo = True
             cambios = True
+        if existente.token_version is None:
+            existente.token_version = 1
+            cambios = True
         if cambios:
             db.session.commit()
         return None
+    nombre_usuario = (os.getenv("ADMIN_USERNAME") or "").strip()
+    clave_admin = os.getenv("ADMIN_PASSWORD") or ""
+    if not nombre_usuario or not email_entorno or not clave_admin:
+        security_logger.warning(
+            "Seeder admin omitido: faltan ADMIN_USERNAME, ADMIN_EMAIL o ADMIN_PASSWORD en el entorno."
+        )
+        return None
+    if not PATRON_EMAIL.match(email_entorno):
+        security_logger.warning("Seeder admin omitido: ADMIN_EMAIL no tiene un formato válido.")
+        return None
+    if len(clave_admin) < LONGITUD_MINIMA_CLAVE_ADMIN:
+        security_logger.warning("Seeder admin omitido: ADMIN_PASSWORD debe tener al menos 12 caracteres.")
+        return None
     usuario = Usuario(
-        username=os.getenv("ADMIN_USERNAME", "admin"),
-        password_hash=generate_password_hash(os.getenv("ADMIN_PASSWORD", "adminpassword123")),
-        nombre=os.getenv("ADMIN_NOMBRE", "Administrador"),
-        email=email_admin,
+        username=nombre_usuario,
+        password_hash=generate_password_hash(clave_admin),
+        nombre=(os.getenv("ADMIN_NOMBRE") or "").strip() or nombre_usuario,
+        email=email_entorno,
         rol="ADMIN",
         activo=True,
     )
