@@ -6,6 +6,7 @@ db/session en esta capa. Serializa con .to_dict().
 from flask import Blueprint, jsonify, request
 
 from app.services import contrato_service, pago_service
+from app.utils.auth import jwt_required, roles_required
 
 contrato_bp = Blueprint("contratos", __name__, url_prefix="/api/contratos")
 
@@ -33,6 +34,7 @@ def _entero_query(nombre: str):
 
 
 @contrato_bp.route("/", methods=["GET"])
+@jwt_required
 def listar_contratos():
     """Lista contratos con filtros opcionales ?estado=, ?propiedad_id= e ?inquilino_id=."""
     try:
@@ -47,6 +49,7 @@ def listar_contratos():
 
 
 @contrato_bp.route("/<int:contrato_id>", methods=["GET"])
+@jwt_required
 def obtener_contrato(contrato_id: int):
     """Retorna el detalle de un contrato."""
     try:
@@ -57,6 +60,7 @@ def obtener_contrato(contrato_id: int):
 
 
 @contrato_bp.route("/", methods=["POST"])
+@jwt_required
 def crear_contrato():
     """Crea un contrato atómico (propiedad pasa a 'alquilada')."""
     datos = _cuerpo_json()
@@ -76,6 +80,7 @@ def crear_contrato():
 
 
 @contrato_bp.route("/<int:contrato_id>/periodo/<periodo>/estado-saldo", methods=["GET"])
+@jwt_required
 def estado_saldo_periodo(contrato_id: int, periodo: str):
     """Retorna canon pactado, total abonado, saldo y estado del período (RF05)."""
     try:
@@ -86,6 +91,7 @@ def estado_saldo_periodo(contrato_id: int, periodo: str):
 
 
 @contrato_bp.route("/<int:contrato_id>/finalizar", methods=["POST"])
+@jwt_required
 def finalizar_contrato(contrato_id: int):
     """Finaliza un contrato activo y libera la propiedad a 'disponible'."""
     try:
@@ -96,6 +102,7 @@ def finalizar_contrato(contrato_id: int):
 
 
 @contrato_bp.route("/<int:contrato_id>/rescindir", methods=["POST"])
+@jwt_required
 def rescindir_contrato(contrato_id: int):
     """Rescinde un contrato activo y libera la propiedad a 'disponible'."""
     try:
@@ -106,6 +113,7 @@ def rescindir_contrato(contrato_id: int):
 
 
 @contrato_bp.route("/<int:contrato_id>/estado", methods=["PUT"])
+@jwt_required
 def actualizar_estado_contrato(contrato_id: int):
     """Cambia activo -> finalizado/rescindido y libera la propiedad (atómico)."""
     datos = _cuerpo_json()
@@ -122,6 +130,8 @@ def actualizar_estado_contrato(contrato_id: int):
 
 
 @contrato_bp.route("/<int:contrato_id>", methods=["DELETE"])
+@jwt_required
+@roles_required("ADMIN")
 def eliminar_contrato(contrato_id: int):
     """Elimina un contrato no activo sin pagos; 409 si tiene pagos o está activo."""
     try:

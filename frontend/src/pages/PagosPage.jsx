@@ -5,6 +5,7 @@ import { getContratos, getEstadoSaldo } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { createPago, deletePago, getPagos, updatePago } from '../api/pagoService';
 import { getPropiedades } from '../api/propiedadService';
+import { useAuth } from '../context/AuthContext.jsx';
 import { formatoMonedaRecibo, periodoLegibleRecibo } from '../utils/pdfGenerator';
 
 const fechaHoy = () => new Date().toISOString().slice(0, 10);
@@ -80,8 +81,15 @@ function ModalComprobante({ pago, inquilino, propiedad, onClose }) {
     window.open(`https://wa.me/${telefonoNormalizado}?text=${encodeURIComponent(mensajeWhatsApp)}`, '_blank');
   };
 
-  const verReciboPdf = () => {
-    window.open(reciboUrl, '_blank', 'noopener');
+  // Descarga el PDF con el token (el interceptor lo adjunta) y lo abre en pestaña nueva.
+  const verReciboPdf = async () => {
+    try {
+      const respuesta = await api.get(`/pagos/${pago.id}/recibo`, { responseType: 'blob' });
+      const url = URL.createObjectURL(new Blob([respuesta.data], { type: 'application/pdf' }));
+      window.open(url, '_blank', 'noopener');
+    } catch {
+      alert('No se pudo abrir el recibo.');
+    }
   };
 
   return (
@@ -173,6 +181,7 @@ function ModalComprobante({ pago, inquilino, propiedad, onClose }) {
 }
 
 export default function PagosPage() {
+  const { isAdmin } = useAuth();
   const [pagos, setPagos] = useState([]);
   const [contratos, setContratos] = useState([]);
   const [inquilinos, setInquilinos] = useState([]);
@@ -382,17 +391,19 @@ export default function PagosPage() {
           <Edit size={16} />
           {tamano !== 'compacto' && 'Editar'}
         </button>
-        <button
-          type="button"
-          onClick={() => manejarEliminar(pago)}
-          disabled={eliminandoId === pago.id}
-          title="Eliminar"
-          aria-label={`Eliminar pago ${pago.id}`}
-          className={`${claseBase} text-red-700 dark:text-rose-400 disabled:opacity-50`}
-        >
-          <Trash2 size={16} />
-          {tamano !== 'compacto' && (eliminandoId === pago.id ? 'Eliminando...' : 'Eliminar')}
-        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => manejarEliminar(pago)}
+            disabled={eliminandoId === pago.id}
+            title="Eliminar"
+            aria-label={`Eliminar pago ${pago.id}`}
+            className={`${claseBase} text-red-700 dark:text-rose-400 disabled:opacity-50`}
+          >
+            <Trash2 size={16} />
+            {tamano !== 'compacto' && (eliminandoId === pago.id ? 'Eliminando...' : 'Eliminar')}
+          </button>
+        )}
       </div>
     );
   };

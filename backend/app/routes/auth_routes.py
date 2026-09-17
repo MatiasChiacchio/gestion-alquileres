@@ -1,0 +1,92 @@
+"""Rutas REST de autenticación (/api/auth).
+
+El login es público; el resto de la API exige JWT vía @jwt_required.
+Toda la persistencia vive en auth_service (prohibido db/session aquí).
+"""
+from flask import Blueprint, g, jsonify, request
+
+from app.services import auth_service, email_service
+from app.utils.auth import jwt_required
+
+auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
+
+MENSAJE_SOLICITUD_GENERICO = "Si el correo está registrado, recibirás las instrucciones en breve."
+
+
+def _cuerpo_json():
+    """Retorna el cuerpo JSON o None si es ausente/inválido."""
+    datos = request.get_json(silent=True)
+    return datos if isinstance(datos, dict) else None
+
+
+@auth_bp.route("/login", methods=["POST"])
+def iniciar_sesion():
+    """Valida { username, password } y retorna { token, usuario } o 401."""
+    datos = _cuerpo_json()
+    if datos is None:
+        return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    try:
+        usuario = auth_service.autenticar_usuario(datos.get("username"), datos.get("password"))
+        token = auth_service.generar_token(usuario)
+        return jsonify({"token": token, "usuario": usuario.to_dict()}), 200
+    except ValueError as exc:
+        mensaje = str(exc)
+        if mensaje == "Credenciales inválidas.":
+            codigo = 401
+        elif mensaje == "Cuenta deshabilitada. Contacte al administrador.":
+            codigo = 403
+        else:
+            codigo = 400
+        return jsonify({"error": mensaje}), codigo
+
+
+@auth_bp.route("/me", methods=["GET"])
+@jwt_required
+def obtener_usuario_actual():
+    """Retorna los datos del usuario logueado según el token enviado."""
+    try:
+        usuario = auth_service.obtener_usuario_por_id(int(g.usuario_id))
+        return jsonify({"data": usuario.to_dict()}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 401
+
+
+@auth_bp.route("/forgot-password", methods=["POST"])
+def solicitar_recuperacion():
+    """Genera el token de recuperación y lo envía por correo (siempre 200)."""
+    datos = _cuerpo_json()
+    if datos is None:
+        return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    correo = (datos.get("email") or "").strip()
+    if correo:
+        try:
+            usuario = auth_service.obtener_usuario_por_email(correo)
+        except ValueError:
+            usuario = None
+        if usuario is not None and usuario.email:
+            try:
+                token = auth_service.generar_token_recuperacion(usuario)
+                email_service.enviar_correo_recuperacion(usuario.email, usuario.nombre, token)
+            except Exception as exc:
+                print(f"Aviso: no se pudo enviar el correo de recuperación: {exc}")
+    return jsonify({"message": MENSAJE_SOLICITUD_GENERICO}), 200
+
+
+@auth_bp.route("/reset-password", methods=["POST"])
+def restablecer_clave():
+    """Valida { token, new_password } y actualiza la contraseña hasheada."""
+    datos = _cuerpo_json()
+    if datos is None:
+        return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    token = datos.get("token")
+    nueva_clave = datos.get("new_password")
+    if not token or not nueva_clave:
+        return jsonify({"error": "Se requieren token y nueva contraseña."}), 400
+    usuario = auth_service.verificar_token_recuperacion(token)
+    if usuario is None:
+        return jsonify({"error": "El enlace es inválido o expiró. Solicitá uno nuevo."}), 400
+    try:
+        auth_service.restablecer_clave(usuario, nueva_clave)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"message": "Contraseña actualizada exitosamente."}), 200

@@ -1,5 +1,6 @@
-import { NavLink, Outlet } from 'react-router-dom';
-import { Building2, Users, FileText, Banknote, LayoutDashboard, Moon, Sun, Wallet } from 'lucide-react';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Building2, Users, FileText, Banknote, LayoutDashboard, LogOut, Moon, ShieldCheck, Sun, Wallet } from 'lucide-react';
+import { useAuth } from '../context/AuthContext.jsx';
 import { useTheme } from '../context/ThemeContext.jsx';
 
 const enlaces = [
@@ -19,7 +20,14 @@ const claseEnlace = ({ isActive }) =>
 
 export default function Layout() {
   const { theme, toggleTheme } = useTheme();
+  const { usuario, logout, isAdmin } = useAuth();
+  const navigate = useNavigate();
   const esOscuro = theme === 'dark';
+
+  const cerrarSesion = () => {
+    logout();
+    navigate('/login', { replace: true });
+  };
   return (
     <div className="flex h-screen w-full overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100" style={{ fontFamily: 'sans-serif', textAlign: 'left' }}>
       <nav
@@ -41,17 +49,37 @@ export default function Layout() {
               {etiqueta}
             </NavLink>
           ))}
+          {isAdmin && (
+            <NavLink to="/usuarios" className={claseEnlace}>
+              <ShieldCheck size={18} />
+              Usuarios
+            </NavLink>
+          )}
         </div>
-        <button
-          type="button"
-          onClick={toggleTheme}
-          title={esOscuro ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
-          aria-label={esOscuro ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
-          className="mt-auto flex items-center gap-2.5 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:border-slate-800 dark:text-slate-400 dark:hover:bg-slate-900 dark:hover:text-slate-200"
-        >
-          {esOscuro ? <Sun size={18} /> : <Moon size={18} />}
-          {esOscuro ? 'Modo claro' : 'Modo oscuro'}
-        </button>
+        <div className="mt-auto flex flex-col gap-1 border-t border-slate-200 pt-3 dark:border-slate-800/80">
+          <p className="truncate px-3 text-xs text-slate-500" title={usuario?.nombre ?? ''}>
+            {usuario?.nombre ?? 'Sesión iniciada'}
+          </p>
+          <button
+            type="button"
+            onClick={cerrarSesion}
+            title="Cerrar sesión"
+            className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-900 dark:hover:text-slate-200"
+          >
+            <LogOut size={18} />
+            Cerrar Sesión
+          </button>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            title={esOscuro ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+            aria-label={esOscuro ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+            className="flex items-center gap-2.5 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:border-slate-800 dark:text-slate-400 dark:hover:bg-slate-900 dark:hover:text-slate-200"
+          >
+            {esOscuro ? <Sun size={18} /> : <Moon size={18} />}
+            {esOscuro ? 'Modo claro' : 'Modo oscuro'}
+          </button>
+        </div>
       </nav>
       <main className="h-full min-w-0 flex-1 overflow-y-auto bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
         <Outlet />

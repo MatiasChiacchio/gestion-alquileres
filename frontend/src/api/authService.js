@@ -1,0 +1,43 @@
+import api from './client';
+import {
+  guardarToken,
+  guardarUsuario,
+  limpiarSesion,
+  obtenerUsuarioGuardado,
+} from './authStorage';
+
+export { limpiarSesion, obtenerUsuarioGuardado };
+
+// POST /auth/login -> { token, usuario }; tolera envoltura { data: ... }
+export const login = async (username, password) => {
+  const respuesta = await api.post('/auth/login', { username, password });
+  const cuerpo = respuesta.data?.data ?? respuesta.data ?? {};
+  const { token, usuario } = cuerpo;
+  if (!token) throw new Error('Respuesta de autenticación inválida.');
+  guardarToken(token);
+  if (usuario) guardarUsuario(usuario);
+  return { token, usuario };
+};
+
+// GET /auth/me -> valida el token y retorna el usuario actual
+export const obtenerUsuarioActual = async () => {
+  const respuesta = await api.get('/auth/me');
+  return respuesta.data?.data ?? respuesta.data?.usuario ?? null;
+};
+
+// POST /auth/forgot-password -> mensaje genérico (anti-enumeración)
+export const solicitarRecuperacion = async (email) => {
+  const respuesta = await api.post('/auth/forgot-password', { email });
+  return respuesta.data?.message ?? '';
+};
+
+// POST /auth/reset-password -> mensaje de éxito o lanza error con detalle
+export const restablecerClave = async (token, new_password) => {
+  const respuesta = await api.post('/auth/reset-password', { token, new_password });
+  return respuesta.data?.message ?? '';
+};
+
+// Cierra la sesión local
+export const logout = () => {
+  limpiarSesion();
+};

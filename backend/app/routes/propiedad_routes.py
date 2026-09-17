@@ -6,6 +6,7 @@ db/session en esta capa. Serializa con .to_dict().
 from flask import Blueprint, jsonify, request
 
 from app.services import propiedad_service
+from app.utils.auth import jwt_required, roles_required
 
 propiedad_bp = Blueprint("propiedades", __name__, url_prefix="/api/propiedades")
 
@@ -22,6 +23,7 @@ def _cuerpo_json():
 
 
 @propiedad_bp.route("/", methods=["GET"])
+@jwt_required
 def listar_propiedades():
     """Lista propiedades con filtros opcionales ?estado= y ?tipo=."""
     estado = request.args.get("estado") or None
@@ -37,6 +39,7 @@ def listar_propiedades():
 
 
 @propiedad_bp.route("/<int:propiedad_id>", methods=["GET"])
+@jwt_required
 def obtener_propiedad(propiedad_id: int):
     """Retorna el detalle de una propiedad."""
     try:
@@ -47,6 +50,7 @@ def obtener_propiedad(propiedad_id: int):
 
 
 @propiedad_bp.route("/", methods=["POST"])
+@jwt_required
 def crear_propiedad():
     """Crea una propiedad a partir del JSON recibido."""
     datos = _cuerpo_json()
@@ -60,6 +64,7 @@ def crear_propiedad():
 
 
 @propiedad_bp.route("/<int:propiedad_id>", methods=["PUT"])
+@jwt_required
 def actualizar_propiedad(propiedad_id: int):
     """Actualiza parcialmente una propiedad existente."""
     datos = _cuerpo_json()
@@ -73,6 +78,8 @@ def actualizar_propiedad(propiedad_id: int):
 
 
 @propiedad_bp.route("/<int:propiedad_id>", methods=["DELETE"])
+@jwt_required
+@roles_required("ADMIN")
 def eliminar_propiedad(propiedad_id: int):
     """Elimina físicamente si no tiene contratos; 409 si tiene historial/activo."""
     try:

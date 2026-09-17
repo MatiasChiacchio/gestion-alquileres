@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Edit, MessageCircle, Search, Trash2, X } from 'lucide-react';
 import { createInquilino, deleteInquilino, getInquilinos, updateInquilino } from '../api/inquilinoService';
+import { useAuth } from '../context/AuthContext.jsx';
 
 const valoresIniciales = { nombre: '', apellido: '', dni: '', email: '', telefono: '' };
 const PATRON_EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 export default function InquilinosPage() {
+  const { isAdmin } = useAuth();
   const [inquilinos, setInquilinos] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
@@ -84,16 +86,18 @@ export default function InquilinosPage() {
         >
           <Edit size={16} />
         </button>
-        <button
-          type="button"
-          onClick={() => manejarEliminar(inquilino)}
-          disabled={deshabilitado}
-          title="Eliminar"
-          aria-label={`Eliminar ${nombreCompleto}`}
-          className="rounded p-1.5 text-red-700 dark:text-rose-400 hover:bg-slate-200 dark:hover:bg-slate-800 disabled:opacity-50"
-        >
-          <Trash2 size={16} />
-        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => manejarEliminar(inquilino)}
+            disabled={deshabilitado}
+            title="Eliminar"
+            aria-label={`Eliminar ${nombreCompleto}`}
+            className="rounded p-1.5 text-red-700 dark:text-rose-400 hover:bg-slate-200 dark:hover:bg-slate-800 disabled:opacity-50"
+          >
+            <Trash2 size={16} />
+          </button>
+        )}
       </div>
     );
   };

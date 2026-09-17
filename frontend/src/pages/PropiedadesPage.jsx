@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Edit, Search, Trash2, X } from 'lucide-react';
 import { createPropiedad, deletePropiedad, getPropiedades, updatePropiedad } from '../api/propiedadService';
+import { useAuth } from '../context/AuthContext.jsx';
 
 const valoresIniciales = { direccion: '', tipo: '', precio_base: '' };
 const ESTADOS = ['disponible', 'alquilada', 'mantenimiento'];
 
 export default function PropiedadesPage() {
+  const { isAdmin } = useAuth();
   const [propiedades, setPropiedades] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
@@ -72,16 +74,18 @@ export default function PropiedadesPage() {
         >
           <Edit size={16} />
         </button>
-        <button
-          type="button"
-          onClick={() => manejarEliminar(propiedad)}
-          disabled={deshabilitado}
-          title="Eliminar"
-          aria-label={`Eliminar ${propiedad.direccion}`}
-          className="rounded p-1.5 text-red-700 dark:text-rose-400 hover:bg-slate-200 dark:hover:bg-slate-800 disabled:opacity-50"
-        >
-          <Trash2 size={16} />
-        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => manejarEliminar(propiedad)}
+            disabled={deshabilitado}
+            title="Eliminar"
+            aria-label={`Eliminar ${propiedad.direccion}`}
+            className="rounded p-1.5 text-red-700 dark:text-rose-400 hover:bg-slate-200 dark:hover:bg-slate-800 disabled:opacity-50"
+          >
+            <Trash2 size={16} />
+          </button>
+        )}
       </div>
     );
   };

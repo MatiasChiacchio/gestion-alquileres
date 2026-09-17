@@ -1,0 +1,103 @@
+"""Rutas REST de gestión de personal (/api/usuarios, solo ADMIN).
+
+Delega toda la persistencia a auth_service; prohibido usar
+db/session en esta capa. Serializa con .to_dict().
+"""
+from flask import Blueprint, g, jsonify, request
+
+from app.services import auth_service
+from app.utils.auth import jwt_required, roles_required
+
+usuario_bp = Blueprint("usuarios", __name__, url_prefix="/api/usuarios")
+
+
+def _cuerpo_json():
+    """Retorna el cuerpo JSON o None si es ausente/inválido."""
+    datos = request.get_json(silent=True)
+    return datos if isinstance(datos, dict) else None
+
+
+@usuario_bp.route("/", methods=["GET"])
+@jwt_required
+@roles_required("ADMIN")
+def listar_usuarios():
+    """Lista todos los usuarios con sus estados y roles."""
+    usuarios = auth_service.listar_usuarios()
+    return jsonify({"data": [u.to_dict() for u in usuarios]}), 200
+
+
+@usuario_bp.route("/", methods=["POST"])
+@jwt_required
+@roles_required("ADMIN")
+def crear_usuario():
+    """Crea un usuario nuevo por parte del administrador."""
+    datos = _cuerpo_json()
+    if datos is None:
+        return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    try:
+        usuario = auth_service.registrar_usuario(
+            username=datos.get("username"),
+            password=datos.get("password"),
+            nombre=datos.get("nombre"),
+            email=datos.get("email"),
+            rol=datos.get("rol", "OPERADOR"),
+        )
+        return jsonify({"message": "Usuario creado con éxito.", "usuario": usuario.to_dict()}), 201
+    except ValueError as exc:
+        mensaje = str(exc)
+        codigo = 409 if "ya está en uso" in mensaje else 400
+        return jsonify({"error": mensaje}), codigo
+
+
+@usuario_bp.route("/<int:usuario_id>/estado", methods=["PUT"])
+@jwt_required
+@roles_required("ADMIN")
+def cambiar_estado_usuario(usuario_id: int):
+    """Conmuta el estado activo (baja lógica) de un usuario."""
+    datos = _cuerpo_json()
+    if datos is None or "activo" not in datos:
+        return jsonify({"error": "Se requiere el campo 'activo' (true/false)."}), 400
+    try:
+        usuario = auth_service.cambiar_estado_usuario(g.usuario_id, usuario_id, datos.get("activo"))
+        return jsonify({"data": usuario.to_dict()}), 200
+    except ValueError as exc:
+        mensaje = str(exc)
+        codigo = 404 if mensaje == "Usuario no encontrado." else 400
+        return jsonify({"error": mensaje}), codigo
+
+
+@usuario_bp.route("/<int:usuario_id>/rol", methods=["PUT"])
+@jwt_required
+@roles_required("ADMIN")
+def cambiar_rol_usuario(usuario_id: int):
+    """Actualiza el rol de un usuario ('ADMIN' <-> 'OPERADOR')."""
+    datos = _cuerpo_json()
+    if datos is None:
+        return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    try:
+        usuario = auth_service.cambiar_rol_usuario(usuario_id, datos.get("rol"))
+        return jsonify({"data": usuario.to_dict()}), 200
+    except ValueError as exc:
+        mensaje = str(exc)
+        codigo = 404 if mensaje == "Usuario no encontrado." else 400
+        return jsonify({"error": mensaje}), codigo
+
+
+@usuario_bp.route("/<int:usuario_id>/reset-password", methods=["POST"])
+@jwt_required
+@roles_required("ADMIN")
+def restablecer_clave_empleado(usuario_id: int):
+    """El administrador asigna una nueva clave a un empleado."""
+    datos = _cuerpo_json()
+    if datos is None:
+        return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    if not datos.get("new_password"):
+        return jsonify({"error": "Se requiere la nueva contraseña."}), 400
+    try:
+        usuario = auth_service.obtener_usuario_por_id(usuario_id)
+        auth_service.restablecer_clave(usuario, datos.get("new_password"))
+        return jsonify({"message": "Contraseña actualizada exitosamente."}), 200
+    except ValueError as exc:
+        mensaje = str(exc)
+        codigo = 404 if mensaje == "Usuario no encontrado." else 400
+        return jsonify({"error": mensaje}), codigo

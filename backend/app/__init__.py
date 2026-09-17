@@ -17,6 +17,16 @@ def create_app(config_class=Config):
 
     registrar_rutas(app)
 
+    with app.app_context():
+        try:
+            db.create_all()
+            from app.services import auth_service
+
+            auth_service.asegurar_esquema_usuarios()
+            auth_service.asegurar_usuario_inicial()
+        except Exception as exc:
+            print(f"Aviso: no se pudo inicializar la base de datos: {exc}")
+
     @app.route("/api/health", methods=["GET"])
     def health_check():
         try:

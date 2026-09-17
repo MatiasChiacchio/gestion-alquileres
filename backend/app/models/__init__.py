@@ -3,5 +3,6 @@ from app.models.propiedad import Propiedad
 from app.models.inquilino import Inquilino
 from app.models.contrato import Contrato
 from app.models.pago import Pago
+from app.models.usuario import Usuario
 
-__all__ = ["Propiedad", "Inquilino", "Contrato", "Pago"]
+__all__ = ["Propiedad", "Inquilino", "Contrato", "Pago", "Usuario"]

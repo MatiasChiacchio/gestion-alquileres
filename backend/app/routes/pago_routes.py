@@ -6,6 +6,7 @@ db/session en esta capa. Serializa con .to_dict().
 from flask import Blueprint, jsonify, request, send_file
 
 from app.services import pago_service, pdf_service
+from app.utils.auth import jwt_required, roles_required
 
 pago_bp = Blueprint("pagos", __name__, url_prefix="/api/pagos")
 
@@ -22,6 +23,7 @@ def _cuerpo_json():
 
 
 @pago_bp.route("/", methods=["GET"])
+@jwt_required
 def listar_pagos():
     """Lista pagos con filtros opcionales ?contrato_id= y ?periodo= (YYYY-MM)."""
     contrato_id = request.args.get("contrato_id")
@@ -41,6 +43,7 @@ def listar_pagos():
 
 
 @pago_bp.route("/<int:pago_id>", methods=["GET"])
+@jwt_required
 def obtener_pago(pago_id: int):
     """Retorna el detalle de un pago."""
     try:
@@ -51,6 +54,7 @@ def obtener_pago(pago_id: int):
 
 
 @pago_bp.route("/", methods=["POST"])
+@jwt_required
 def registrar_pago():
     """Registra un pago asociado a un contrato activo."""
     datos = _cuerpo_json()
@@ -70,6 +74,7 @@ def registrar_pago():
 
 
 @pago_bp.route("/<int:pago_id>/recibo", methods=["GET"])
+@jwt_required
 def descargar_recibo(pago_id: int):
     """Retorna el recibo PDF del pago para previsualización inline."""
     try:
@@ -86,6 +91,7 @@ def descargar_recibo(pago_id: int):
 
 
 @pago_bp.route("/<int:pago_id>", methods=["PUT"])
+@jwt_required
 def actualizar_pago(pago_id: int):
     """Actualiza monto, fecha_pago, periodo y medio_pago de un pago existente."""
     datos = _cuerpo_json()
@@ -99,6 +105,8 @@ def actualizar_pago(pago_id: int):
 
 
 @pago_bp.route("/<int:pago_id>", methods=["DELETE"])
+@jwt_required
+@roles_required("ADMIN")
 def eliminar_pago(pago_id: int):
     """Anula un pago registrado eliminándolo por id."""
     try:

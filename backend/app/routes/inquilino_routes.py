@@ -6,6 +6,7 @@ db/session en esta capa. Serializa con .to_dict().
 from flask import Blueprint, jsonify, request
 
 from app.services import inquilino_service
+from app.utils.auth import jwt_required, roles_required
 
 inquilino_bp = Blueprint("inquilinos", __name__, url_prefix="/api/inquilinos")
 
@@ -22,6 +23,7 @@ def _cuerpo_json():
 
 
 @inquilino_bp.route("/", methods=["GET"])
+@jwt_required
 def listar_inquilinos():
     """Lista todos los inquilinos."""
     try:
@@ -32,6 +34,7 @@ def listar_inquilinos():
 
 
 @inquilino_bp.route("/<int:inquilino_id>", methods=["GET"])
+@jwt_required
 def obtener_inquilino(inquilino_id: int):
     """Retorna el detalle de un inquilino."""
     try:
@@ -42,6 +45,7 @@ def obtener_inquilino(inquilino_id: int):
 
 
 @inquilino_bp.route("/", methods=["POST"])
+@jwt_required
 def crear_inquilino():
     """Crea un inquilino a partir del JSON recibido."""
     datos = _cuerpo_json()
@@ -55,6 +59,7 @@ def crear_inquilino():
 
 
 @inquilino_bp.route("/<int:inquilino_id>", methods=["PUT"])
+@jwt_required
 def actualizar_inquilino(inquilino_id: int):
     """Actualiza parcialmente un inquilino existente."""
     datos = _cuerpo_json()
@@ -68,6 +73,8 @@ def actualizar_inquilino(inquilino_id: int):
 
 
 @inquilino_bp.route("/<int:inquilino_id>", methods=["DELETE"])
+@jwt_required
+@roles_required("ADMIN")
 def eliminar_inquilino(inquilino_id: int):
     """Da de baja física si no tiene contratos; 409 si tiene historial/activo."""
     try:
