@@ -23,8 +23,11 @@ const estiloEnlace = ({ isActive }) => ({
 
 export default function Layout() {
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', fontFamily: 'sans-serif', textAlign: 'left' }}>
-      <nav style={{ width: '220px', backgroundColor: '#111827', color: '#fff', padding: '20px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+    <div className="flex h-screen w-full overflow-hidden" style={{ fontFamily: 'sans-serif', textAlign: 'left' }}>
+      <nav
+        className="flex h-full w-56 flex-shrink-0 flex-col gap-2 overflow-y-auto border-r border-gray-800"
+        style={{ backgroundColor: '#111827', color: '#fff', padding: '20px' }}
+      >
         <h2 style={{ color: '#fff', margin: '0 0 16px' }}>Alquileres</h2>
         {enlaces.map(({ ruta, etiqueta, icono: Icono }) => (
           <NavLink key={ruta} to={ruta} end={ruta === '/'} style={estiloEnlace}>
@@ -33,7 +36,7 @@ export default function Layout() {
           </NavLink>
         ))}
       </nav>
-      <main style={{ flex: 1, width: '100%', backgroundColor: '#f9fafb', minWidth: 0 }}>
+      <main className="h-full min-w-0 flex-1 overflow-y-auto" style={{ backgroundColor: '#f9fafb' }}>
         <Outlet />
       </main>
     </div>
