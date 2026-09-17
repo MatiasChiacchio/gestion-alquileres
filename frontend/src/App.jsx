@@ -1,4 +1,4 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import Layout from './components/Layout';
 import ProtectedRoute from './components/ProtectedRoute';
 import RoleRoute from './components/RoleRoute';
@@ -29,6 +29,7 @@ function App() {
             }
           >
             <Route index element={<DashboardPage />} />
+            <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/propiedades" element={<PropiedadesPage />} />
             <Route path="/inquilinos" element={<InquilinosPage />} />
             <Route path="/contratos" element={<ContratosPage />} />
@@ -42,6 +43,7 @@ function App() {
               }
             />
           </Route>
+          <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>
