@@ -12,6 +12,10 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+from sqlalchemy import func
+
+from app import db
+from app.models.pago import Pago
 
 _MESES = [
     "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
@@ -68,6 +72,40 @@ def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
     tipo = getattr(propiedad, "tipo", None) or "Sin categoría"
     medio = _MEDIOS_LEGIBLES.get(pago.medio_pago, str(pago.medio_pago or "-"))
 
+    # Acumulado del período hasta esta transacción (RF05: total vs. a cuenta).
+    canon = Decimal(str(getattr(contrato, "monto_mensual", 0) or 0))
+    total_acumulado = Decimal(str(pago.monto or 0))
+    if getattr(pago, "contrato_id", None) and pago.periodo and getattr(pago, "id", None):
+        suma = (
+            db.session.query(func.coalesce(func.sum(Pago.monto), 0))
+            .filter(
+                Pago.contrato_id == pago.contrato_id,
+                Pago.periodo == pago.periodo,
+                Pago.id <= pago.id,
+            )
+            .scalar()
+        )
+        total_acumulado = Decimal(str(suma or 0))
+    saldo_restante = canon - total_acumulado
+    if saldo_restante < Decimal("0.00"):
+        saldo_restante = Decimal("0.00")
+    periodo_txt = _periodo_legible(pago.periodo)
+    if canon > Decimal("0.00") and total_acumulado >= canon:
+        concepto = f"Concepto: Cancelación total de canon locativo - Período {periodo_txt}"
+        leyenda = (
+            "Recibimos la suma antes indicada en concepto de "
+            "cancelación total del período descripto."
+        )
+    else:
+        concepto = (
+            f"Concepto: Pago a cuenta de canon locativo - Período {periodo_txt} "
+            f"(Saldo remanente: {_formato_moneda(saldo_restante)})"
+        )
+        leyenda = (
+            "Recibimos la suma antes indicada como pago parcial; "
+            "resta cancelar el saldo remanente del período descripto."
+        )
+
     buffer = io.BytesIO()
     documento = SimpleDocTemplate(
         buffer,
@@ -98,20 +136,12 @@ def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
         Paragraph(f"Inmueble arrendado: {direccion} ({tipo})", normal),
         Spacer(1, 5 * mm),
         Paragraph("<b>Detalle del cobro</b>", normal),
-        Paragraph(
-            f"Concepto: Pago de canon locativo correspondiente "
-            f"al período {_periodo_legible(pago.periodo)}",
-            normal,
-        ),
+        Paragraph(concepto, normal),
         Paragraph(f"Medio de pago acreditado: {medio}", normal),
         Spacer(1, 3 * mm),
         Paragraph(f"<b>Importe abonado: {_formato_moneda(pago.monto)}</b>", importe),
         Spacer(1, 2 * mm),
-        Paragraph(
-            "Recibimos la suma antes indicada en concepto de "
-            "cancelación del período descripto.",
-            normal,
-        ),
+        Paragraph(leyenda, normal),
         Spacer(1, 18 * mm),
         Paragraph("______________________________", normal),
         Paragraph("Firma y aclaración - Administración", normal),

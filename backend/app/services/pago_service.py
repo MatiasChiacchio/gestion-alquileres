@@ -8,6 +8,7 @@ import re
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
 from app import db
@@ -84,6 +85,66 @@ def listar_pagos(
     return consulta.order_by(Pago.id.asc()).all()
 
 
+def _total_abonado_periodo(
+    contrato_id: int, periodo: str, excluir_pago_id: int | None = None
+) -> Decimal:
+    """Suma los montos registrados para contrato+período.
+
+    No existe soft-delete: la anulación es física, por lo que se suma
+    todo lo persistido (opcionalmente excluyendo un pago en edición).
+    """
+    consulta = db.session.query(func.coalesce(func.sum(Pago.monto), 0)).filter(
+        Pago.contrato_id == contrato_id,
+        Pago.periodo == periodo,
+    )
+    if excluir_pago_id is not None:
+        consulta = consulta.filter(Pago.id != excluir_pago_id)
+    return Decimal(str(consulta.scalar() or 0))
+
+
+def _validar_saldo_disponible(
+    contrato: Contrato,
+    periodo: str,
+    nuevo_monto: Decimal,
+    excluir_pago_id: int | None = None,
+) -> None:
+    """Exige que el período no esté saldado y que el monto no exceda el saldo."""
+    canon_pactado = Decimal(str(contrato.monto_mensual))
+    total_previo = _total_abonado_periodo(contrato.id, periodo, excluir_pago_id)
+    saldo_pendiente = canon_pactado - total_previo
+    if saldo_pendiente <= Decimal("0.00"):
+        raise ValueError(
+            f"El período {periodo} ya se encuentra totalmente saldado "
+            f"(Monto pactado: ${canon_pactado:,.2f})."
+        )
+    if nuevo_monto > saldo_pendiente:
+        raise ValueError(
+            f"El monto ingresado (${nuevo_monto:,.2f}) excede el saldo "
+            f"pendiente (${saldo_pendiente:,.2f}) para el período {periodo}."
+        )
+
+
+def obtener_estado_saldo(contrato_id: int, periodo: str) -> dict:
+    """Retorna canon, acumulado, saldo y estado del período (RF05)."""
+    contrato = db.session.get(Contrato, contrato_id)
+    if contrato is None:
+        raise ValueError(f"Contrato con id {contrato_id} no encontrado.")
+    periodo_normalizado = _validar_periodo(periodo)
+    canon_pactado = Decimal(str(contrato.monto_mensual))
+    total_abonado = _total_abonado_periodo(contrato.id, periodo_normalizado)
+    saldo_restante = canon_pactado - total_abonado
+    if saldo_restante < Decimal("0.00"):
+        saldo_restante = Decimal("0.00")
+    return {
+        "contrato_id": contrato.id,
+        "periodo": periodo_normalizado,
+        "canon_pactado": float(canon_pactado),
+        "total_abonado": float(total_abonado),
+        "saldo_restante": float(saldo_restante),
+        "estado_periodo": "completo" if saldo_restante == Decimal("0.00") else "parcial",
+    }
+
+
 def obtener_pago_por_id(pago_id: int) -> Pago:
     """Obtiene un pago por id o lanza ValueError si no existe."""
     pago = db.session.get(Pago, pago_id)
@@ -99,21 +160,13 @@ def registrar_pago(
     periodo: str,
     medio_pago: str,
 ) -> Pago:
-    """Registra un pago en Decimal asociado a un contrato activo."""
-    _exigir_contrato_activo(contrato_id)
+    """Registra un pago a cuenta o total validando el saldo del período (RF05)."""
+    contrato = _exigir_contrato_activo(contrato_id)
     monto_decimal = _convertir_monto(monto)
     fecha = _convertir_fecha_pago(fecha_pago)
     periodo_normalizado = _validar_periodo(periodo)
     _validar_medio_pago(medio_pago)
-
-    duplicado = Pago.query.filter_by(
-        contrato_id=contrato_id, periodo=periodo_normalizado
-    ).first()
-    if duplicado is not None:
-        raise ValueError(
-            f"Ya existe un pago para el contrato {contrato_id} "
-            f"en el período {periodo_normalizado}."
-        )
+    _validar_saldo_disponible(contrato, periodo_normalizado, monto_decimal)
 
     pago = Pago(
         contrato_id=contrato_id,
@@ -154,14 +207,14 @@ def actualizar_pago(pago_id: int, datos: dict) -> Pago:
         raise ValueError("No hay campos válidos para actualizar.")
 
     periodo_final = normalizados.get("periodo", pago.periodo)
-    duplicado = Pago.query.filter_by(
-        contrato_id=pago.contrato_id, periodo=periodo_final
-    ).filter(Pago.id != pago.id).first()
-    if duplicado is not None:
-        raise ValueError(
-            f"Ya existe un pago para el contrato {pago.contrato_id} "
-            f"en el período {periodo_final}."
-        )
+    monto_final = normalizados.get("monto", pago.monto)
+    contrato = pago.contrato or db.session.get(Contrato, pago.contrato_id)
+    _validar_saldo_disponible(
+        contrato,
+        periodo_final,
+        Decimal(str(monto_final)),
+        excluir_pago_id=pago.id,
+    )
 
     for campo, valor in normalizados.items():
         setattr(pago, campo, valor)

@@ -5,7 +5,7 @@ db/session en esta capa. Serializa con .to_dict().
 """
 from flask import Blueprint, jsonify, request
 
-from app.services import contrato_service
+from app.services import contrato_service, pago_service
 
 contrato_bp = Blueprint("contratos", __name__, url_prefix="/api/contratos")
 
@@ -71,6 +71,16 @@ def crear_contrato():
             monto_mensual=datos.get("monto_mensual"),
         )
         return jsonify({"data": contrato.to_dict()}), 201
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@contrato_bp.route("/<int:contrato_id>/periodo/<periodo>/estado-saldo", methods=["GET"])
+def estado_saldo_periodo(contrato_id: int, periodo: str):
+    """Retorna canon pactado, total abonado, saldo y estado del período (RF05)."""
+    try:
+        estado = pago_service.obtener_estado_saldo(contrato_id, periodo)
+        return jsonify({"data": estado}), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
 

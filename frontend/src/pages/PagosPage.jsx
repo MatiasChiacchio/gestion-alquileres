@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Edit, FileText, MessageCircle, ReceiptText, Trash2, X } from 'lucide-react';
 import api from '../api/client';
-import { getContratos } from '../api/contratoService';
+import { getContratos, getEstadoSaldo } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { createPago, deletePago, getPagos, updatePago } from '../api/pagoService';
 import { getPropiedades } from '../api/propiedadService';
@@ -174,6 +174,8 @@ export default function PagosPage() {
   const [formulario, setFormulario] = useState(valoresIniciales);
   const [guardando, setGuardando] = useState(false);
   const [errorFormulario, setErrorFormulario] = useState(null);
+  const [estadoSaldo, setEstadoSaldo] = useState(null);
+  const [cargandoSaldo, setCargandoSaldo] = useState(false);
 
   // Estado para edición en modal
   const [pagoEnEdicion, setPagoEnEdicion] = useState(null);
@@ -209,11 +211,67 @@ export default function PagosPage() {
     cargarDatos();
   }, []);
 
+  // RF05: al elegir contrato + período válido, traer canon/abonado/saldo
+  // y sugerir el saldo restante como monto (sin pisar lo que el usuario editó).
+  // Sin refs: cada respuesta se etiqueta con su clave y solo se aplica si
+  // el formulario sigue pidiendo la misma combinación (anti-carreras).
+  const consultarSaldo = (contratoId, periodo) => {
+    const per = String(periodo ?? '').trim();
+    if (!contratoId || !PATRON_PERIODO.test(per)) {
+      setEstadoSaldo(null);
+      setCargandoSaldo(false);
+      return;
+    }
+    const clave = `${contratoId}|${per}`;
+    setCargandoSaldo(true);
+    getEstadoSaldo(contratoId, per)
+      .then((datos) => {
+        setEstadoSaldo({ ...datos, _clave: clave });
+        if (Number(datos.saldo_restante) > 0) {
+          setFormulario((previo) => {
+            if (`${previo.contrato_id}|${String(previo.periodo ?? '').trim()}` !== clave) return previo;
+            const actual = String(previo.monto ?? '');
+            const sugerido = String(datos.saldo_restante);
+            if (actual === sugerido) return previo;
+            if (actual !== '' && Number(actual) !== Number(datos.canon_pactado)) return previo;
+            return { ...previo, monto: sugerido };
+          });
+        }
+      })
+      .catch(() => {
+        setEstadoSaldo(null);
+      })
+      .finally(() => {
+        setCargandoSaldo(false);
+      });
+  };
+
+  const claveSaldoFormulario = `${formulario.contrato_id}|${String(formulario.periodo ?? '').trim()}`;
+  const saldoVisible = estadoSaldo && estadoSaldo._clave === claveSaldoFormulario ? estadoSaldo : null;
+
   const contratoPorId = Object.fromEntries(contratos.map((c) => [c.id, c]));
   const inquilinoPorId = Object.fromEntries(inquilinos.map((i) => [i.id, i]));
   const propiedadPorId = Object.fromEntries(propiedades.map((p) => [p.id, p]));
   // El backend solo acepta pagos en contratos activos.
   const contratosActivos = contratos.filter((c) => c.estado === 'activo');
+
+  // RF05: acumulado por (contrato, período) para el badge de cada pago.
+  const estadoPagoPorId = useMemo(() => {
+    const resultado = {};
+    const acumulados = {};
+    const canonPorContrato = Object.fromEntries(
+      contratos.map((c) => [c.id, Number(c.monto_mensual) || 0])
+    );
+    [...pagos]
+      .sort((a, b) => (a.id ?? 0) - (b.id ?? 0))
+      .forEach((pago) => {
+        const clave = `${pago.contrato_id}|${pago.periodo}`;
+        const canon = canonPorContrato[pago.contrato_id] || 0;
+        acumulados[clave] = (acumulados[clave] || 0) + (Number(pago.monto) || 0);
+        resultado[pago.id] = { acumulado: acumulados[clave], canon };
+      });
+    return resultado;
+  }, [pagos, contratos]);
 
   const etiquetaContrato = (contrato) => {
     const inquilino = inquilinoPorId[contrato.inquilino_id];
@@ -234,6 +292,12 @@ export default function PagosPage() {
       }
       return { ...previo, [campo]: valor };
     });
+    if (campo === 'contrato_id' || campo === 'periodo') {
+      consultarSaldo(
+        campo === 'contrato_id' ? valor : formulario.contrato_id,
+        campo === 'periodo' ? valor : formulario.periodo
+      );
+    }
   };
 
   const actualizarCampoEdicion = (campo) => (evento) => {
@@ -244,6 +308,8 @@ export default function PagosPage() {
     setMostrarFormulario(false);
     setFormulario({ ...valoresIniciales, fecha_pago: fechaHoy() });
     setErrorFormulario(null);
+    setEstadoSaldo(null);
+    setCargandoSaldo(false);
   };
 
   const manejarEnvio = async (evento) => {
@@ -441,6 +507,21 @@ export default function PagosPage() {
               <option value="deposito">Depósito</option>
             </select>
           </label>
+          {cargandoSaldo && (
+            <p style={{ margin: 0, color: '#555' }}>Consultando saldo del período...</p>
+          )}
+          {!cargandoSaldo && saldoVisible && Number(saldoVisible.saldo_restante) > 0 && (
+            <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-gray-800">
+              <p className="m-0"><strong>Canon pactado:</strong> ${formatoMoneda(saldoVisible.canon_pactado)}</p>
+              <p className="m-0"><strong>Ya abonado:</strong> ${formatoMoneda(saldoVisible.total_abonado)}</p>
+              <p className="m-0"><strong>Saldo pendiente:</strong> ${formatoMoneda(saldoVisible.saldo_restante)}</p>
+            </div>
+          )}
+          {!cargandoSaldo && saldoVisible && Number(saldoVisible.saldo_restante) <= 0 && (
+            <p role="alert" style={{ margin: 0, color: '#a00' }}>
+              El período {saldoVisible.periodo} ya se encuentra totalmente saldado.
+            </p>
+          )}
           {errorFormulario && (
             <p role="alert" style={{ color: 'red', margin: 0 }}>{errorFormulario}</p>
           )}
@@ -479,6 +560,20 @@ export default function PagosPage() {
                   <p><strong>Período:</strong> {pago.periodo}</p>
                   <p><strong>Monto:</strong> ${pago.monto}</p>
                   <p><strong>Medio de pago:</strong> {pago.medio_pago}</p>
+                  {(() => {
+                    const estado = estadoPagoPorId[pago.id];
+                    if (!estado || !(estado.canon > 0)) return null;
+                    const saldado = estado.acumulado >= estado.canon;
+                    return saldado ? (
+                      <span className="mt-2 inline-block rounded-full bg-green-100 px-3 py-1 text-xs font-semibold text-green-800">
+                        Cancelación total
+                      </span>
+                    ) : (
+                      <span className="mt-2 inline-block rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
+                        Pago a cuenta (Resta: ${formatoMoneda(estado.canon - estado.acumulado)})
+                      </span>
+                    );
+                  })()}
                   <div style={{ display: 'flex', gap: '8px', marginTop: '12px', flexWrap: 'wrap' }}>
                     <button
                       type="button"

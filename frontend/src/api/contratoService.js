@@ -18,6 +18,12 @@ export const cambiarEstadoContrato = async (id, nuevoEstado) => {
   return response.data.data;
 };
 
+// Saldo del período (RF05): canon, acumulado, restante y estado parcial/completo
+export const getEstadoSaldo = async (contratoId, periodo) => {
+  const response = await api.get(`/contratos/${contratoId}/periodo/${encodeURIComponent(periodo)}/estado-saldo`);
+  return response.data.data;
+};
+
 // Elimina un contrato no activo sin pagos (409 si tiene historial financiero)
 export const deleteContrato = async (id) => {
   const response = await api.delete(`/contratos/${id}`);
