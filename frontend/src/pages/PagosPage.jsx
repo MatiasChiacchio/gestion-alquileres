@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Edit, FileText, MessageCircle, ReceiptText, Trash2, X } from 'lucide-react';
+import { Edit, FileText, MessageCircle, ReceiptText, Search, Trash2, X } from 'lucide-react';
 import api from '../api/client';
 import { getContratos, getEstadoSaldo } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
@@ -40,6 +40,15 @@ const periodoLegible = (periodo) => {
   const coincidencia = String(periodo ?? '').match(/^(\d{4})-(0[1-9]|1[0-2])$/);
   if (!coincidencia) return String(periodo ?? '-');
   return `${MESES[Number(coincidencia[2]) - 1]} ${coincidencia[1]}`;
+};
+
+// "2026-09" -> "Sep 2026" (formato compacto para tabla).
+const MESES_CORTOS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+
+const periodoCorto = (periodo) => {
+  const coincidencia = String(periodo ?? '').match(/^(\d{4})-(0[1-9]|1[0-2])$/);
+  if (!coincidencia) return String(periodo ?? '-');
+  return `${MESES_CORTOS[Number(coincidencia[2]) - 1]} ${coincidencia[1]}`;
 };
 
 const formatoMoneda = (valor) =>
@@ -176,6 +185,9 @@ export default function PagosPage() {
   const [errorFormulario, setErrorFormulario] = useState(null);
   const [estadoSaldo, setEstadoSaldo] = useState(null);
   const [cargandoSaldo, setCargandoSaldo] = useState(false);
+  const [busquedaPago, setBusquedaPago] = useState('');
+  const [filtroPeriodo, setFiltroPeriodo] = useState('todos');
+  const [filtroEstadoPago, setFiltroEstadoPago] = useState('todos');
 
   // Estado para edición en modal
   const [pagoEnEdicion, setPagoEnEdicion] = useState(null);
@@ -272,6 +284,118 @@ export default function PagosPage() {
       });
     return resultado;
   }, [pagos, contratos]);
+
+  const periodosUnicos = useMemo(
+    () => [...new Set(pagos.map((pago) => pago.periodo).filter(Boolean))].sort().reverse(),
+    [pagos]
+  );
+
+  const pagosFiltrados = useMemo(() => {
+    const texto = busquedaPago.trim().toLowerCase();
+    const contratoMap = Object.fromEntries(contratos.map((c) => [c.id, c]));
+    const inquilinoMap = Object.fromEntries(inquilinos.map((i) => [i.id, i]));
+    const propiedadMap = Object.fromEntries(propiedades.map((p) => [p.id, p]));
+    return pagos.filter((pago) => {
+      if (filtroPeriodo !== 'todos' && pago.periodo !== filtroPeriodo) return false;
+      if (filtroEstadoPago !== 'todos') {
+        const estado = estadoPagoPorId[pago.id];
+        const saldado = Boolean(estado && estado.canon > 0 && estado.acumulado >= estado.canon);
+        if (filtroEstadoPago === 'total' && !saldado) return false;
+        if (filtroEstadoPago === 'cuenta' && saldado) return false;
+      }
+      if (!texto) return true;
+      const contrato = contratoMap[pago.contrato_id];
+      const inquilino = contrato ? inquilinoMap[contrato.inquilino_id] : null;
+      const propiedad = contrato ? propiedadMap[contrato.propiedad_id] : null;
+      const campos = [
+        inquilino ? `${inquilino.nombre} ${inquilino.apellido}` : '',
+        inquilino?.dni,
+        propiedad?.direccion,
+        String(pago.id),
+      ];
+      return campos.some((campo) => String(campo ?? '').toLowerCase().includes(texto));
+    });
+  }, [pagos, contratos, inquilinos, propiedades, busquedaPago, filtroPeriodo, filtroEstadoPago, estadoPagoPorId]);
+
+  const filtrosPagosActivos =
+    busquedaPago.trim() !== '' || filtroPeriodo !== 'todos' || filtroEstadoPago !== 'todos';
+
+  const limpiarFiltrosPagos = () => {
+    setBusquedaPago('');
+    setFiltroPeriodo('todos');
+    setFiltroEstadoPago('todos');
+  };
+
+  const badgeEstadoPago = (pago) => {
+    const estado = estadoPagoPorId[pago.id];
+    if (!estado || !(estado.canon > 0)) return <span className="text-xs text-gray-400">—</span>;
+    return estado.acumulado >= estado.canon ? (
+      <span className="inline-block whitespace-nowrap rounded-full bg-green-100 px-3 py-1 text-xs font-semibold text-green-800">
+        Total
+      </span>
+    ) : (
+      <span className="inline-block whitespace-nowrap rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
+        A cuenta / Resta ${formatoMoneda(estado.canon - estado.acumulado)}
+      </span>
+    );
+  };
+
+  const nombreLocatarioPago = (pago) => {
+    const contrato = contratoPorId[pago.contrato_id];
+    const inquilino = contrato ? inquilinoPorId[contrato.inquilino_id] : null;
+    return inquilino ? `${inquilino.nombre} ${inquilino.apellido}` : `Contrato #${pago.contrato_id}`;
+  };
+
+  const direccionPago = (pago) => {
+    const contrato = contratoPorId[pago.contrato_id];
+    const propiedad = contrato ? propiedadPorId[contrato.propiedad_id] : null;
+    return propiedad?.direccion ?? '—';
+  };
+
+  const botonesAccionPago = (pago, tamano = 'normal') => {
+    const contrato = contratoPorId[pago.contrato_id];
+    const inquilino = contrato ? inquilinoPorId[contrato.inquilino_id] : null;
+    const propiedad = contrato ? propiedadPorId[contrato.propiedad_id] : null;
+    const claseBase =
+      tamano === 'compacto'
+        ? 'rounded p-1.5 hover:bg-gray-100'
+        : 'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium hover:bg-gray-50';
+    return (
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => setComprobante({ pago, contrato, inquilino, propiedad })}
+          title="Comprobante"
+          aria-label={`Ver comprobante del pago ${pago.id}`}
+          className={`${claseBase} text-blue-700`}
+        >
+          <ReceiptText size={16} />
+          {tamano !== 'compacto' && 'Comprobante'}
+        </button>
+        <button
+          type="button"
+          onClick={() => abrirEdicion(pago)}
+          title="Editar"
+          aria-label={`Editar pago ${pago.id}`}
+          className={`${claseBase} text-gray-700`}
+        >
+          <Edit size={16} />
+          {tamano !== 'compacto' && 'Editar'}
+        </button>
+        <button
+          type="button"
+          onClick={() => manejarEliminar(pago)}
+          disabled={eliminandoId === pago.id}
+          title="Eliminar"
+          aria-label={`Eliminar pago ${pago.id}`}
+          className={`${claseBase} text-red-700 disabled:opacity-50`}
+        >
+          <Trash2 size={16} />
+          {tamano !== 'compacto' && (eliminandoId === pago.id ? 'Eliminando...' : 'Eliminar')}
+        </button>
+      </div>
+    );
+  };
 
   const etiquetaContrato = (contrato) => {
     const inquilino = inquilinoPorId[contrato.inquilino_id];
@@ -432,7 +556,7 @@ export default function PagosPage() {
   };
 
   return (
-    <div style={{ padding: '20px', fontFamily: 'sans-serif' }}>
+    <div className="w-full max-w-none px-4 py-6 sm:px-6 lg:px-8" style={{ fontFamily: 'sans-serif' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
         <h1>Pagos</h1>
         <button
@@ -547,67 +671,124 @@ export default function PagosPage() {
         )}
 
         {!cargando && !error && pagos.length > 0 && (
-          <div style={{ display: 'grid', gap: '15px', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
-            {pagos.map((pago) => {
-              const contrato = contratoPorId[pago.contrato_id];
-              const inquilino = contrato ? inquilinoPorId[contrato.inquilino_id] : null;
-              const propiedad = contrato ? propiedadPorId[contrato.propiedad_id] : null;
-              return (
-                <div key={pago.id} style={{ border: '1px solid #ccc', borderRadius: '8px', padding: '15px' }}>
-                  <h3>Pago #{pago.id}</h3>
-                  <p><strong>Contrato:</strong> {contrato ? etiquetaContrato(contrato) : `ID ${pago.contrato_id}`}</p>
-                  <p><strong>Fecha de pago:</strong> {pago.fecha_pago}</p>
-                  <p><strong>Período:</strong> {pago.periodo}</p>
-                  <p><strong>Monto:</strong> ${pago.monto}</p>
-                  <p><strong>Medio de pago:</strong> {pago.medio_pago}</p>
-                  {(() => {
-                    const estado = estadoPagoPorId[pago.id];
-                    if (!estado || !(estado.canon > 0)) return null;
-                    const saldado = estado.acumulado >= estado.canon;
-                    return saldado ? (
-                      <span className="mt-2 inline-block rounded-full bg-green-100 px-3 py-1 text-xs font-semibold text-green-800">
-                        Cancelación total
-                      </span>
-                    ) : (
-                      <span className="mt-2 inline-block rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
-                        Pago a cuenta (Resta: ${formatoMoneda(estado.canon - estado.acumulado)})
-                      </span>
-                    );
-                  })()}
-                  <div style={{ display: 'flex', gap: '8px', marginTop: '12px', flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      onClick={() => setComprobante({ pago, contrato, inquilino, propiedad })}
-                      title="Comprobante"
-                      aria-label={`Ver comprobante del pago ${pago.id}`}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 12px', borderRadius: '6px', border: '1px solid #1d4ed8', color: '#1d4ed8', cursor: 'pointer' }}
-                    >
-                      <ReceiptText size={16} /> Comprobante
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => abrirEdicion(pago)}
-                      title="Editar"
-                      aria-label={`Editar pago ${pago.id}`}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 12px', borderRadius: '6px', border: '1px solid #333', cursor: 'pointer' }}
-                    >
-                      <Edit size={16} /> Editar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => manejarEliminar(pago)}
-                      disabled={eliminandoId === pago.id}
-                      title="Eliminar"
-                      aria-label={`Eliminar pago ${pago.id}`}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 12px', borderRadius: '6px', border: '1px solid #a00', color: '#a00', cursor: eliminandoId === pago.id ? 'wait' : 'pointer' }}
-                    >
-                      <Trash2 size={16} /> {eliminandoId === pago.id ? 'Eliminando...' : 'Eliminar'}
-                    </button>
-                  </div>
+          <>
+            <div className="mb-3 flex flex-wrap items-center gap-3">
+              <div className="relative min-w-52 flex-1">
+                <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                <input
+                  type="text"
+                  value={busquedaPago}
+                  onChange={(e) => setBusquedaPago(e.target.value)}
+                  placeholder="Buscar por inquilino, DNI, dirección o #recibo..."
+                  aria-label="Buscar pagos"
+                  className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-10 pr-4 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+              </div>
+              <select
+                value={filtroPeriodo}
+                onChange={(e) => setFiltroPeriodo(e.target.value)}
+                aria-label="Filtrar por período"
+                className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              >
+                <option value="todos">Todos los períodos</option>
+                {periodosUnicos.map((periodo) => (
+                  <option key={periodo} value={periodo}>{periodo}</option>
+                ))}
+              </select>
+              <select
+                value={filtroEstadoPago}
+                onChange={(e) => setFiltroEstadoPago(e.target.value)}
+                aria-label="Filtrar por estado financiero"
+                className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              >
+                <option value="todos">Todos los estados</option>
+                <option value="total">Cancelación total</option>
+                <option value="cuenta">Pago a cuenta (con deuda)</option>
+              </select>
+              {filtrosPagosActivos && (
+                <button
+                  type="button"
+                  onClick={limpiarFiltrosPagos}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50"
+                >
+                  <X size={16} /> Limpiar filtros
+                </button>
+              )}
+            </div>
+
+            <p className="mb-3 text-sm text-gray-500">
+              Mostrando {pagosFiltrados.length} de {pagos.length} pagos
+            </p>
+
+            {pagosFiltrados.length === 0 ? (
+              <p>No se encontraron pagos con los filtros aplicados.</p>
+            ) : (
+              <>
+                <div className="hidden w-full overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm md:block">
+                  <table className="w-full divide-y divide-gray-200 text-sm">
+                    <thead className="bg-gray-50">
+                      <tr>
+                        <th scope="col" className="w-28 px-4 py-3 text-left font-semibold text-gray-600"># Recibo</th>
+                        <th scope="col" className="min-w-[240px] px-4 py-3 text-left font-semibold text-gray-600">Locatario e inmueble</th>
+                        <th scope="col" className="w-32 px-4 py-3 text-center font-semibold text-gray-600">Período</th>
+                        <th scope="col" className="w-36 px-4 py-3 text-right font-semibold text-gray-600">Importe</th>
+                        <th scope="col" className="w-32 px-4 py-3 text-center font-semibold text-gray-600">Medio</th>
+                        <th scope="col" className="w-48 px-4 py-3 text-center font-semibold text-gray-600">Estado</th>
+                        <th scope="col" className="w-44 px-4 py-3 text-right font-semibold text-gray-600">Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {pagosFiltrados.map((pago) => (
+                        <tr key={pago.id} className="hover:bg-gray-50">
+                          <td className="whitespace-nowrap px-4 py-3 text-center">
+                            <p className="font-bold text-gray-900">#{pago.id}</p>
+                            <p className="text-xs text-gray-500">{formatearFecha(pago.fecha_pago)}</p>
+                          </td>
+                          <td className="px-4 py-3">
+                            <p className="font-semibold text-gray-900">{nombreLocatarioPago(pago)}</p>
+                            <p className="text-xs text-gray-500">{direccionPago(pago)}</p>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-center text-gray-700">{periodoCorto(pago.periodo)}</td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-gray-900">
+                            ${formatoMoneda(pago.monto)}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-center">
+                            <span className="inline-block rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700">
+                              {medioLegible(pago.medio_pago)}
+                            </span>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-center">{badgeEstadoPago(pago)}</td>
+                          <td className="whitespace-nowrap px-4 py-3">
+                            <div className="flex justify-end">{botonesAccionPago(pago, 'compacto')}</div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-              );
-            })}
-          </div>
+
+                <div className="space-y-2 md:hidden">
+                  {pagosFiltrados.map((pago) => (
+                    <div key={pago.id} className="rounded-lg border border-gray-200 bg-white p-3 shadow-sm">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="font-bold text-gray-900">#{pago.id} · {nombreLocatarioPago(pago)}</p>
+                          <p className="text-xs text-gray-500">
+                            {direccionPago(pago)} · {periodoCorto(pago.periodo)} · {medioLegible(pago.medio_pago)}
+                          </p>
+                        </div>
+                        {badgeEstadoPago(pago)}
+                      </div>
+                      <div className="mt-2 flex items-center justify-between gap-2">
+                        <span className="font-bold text-gray-900">${formatoMoneda(pago.monto)}</span>
+                        {botonesAccionPago(pago, 'compacto')}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </>
         )}
       </div>
 

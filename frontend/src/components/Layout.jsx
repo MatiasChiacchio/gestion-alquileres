@@ -33,7 +33,7 @@ export default function Layout() {
           </NavLink>
         ))}
       </nav>
-      <main style={{ flex: 1, backgroundColor: '#f9fafb', minWidth: 0 }}>
+      <main style={{ flex: 1, width: '100%', backgroundColor: '#f9fafb', minWidth: 0 }}>
         <Outlet />
       </main>
     </div>
