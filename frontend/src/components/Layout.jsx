@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { Building2, Users, FileText, Banknote, LayoutDashboard, LogOut, Moon, ShieldCheck, Sun, Wallet } from 'lucide-react';
+import ConfirmModal from './ConfirmModal.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTheme } from '../context/ThemeContext.jsx';
 
@@ -23,8 +25,10 @@ export default function Layout() {
   const { usuario, logout, isAdmin } = useAuth();
   const navigate = useNavigate();
   const esOscuro = theme === 'dark';
+  const [mostrarConfirmarSalida, setMostrarConfirmarSalida] = useState(false);
 
   const cerrarSesion = () => {
+    setMostrarConfirmarSalida(false);
     logout();
     navigate('/login', { replace: true });
   };
@@ -62,7 +66,7 @@ export default function Layout() {
           </p>
           <button
             type="button"
-            onClick={cerrarSesion}
+            onClick={() => setMostrarConfirmarSalida(true)}
             title="Cerrar sesión"
             className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-900 dark:hover:text-slate-200"
           >
@@ -84,6 +88,16 @@ export default function Layout() {
       <main className="h-full min-w-0 flex-1 overflow-y-auto bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
         <Outlet />
       </main>
+      <ConfirmModal
+        isOpen={mostrarConfirmarSalida}
+        title="¿Cerrar sesión?"
+        message="¿Estás seguro de que deseas salir del sistema? Tendrás que ingresar tus credenciales nuevamente para acceder."
+        confirmText="Cerrar sesión"
+        cancelText="Permanecer conectado"
+        variant="warning"
+        onConfirm={cerrarSesion}
+        onClose={() => setMostrarConfirmarSalida(false)}
+      />
     </div>
   );
 }

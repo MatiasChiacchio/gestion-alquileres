@@ -54,6 +54,7 @@ export default function InquilinosPage() {
   const [eliminandoId, setEliminandoId] = useState(null);
   const [inquilinoAEliminar, setInquilinoAEliminar] = useState(null);
   const [descartePendiente, setDescartePendiente] = useState(null);
+  const [confirmarGuardadoEdicion, setConfirmarGuardadoEdicion] = useState(false);
   const [busqueda, setBusqueda] = useState('');
 
   const inquilinosFiltrados = useMemo(() => {
@@ -248,9 +249,10 @@ export default function InquilinosPage() {
     setErrorEdicion(null);
     setErroresEdicion({});
     setGuardandoEdicion(false);
+    setConfirmarGuardadoEdicion(false);
   };
 
-  const manejarEnvioEdicion = async (evento) => {
+  const manejarEnvioEdicion = (evento) => {
     evento.preventDefault();
     setErrorEdicion(null);
 
@@ -258,6 +260,12 @@ export default function InquilinosPage() {
     setErroresEdicion(fallos);
     if (Object.keys(fallos).length > 0) return;
 
+    setConfirmarGuardadoEdicion(true);
+  };
+
+  const ejecutarActualizacionEdicion = async () => {
+    if (!inquilinoEnEdicion) return;
+    setErrorEdicion(null);
     try {
       setGuardandoEdicion(true);
       await updateInquilino(inquilinoEnEdicion.id, {
@@ -273,6 +281,7 @@ export default function InquilinosPage() {
       console.error('Error al actualizar inquilino:', err);
       const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
       setErrorEdicion(mensajeBackend || 'No se pudo actualizar el inquilino. Intentá de nuevo.');
+      setConfirmarGuardadoEdicion(false);
     } finally {
       setGuardandoEdicion(false);
     }
@@ -595,12 +604,24 @@ export default function InquilinosPage() {
       <ConfirmModal
         isOpen={!!descartePendiente}
         title="¿Descartar cambios?"
-        message="Hay información no guardada que se perderá"
-        confirmText="Descartar"
-        cancelText="Seguir editando"
+        message="Tienes información sin guardar que se perderá si sales ahora."
+        confirmText="Descartar cambios"
+        cancelText="Continuar editando"
         variant="warning"
         onConfirm={confirmarDescarte}
         onClose={() => setDescartePendiente(null)}
+      />
+
+      <ConfirmModal
+        isOpen={confirmarGuardadoEdicion}
+        title="¿Guardar cambios?"
+        message="Se actualizará la información del registro en el sistema."
+        confirmText="Guardar"
+        cancelText="Seguir revisando"
+        variant="primary"
+        loading={guardandoEdicion}
+        onConfirm={ejecutarActualizacionEdicion}
+        onClose={() => { if (!guardandoEdicion) setConfirmarGuardadoEdicion(false); }}
       />
     </div>
   );

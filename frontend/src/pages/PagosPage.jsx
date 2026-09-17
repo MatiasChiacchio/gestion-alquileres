@@ -242,6 +242,7 @@ export default function PagosPage() {
   const [eliminandoId, setEliminandoId] = useState(null);
   const [pagoAEliminar, setPagoAEliminar] = useState(null);
   const [descartePendiente, setDescartePendiente] = useState(null);
+  const [confirmarGuardadoEdicion, setConfirmarGuardadoEdicion] = useState(false);
   const [comprobante, setComprobante] = useState(null);
 
   const cargarDatos = async () => {
@@ -575,9 +576,10 @@ export default function PagosPage() {
     setErrorEdicion(null);
     setErroresEdicion({});
     setGuardandoEdicion(false);
+    setConfirmarGuardadoEdicion(false);
   };
 
-  const manejarEnvioEdicion = async (evento) => {
+  const manejarEnvioEdicion = (evento) => {
     evento.preventDefault();
     setErrorEdicion(null);
 
@@ -586,6 +588,12 @@ export default function PagosPage() {
     setErroresEdicion(fallos);
     if (Object.keys(fallos).length > 0) return;
 
+    setConfirmarGuardadoEdicion(true);
+  };
+
+  const ejecutarActualizacionEdicion = async () => {
+    if (!pagoEnEdicion) return;
+    setErrorEdicion(null);
     try {
       setGuardandoEdicion(true);
       await updatePago(pagoEnEdicion.id, {
@@ -600,6 +608,7 @@ export default function PagosPage() {
       console.error('Error al actualizar pago:', err);
       const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
       setErrorEdicion(mensajeBackend || 'No se pudo actualizar el pago. Intentá de nuevo.');
+      setConfirmarGuardadoEdicion(false);
     } finally {
       setGuardandoEdicion(false);
     }
@@ -978,12 +987,24 @@ export default function PagosPage() {
       <ConfirmModal
         isOpen={!!descartePendiente}
         title="¿Descartar cambios?"
-        message="Hay información no guardada que se perderá"
-        confirmText="Descartar"
-        cancelText="Seguir editando"
+        message="Tienes información sin guardar que se perderá si sales ahora."
+        confirmText="Descartar cambios"
+        cancelText="Continuar editando"
         variant="warning"
         onConfirm={confirmarDescarte}
         onClose={() => setDescartePendiente(null)}
+      />
+
+      <ConfirmModal
+        isOpen={confirmarGuardadoEdicion}
+        title="¿Guardar cambios?"
+        message="Se actualizará la información del registro en el sistema."
+        confirmText="Guardar"
+        cancelText="Seguir revisando"
+        variant="primary"
+        loading={guardandoEdicion}
+        onConfirm={ejecutarActualizacionEdicion}
+        onClose={() => { if (!guardandoEdicion) setConfirmarGuardadoEdicion(false); }}
       />
     </div>
   );

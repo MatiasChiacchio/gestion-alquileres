@@ -522,9 +522,9 @@ export default function ContratosPage() {
       <ConfirmModal
         isOpen={descartePendiente}
         title="¿Descartar cambios?"
-        message="Hay información no guardada que se perderá"
-        confirmText="Descartar"
-        cancelText="Seguir editando"
+        message="Tienes información sin guardar que se perderá si sales ahora."
+        confirmText="Descartar cambios"
+        cancelText="Continuar editando"
         variant="warning"
         onConfirm={() => { cerrarFormulario(); setDescartePendiente(false); }}
         onClose={() => setDescartePendiente(false)}
