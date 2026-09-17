@@ -1,10 +1,38 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Edit, MessageCircle, Search, Trash2, X } from 'lucide-react';
 import { createInquilino, deleteInquilino, getInquilinos, updateInquilino } from '../api/inquilinoService';
+import ConfirmModal from '../components/ConfirmModal.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
 const valoresIniciales = { nombre: '', apellido: '', dni: '', email: '', telefono: '' };
 const PATRON_EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const PATRON_NOMBRE_INVALIDO = /[^A-Za-zÁÉÍÓÚáéíóúÑñÜü\s]/g;
+
+const filtrarDni = (valor) => String(valor ?? '').replace(/\D/g, '').slice(0, 8);
+const filtrarTelefono = (valor) => String(valor ?? '').replace(/[^0-9+\s]/g, '');
+const filtrarNombre = (valor) => String(valor ?? '').replace(PATRON_NOMBRE_INVALIDO, '');
+const contarDigitos = (valor) => String(valor ?? '').replace(/\D/g, '').length;
+
+const validarInquilino = (datos) => {
+  const fallos = {};
+  if (!String(datos.nombre ?? '').trim()) fallos.nombre = 'El nombre es obligatorio.';
+  if (!String(datos.apellido ?? '').trim()) fallos.apellido = 'El apellido es obligatorio.';
+  const dni = String(datos.dni ?? '').trim();
+  if (!dni) fallos.dni = 'El DNI es obligatorio.';
+  else if (!/^\d{7,8}$/.test(dni)) fallos.dni = 'El DNI debe tener entre 7 y 8 dígitos.';
+  const email = String(datos.email ?? '').trim();
+  if (email && !PATRON_EMAIL.test(email)) fallos.email = 'El email no tiene un formato válido.';
+  const telefono = String(datos.telefono ?? '').trim();
+  if (telefono && contarDigitos(telefono) < 8) fallos.telefono = 'El teléfono debe tener al menos 8 dígitos.';
+  return fallos;
+};
+
+const CLASE_INPUT_BASE_INQUILINO =
+  'mt-1 block w-full rounded-lg border bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 dark:bg-slate-900 dark:text-slate-100';
+const claseCampoInquilino = (hayError) =>
+  hayError
+    ? `${CLASE_INPUT_BASE_INQUILINO} border-red-500 focus:border-red-500 focus:ring-red-500/30 dark:border-red-500`
+    : `${CLASE_INPUT_BASE_INQUILINO} border-slate-300 focus:border-emerald-500 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:focus:ring-emerald-500/40`;
 
 export default function InquilinosPage() {
   const { isAdmin } = useAuth();
@@ -15,13 +43,17 @@ export default function InquilinosPage() {
   const [formulario, setFormulario] = useState(valoresIniciales);
   const [guardando, setGuardando] = useState(false);
   const [errorFormulario, setErrorFormulario] = useState(null);
+  const [errores, setErrores] = useState({});
 
   // Estado para edición en modal
   const [inquilinoEnEdicion, setInquilinoEnEdicion] = useState(null);
   const [formEdicion, setFormEdicion] = useState(valoresIniciales);
   const [guardandoEdicion, setGuardandoEdicion] = useState(false);
   const [errorEdicion, setErrorEdicion] = useState(null);
+  const [erroresEdicion, setErroresEdicion] = useState({});
   const [eliminandoId, setEliminandoId] = useState(null);
+  const [inquilinoAEliminar, setInquilinoAEliminar] = useState(null);
+  const [descartePendiente, setDescartePendiente] = useState(null);
   const [busqueda, setBusqueda] = useState('');
 
   const inquilinosFiltrados = useMemo(() => {
@@ -89,7 +121,7 @@ export default function InquilinosPage() {
         {isAdmin && (
           <button
             type="button"
-            onClick={() => manejarEliminar(inquilino)}
+            onClick={() => setInquilinoAEliminar(inquilino)}
             disabled={deshabilitado}
             title="Eliminar"
             aria-label={`Eliminar ${nombreCompleto}`}
@@ -105,35 +137,78 @@ export default function InquilinosPage() {
   const busquedaActiva = busqueda.trim() !== '';
 
   const actualizarCampo = (campo) => (evento) => {
-    setFormulario((previo) => ({ ...previo, [campo]: evento.target.value }));
+    let valor = evento.target.value;
+    if (campo === 'dni') valor = filtrarDni(valor);
+    else if (campo === 'telefono') valor = filtrarTelefono(valor);
+    else if (campo === 'nombre' || campo === 'apellido') valor = filtrarNombre(valor);
+    setFormulario((previo) => ({ ...previo, [campo]: valor }));
+    setErrores((previo) => {
+      if (!previo[campo]) return previo;
+      const copia = { ...previo };
+      delete copia[campo];
+      return copia;
+    });
   };
 
   const actualizarCampoEdicion = (campo) => (evento) => {
-    setFormEdicion((previo) => ({ ...previo, [campo]: evento.target.value }));
+    let valor = evento.target.value;
+    if (campo === 'dni') valor = filtrarDni(valor);
+    else if (campo === 'telefono') valor = filtrarTelefono(valor);
+    else if (campo === 'nombre' || campo === 'apellido') valor = filtrarNombre(valor);
+    setFormEdicion((previo) => ({ ...previo, [campo]: valor }));
+    setErroresEdicion((previo) => {
+      if (!previo[campo]) return previo;
+      const copia = { ...previo };
+      delete copia[campo];
+      return copia;
+    });
   };
 
   const cerrarFormulario = () => {
     setMostrarFormulario(false);
     setFormulario(valoresIniciales);
     setErrorFormulario(null);
+    setErrores({});
+  };
+
+  const hayCambiosCreacion =
+    formulario.nombre.trim() !== '' ||
+    formulario.apellido.trim() !== '' ||
+    formulario.dni.trim() !== '' ||
+    formulario.email.trim() !== '' ||
+    formulario.telefono.trim() !== '';
+
+  const hayCambiosEdicion = inquilinoEnEdicion
+    ? formEdicion.nombre !== (inquilinoEnEdicion.nombre ?? '') ||
+      formEdicion.apellido !== (inquilinoEnEdicion.apellido ?? '') ||
+      formEdicion.dni !== (inquilinoEnEdicion.dni ?? '') ||
+      formEdicion.email !== (inquilinoEnEdicion.email ?? '') ||
+      formEdicion.telefono !== (inquilinoEnEdicion.telefono ?? '')
+    : false;
+
+  const solicitarCerrarCreacion = () => {
+    if (!hayCambiosCreacion) cerrarFormulario();
+    else setDescartePendiente('crear');
+  };
+
+  const solicitarCerrarEdicion = () => {
+    if (!hayCambiosEdicion) cerrarEdicion();
+    else setDescartePendiente('editar');
+  };
+
+  const confirmarDescarte = () => {
+    if (descartePendiente === 'crear') cerrarFormulario();
+    if (descartePendiente === 'editar') cerrarEdicion();
+    setDescartePendiente(null);
   };
 
   const manejarEnvio = async (evento) => {
     evento.preventDefault();
     setErrorFormulario(null);
 
-    if (!formulario.nombre.trim() || !formulario.apellido.trim()) {
-      setErrorFormulario('Nombre y apellido son obligatorios.');
-      return;
-    }
-    if (!formulario.dni.trim()) {
-      setErrorFormulario('El DNI es obligatorio.');
-      return;
-    }
-    if (formulario.email.trim() && !PATRON_EMAIL.test(formulario.email.trim())) {
-      setErrorFormulario('El email no tiene un formato válido.');
-      return;
-    }
+    const fallos = validarInquilino(formulario);
+    setErrores(fallos);
+    if (Object.keys(fallos).length > 0) return;
 
     try {
       setGuardando(true);
@@ -165,11 +240,13 @@ export default function InquilinosPage() {
       telefono: inquilino.telefono ?? '',
     });
     setErrorEdicion(null);
+    setErroresEdicion({});
   };
 
   const cerrarEdicion = () => {
     setInquilinoEnEdicion(null);
     setErrorEdicion(null);
+    setErroresEdicion({});
     setGuardandoEdicion(false);
   };
 
@@ -177,18 +254,9 @@ export default function InquilinosPage() {
     evento.preventDefault();
     setErrorEdicion(null);
 
-    if (!formEdicion.nombre.trim() || !formEdicion.apellido.trim()) {
-      setErrorEdicion('Nombre y apellido son obligatorios.');
-      return;
-    }
-    if (!formEdicion.dni.trim()) {
-      setErrorEdicion('El DNI es obligatorio.');
-      return;
-    }
-    if (formEdicion.email.trim() && !PATRON_EMAIL.test(formEdicion.email.trim())) {
-      setErrorEdicion('El email no tiene un formato válido.');
-      return;
-    }
+    const fallos = validarInquilino(formEdicion);
+    setErroresEdicion(fallos);
+    if (Object.keys(fallos).length > 0) return;
 
     try {
       setGuardandoEdicion(true);
@@ -210,13 +278,13 @@ export default function InquilinosPage() {
     }
   };
 
-  const manejarEliminar = async (inquilino) => {
-    const confirmado = window.confirm(`¿Eliminar al inquilino "${inquilino.nombre} ${inquilino.apellido}"? Esta acción no se puede deshacer.`);
-    if (!confirmado) return;
+  const confirmarEliminar = async () => {
+    if (!inquilinoAEliminar) return;
     try {
-      setEliminandoId(inquilino.id);
+      setEliminandoId(inquilinoAEliminar.id);
       setError(null);
-      await deleteInquilino(inquilino.id);
+      await deleteInquilino(inquilinoAEliminar.id);
+      setInquilinoAEliminar(null);
       await cargarInquilinos();
     } catch (err) {
       console.error('Error al eliminar inquilino:', err);
@@ -233,7 +301,7 @@ export default function InquilinosPage() {
         <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Inquilinos</h1>
         <button
           type="button"
-          onClick={() => (mostrarFormulario ? cerrarFormulario() : setMostrarFormulario(true))}
+          onClick={() => (mostrarFormulario ? solicitarCerrarCreacion() : setMostrarFormulario(true))}
           className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-700 dark:hover:bg-emerald-500"
         >
           {mostrarFormulario ? 'Cancelar' : 'Nuevo Inquilino'}
@@ -252,8 +320,10 @@ export default function InquilinosPage() {
               value={formulario.nombre}
               onChange={actualizarCampo('nombre')}
               placeholder="Ej: Juan"
-              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
+              aria-invalid={!!errores.nombre}
+              className={claseCampoInquilino(!!errores.nombre)}
             />
+            {errores.nombre && <p className="text-xs text-red-500 mt-1">{errores.nombre}</p>}
           </label>
           <label>
             Apellido
@@ -262,18 +332,24 @@ export default function InquilinosPage() {
               value={formulario.apellido}
               onChange={actualizarCampo('apellido')}
               placeholder="Ej: Pérez"
-              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
+              aria-invalid={!!errores.apellido}
+              className={claseCampoInquilino(!!errores.apellido)}
             />
+            {errores.apellido && <p className="text-xs text-red-500 mt-1">{errores.apellido}</p>}
           </label>
           <label>
             DNI
             <input
               type="text"
+              inputMode="numeric"
+              maxLength={8}
               value={formulario.dni}
               onChange={actualizarCampo('dni')}
               placeholder="Ej: 30123456"
-              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
+              aria-invalid={!!errores.dni}
+              className={claseCampoInquilino(!!errores.dni)}
             />
+            {errores.dni && <p className="text-xs text-red-500 mt-1">{errores.dni}</p>}
           </label>
           <label>
             Email
@@ -282,18 +358,23 @@ export default function InquilinosPage() {
               value={formulario.email}
               onChange={actualizarCampo('email')}
               placeholder="Ej: juan@mail.com"
-              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
+              aria-invalid={!!errores.email}
+              className={claseCampoInquilino(!!errores.email)}
             />
+            {errores.email && <p className="text-xs text-red-500 mt-1">{errores.email}</p>}
           </label>
           <label>
             Teléfono
             <input
               type="text"
+              inputMode="tel"
               value={formulario.telefono}
               onChange={actualizarCampo('telefono')}
               placeholder="Ej: 351-1234567"
-              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
+              aria-invalid={!!errores.telefono}
+              className={claseCampoInquilino(!!errores.telefono)}
             />
+            {errores.telefono && <p className="text-xs text-red-500 mt-1">{errores.telefono}</p>}
           </label>
           {errorFormulario && (
             <p role="alert" className="m-0 text-sm text-rose-600 dark:text-rose-400">{errorFormulario}</p>
@@ -410,7 +491,7 @@ export default function InquilinosPage() {
           aria-modal="true"
           aria-label="Editar inquilino"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-          onClick={(e) => { if (e.target === e.currentTarget) cerrarEdicion(); }}
+          onClick={(e) => { if (e.target === e.currentTarget) solicitarCerrarEdicion(); }}
         >
           <form
             onSubmit={manejarEnvioEdicion}
@@ -423,8 +504,10 @@ export default function InquilinosPage() {
                 type="text"
                 value={formEdicion.nombre}
                 onChange={actualizarCampoEdicion('nombre')}
-                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
+                aria-invalid={!!erroresEdicion.nombre}
+                className={claseCampoInquilino(!!erroresEdicion.nombre)}
               />
+              {erroresEdicion.nombre && <p className="text-xs text-red-500 mt-1">{erroresEdicion.nombre}</p>}
             </label>
             <label>
               Apellido
@@ -432,17 +515,23 @@ export default function InquilinosPage() {
                 type="text"
                 value={formEdicion.apellido}
                 onChange={actualizarCampoEdicion('apellido')}
-                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
+                aria-invalid={!!erroresEdicion.apellido}
+                className={claseCampoInquilino(!!erroresEdicion.apellido)}
               />
+              {erroresEdicion.apellido && <p className="text-xs text-red-500 mt-1">{erroresEdicion.apellido}</p>}
             </label>
             <label>
               DNI
               <input
                 type="text"
+                inputMode="numeric"
+                maxLength={8}
                 value={formEdicion.dni}
                 onChange={actualizarCampoEdicion('dni')}
-                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
+                aria-invalid={!!erroresEdicion.dni}
+                className={claseCampoInquilino(!!erroresEdicion.dni)}
               />
+              {erroresEdicion.dni && <p className="text-xs text-red-500 mt-1">{erroresEdicion.dni}</p>}
             </label>
             <label>
               Email
@@ -450,17 +539,22 @@ export default function InquilinosPage() {
                 type="email"
                 value={formEdicion.email}
                 onChange={actualizarCampoEdicion('email')}
-                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
+                aria-invalid={!!erroresEdicion.email}
+                className={claseCampoInquilino(!!erroresEdicion.email)}
               />
+              {erroresEdicion.email && <p className="text-xs text-red-500 mt-1">{erroresEdicion.email}</p>}
             </label>
             <label>
               Teléfono
               <input
                 type="text"
+                inputMode="tel"
                 value={formEdicion.telefono}
                 onChange={actualizarCampoEdicion('telefono')}
-                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
+                aria-invalid={!!erroresEdicion.telefono}
+                className={claseCampoInquilino(!!erroresEdicion.telefono)}
               />
+              {erroresEdicion.telefono && <p className="text-xs text-red-500 mt-1">{erroresEdicion.telefono}</p>}
             </label>
             {errorEdicion && (
               <p role="alert" className="m-0 text-sm text-rose-600 dark:text-rose-400">{errorEdicion}</p>
@@ -468,7 +562,7 @@ export default function InquilinosPage() {
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={cerrarEdicion}
+                onClick={solicitarCerrarEdicion}
                 disabled={guardandoEdicion}
                 className="rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-4 py-2 text-sm font-medium text-slate-700 transition-all hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
               >
@@ -485,6 +579,29 @@ export default function InquilinosPage() {
           </form>
         </div>
       )}
+
+      <ConfirmModal
+        isOpen={!!inquilinoAEliminar}
+        title="Eliminar inquilino"
+        message={inquilinoAEliminar ? `¿Eliminar al inquilino "${inquilinoAEliminar.nombre} ${inquilinoAEliminar.apellido}"? Esta acción no se puede deshacer y eliminará el registro de forma permanente.` : ''}
+        confirmText="Eliminar"
+        cancelText="Cancelar"
+        variant="danger"
+        loading={inquilinoAEliminar ? eliminandoId === inquilinoAEliminar.id : false}
+        onConfirm={confirmarEliminar}
+        onClose={() => { if (!eliminandoId) setInquilinoAEliminar(null); }}
+      />
+
+      <ConfirmModal
+        isOpen={!!descartePendiente}
+        title="¿Descartar cambios?"
+        message="Hay información no guardada que se perderá"
+        confirmText="Descartar"
+        cancelText="Seguir editando"
+        variant="warning"
+        onConfirm={confirmarDescarte}
+        onClose={() => setDescartePendiente(null)}
+      />
     </div>
   );
 }

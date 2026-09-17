@@ -1,10 +1,39 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Edit, Search, Trash2, X } from 'lucide-react';
 import { createPropiedad, deletePropiedad, getPropiedades, updatePropiedad } from '../api/propiedadService';
+import ConfirmModal from '../components/ConfirmModal.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
 const valoresIniciales = { direccion: '', tipo: '', precio_base: '' };
 const ESTADOS = ['disponible', 'alquilada', 'mantenimiento'];
+
+const filtrarPrecioPositivo = (valor) => {
+  const texto = String(valor ?? '').replace(/[^0-9.]/g, '');
+  const indicePunto = texto.indexOf('.');
+  if (indicePunto === -1) return texto;
+  const entero = texto.slice(0, indicePunto + 1);
+  const decimales = texto.slice(indicePunto + 1).replace(/\./g, '').slice(0, 2);
+  return `${entero}${decimales}`;
+};
+
+const validarPropiedad = (datos) => {
+  const fallos = {};
+  if (!String(datos.direccion ?? '').trim()) fallos.direccion = 'La dirección es obligatoria.';
+  if (!datos.tipo) fallos.tipo = 'Seleccioná un tipo de propiedad.';
+  const precio = String(datos.precio_base ?? '').trim();
+  if (precio === '') fallos.precio_base = 'El precio base es obligatorio.';
+  else if (Number.isNaN(Number(precio)) || Number(precio) <= 0) {
+    fallos.precio_base = 'El precio base debe ser mayor a 0.';
+  }
+  return fallos;
+};
+
+const CLASE_INPUT_BASE_PROPIEDAD =
+  'mt-1 block w-full rounded-lg border bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 dark:bg-slate-900 dark:text-slate-100';
+const claseCampoPropiedad = (hayError) =>
+  hayError
+    ? `${CLASE_INPUT_BASE_PROPIEDAD} border-red-500 focus:border-red-500 focus:ring-red-500/30 dark:border-red-500`
+    : `${CLASE_INPUT_BASE_PROPIEDAD} border-slate-300 focus:border-emerald-500 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:focus:ring-emerald-500/40`;
 
 export default function PropiedadesPage() {
   const { isAdmin } = useAuth();
@@ -15,13 +44,17 @@ export default function PropiedadesPage() {
   const [formulario, setFormulario] = useState(valoresIniciales);
   const [guardando, setGuardando] = useState(false);
   const [errorFormulario, setErrorFormulario] = useState(null);
+  const [errores, setErrores] = useState({});
 
   // Estado para edición en modal
   const [propiedadEnEdicion, setPropiedadEnEdicion] = useState(null);
   const [formEdicion, setFormEdicion] = useState({ direccion: '', tipo: '', precio_base: '', estado: 'disponible' });
   const [guardandoEdicion, setGuardandoEdicion] = useState(false);
   const [errorEdicion, setErrorEdicion] = useState(null);
+  const [erroresEdicion, setErroresEdicion] = useState({});
   const [eliminandoId, setEliminandoId] = useState(null);
+  const [propiedadAEliminar, setPropiedadAEliminar] = useState(null);
+  const [descartePendiente, setDescartePendiente] = useState(null);
   const [filtroTexto, setFiltroTexto] = useState('');
   const [filtroTipo, setFiltroTipo] = useState('todos');
   const [filtroEstado, setFiltroEstado] = useState('todos');
@@ -77,7 +110,7 @@ export default function PropiedadesPage() {
         {isAdmin && (
           <button
             type="button"
-            onClick={() => manejarEliminar(propiedad)}
+            onClick={() => solicitarEliminar(propiedad)}
             disabled={deshabilitado}
             title="Eliminar"
             aria-label={`Eliminar ${propiedad.direccion}`}
@@ -109,35 +142,71 @@ export default function PropiedadesPage() {
   }, []);
 
   const actualizarCampo = (campo) => (evento) => {
-    setFormulario((previo) => ({ ...previo, [campo]: evento.target.value }));
+    let valor = evento.target.value;
+    if (campo === 'precio_base') valor = filtrarPrecioPositivo(valor);
+    setFormulario((previo) => ({ ...previo, [campo]: valor }));
+    setErrores((previo) => {
+      if (!previo[campo]) return previo;
+      const copia = { ...previo };
+      delete copia[campo];
+      return copia;
+    });
   };
 
   const actualizarCampoEdicion = (campo) => (evento) => {
-    setFormEdicion((previo) => ({ ...previo, [campo]: evento.target.value }));
+    let valor = evento.target.value;
+    if (campo === 'precio_base') valor = filtrarPrecioPositivo(valor);
+    setFormEdicion((previo) => ({ ...previo, [campo]: valor }));
+    setErroresEdicion((previo) => {
+      if (!previo[campo]) return previo;
+      const copia = { ...previo };
+      delete copia[campo];
+      return copia;
+    });
   };
 
   const cerrarFormulario = () => {
     setMostrarFormulario(false);
     setFormulario(valoresIniciales);
     setErrorFormulario(null);
+    setErrores({});
+  };
+
+  const hayCambiosCreacion =
+    formulario.direccion.trim() !== '' ||
+    formulario.tipo !== '' ||
+    String(formulario.precio_base) !== '';
+
+  const hayCambiosEdicion = propiedadEnEdicion
+    ? formEdicion.direccion !== (propiedadEnEdicion.direccion ?? '') ||
+      (formEdicion.tipo ?? '') !== (propiedadEnEdicion.tipo ?? '') ||
+      String(formEdicion.precio_base ?? '') !== String(propiedadEnEdicion.precio_base ?? '') ||
+      formEdicion.estado !== (propiedadEnEdicion.estado ?? 'disponible')
+    : false;
+
+  const solicitarCerrarCreacion = () => {
+    if (!hayCambiosCreacion) cerrarFormulario();
+    else setDescartePendiente('crear');
+  };
+
+  const solicitarCerrarEdicion = () => {
+    if (!hayCambiosEdicion) cerrarEdicion();
+    else setDescartePendiente('editar');
+  };
+
+  const confirmarDescarte = () => {
+    if (descartePendiente === 'crear') cerrarFormulario();
+    if (descartePendiente === 'editar') cerrarEdicion();
+    setDescartePendiente(null);
   };
 
   const manejarEnvio = async (evento) => {
     evento.preventDefault();
     setErrorFormulario(null);
 
-    if (!formulario.direccion.trim()) {
-      setErrorFormulario('La dirección es obligatoria.');
-      return;
-    }
-    if (!formulario.tipo) {
-      setErrorFormulario('Seleccioná un tipo de propiedad.');
-      return;
-    }
-    if (formulario.precio_base === '' || Number(formulario.precio_base) < 0) {
-      setErrorFormulario('El precio base debe ser un número mayor o igual a 0.');
-      return;
-    }
+    const fallos = validarPropiedad(formulario);
+    setErrores(fallos);
+    if (Object.keys(fallos).length > 0) return;
 
     try {
       setGuardando(true);
@@ -166,11 +235,13 @@ export default function PropiedadesPage() {
       estado: propiedad.estado ?? 'disponible',
     });
     setErrorEdicion(null);
+    setErroresEdicion({});
   };
 
   const cerrarEdicion = () => {
     setPropiedadEnEdicion(null);
     setErrorEdicion(null);
+    setErroresEdicion({});
     setGuardandoEdicion(false);
   };
 
@@ -178,18 +249,12 @@ export default function PropiedadesPage() {
     evento.preventDefault();
     setErrorEdicion(null);
 
-    if (!formEdicion.direccion.trim()) {
-      setErrorEdicion('La dirección es obligatoria.');
-      return;
+    const fallos = validarPropiedad(formEdicion);
+    if (formEdicion.estado && !ESTADOS.includes(formEdicion.estado)) {
+      fallos.estado = 'Seleccioná un estado válido.';
     }
-    if (formEdicion.precio_base === '' || Number(formEdicion.precio_base) < 0) {
-      setErrorEdicion('El precio base debe ser un número mayor o igual a 0.');
-      return;
-    }
-    if (!ESTADOS.includes(formEdicion.estado)) {
-      setErrorEdicion('Seleccioná un estado válido.');
-      return;
-    }
+    setErroresEdicion(fallos);
+    if (Object.keys(fallos).length > 0) return;
 
     try {
       setGuardandoEdicion(true);
@@ -210,13 +275,17 @@ export default function PropiedadesPage() {
     }
   };
 
-  const manejarEliminar = async (propiedad) => {
-    const confirmado = window.confirm(`¿Eliminar la propiedad "${propiedad.direccion}"? Esta acción no se puede deshacer.`);
-    if (!confirmado) return;
+  const solicitarEliminar = (propiedad) => {
+    setPropiedadAEliminar(propiedad);
+  };
+
+  const confirmarEliminar = async () => {
+    if (!propiedadAEliminar) return;
     try {
-      setEliminandoId(propiedad.id);
+      setEliminandoId(propiedadAEliminar.id);
       setError(null);
-      await deletePropiedad(propiedad.id);
+      await deletePropiedad(propiedadAEliminar.id);
+      setPropiedadAEliminar(null);
       await cargarPropiedades();
     } catch (err) {
       console.error('Error al eliminar propiedad:', err);
@@ -233,7 +302,7 @@ export default function PropiedadesPage() {
         <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Propiedades Registradas</h1>
         <button
           type="button"
-          onClick={() => (mostrarFormulario ? cerrarFormulario() : setMostrarFormulario(true))}
+          onClick={() => (mostrarFormulario ? solicitarCerrarCreacion() : setMostrarFormulario(true))}
           className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-700 dark:hover:bg-emerald-500"
         >
           {mostrarFormulario ? 'Cancelar' : 'Nueva Propiedad'}
@@ -252,33 +321,38 @@ export default function PropiedadesPage() {
               value={formulario.direccion}
               onChange={actualizarCampo('direccion')}
               placeholder="Ej: Av. Siempre Viva 123"
-              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
+              aria-invalid={!!errores.direccion}
+              className={claseCampoPropiedad(!!errores.direccion)}
             />
+            {errores.direccion && <p className="text-xs text-red-500 mt-1">{errores.direccion}</p>}
           </label>
           <label>
             Tipo
             <select
               value={formulario.tipo}
               onChange={actualizarCampo('tipo')}
-              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
+              aria-invalid={!!errores.tipo}
+              className={claseCampoPropiedad(!!errores.tipo)}
             >
               <option value="">Seleccionar...</option>
               <option value="Departamento">Departamento</option>
               <option value="Casa">Casa</option>
               <option value="Local Comercial">Local Comercial</option>
             </select>
+            {errores.tipo && <p className="text-xs text-red-500 mt-1">{errores.tipo}</p>}
           </label>
           <label>
             Precio base
             <input
-              type="number"
-              step="0.01"
-              min="0"
+              type="text"
+              inputMode="decimal"
               value={formulario.precio_base}
               onChange={actualizarCampo('precio_base')}
               placeholder="Ej: 150000.00"
-              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
+              aria-invalid={!!errores.precio_base}
+              className={claseCampoPropiedad(!!errores.precio_base)}
             />
+            {errores.precio_base && <p className="text-xs text-red-500 mt-1">{errores.precio_base}</p>}
           </label>
           {errorFormulario && (
             <p role="alert" className="m-0 text-sm text-rose-600 dark:text-rose-400">{errorFormulario}</p>
@@ -433,7 +507,7 @@ export default function PropiedadesPage() {
           aria-modal="true"
           aria-label="Editar propiedad"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-          onClick={(e) => { if (e.target === e.currentTarget) cerrarEdicion(); }}
+          onClick={(e) => { if (e.target === e.currentTarget) solicitarCerrarEdicion(); }}
         >
           <form
             onSubmit={manejarEnvioEdicion}
@@ -446,44 +520,51 @@ export default function PropiedadesPage() {
                 type="text"
                 value={formEdicion.direccion}
                 onChange={actualizarCampoEdicion('direccion')}
-                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
+                aria-invalid={!!erroresEdicion.direccion}
+                className={claseCampoPropiedad(!!erroresEdicion.direccion)}
               />
+              {erroresEdicion.direccion && <p className="text-xs text-red-500 mt-1">{erroresEdicion.direccion}</p>}
             </label>
             <label>
               Tipo
               <select
                 value={formEdicion.tipo ?? ''}
                 onChange={actualizarCampoEdicion('tipo')}
-                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
+                aria-invalid={!!erroresEdicion.tipo}
+                className={claseCampoPropiedad(!!erroresEdicion.tipo)}
               >
                 <option value="">Sin tipo</option>
                 <option value="Departamento">Departamento</option>
                 <option value="Casa">Casa</option>
                 <option value="Local Comercial">Local Comercial</option>
               </select>
+              {erroresEdicion.tipo && <p className="text-xs text-red-500 mt-1">{erroresEdicion.tipo}</p>}
             </label>
             <label>
               Precio base
               <input
-                type="number"
-                step="0.01"
-                min="0"
+                type="text"
+                inputMode="decimal"
                 value={formEdicion.precio_base}
                 onChange={actualizarCampoEdicion('precio_base')}
-                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
+                aria-invalid={!!erroresEdicion.precio_base}
+                className={claseCampoPropiedad(!!erroresEdicion.precio_base)}
               />
+              {erroresEdicion.precio_base && <p className="text-xs text-red-500 mt-1">{erroresEdicion.precio_base}</p>}
             </label>
             <label>
               Estado
               <select
                 value={formEdicion.estado}
                 onChange={actualizarCampoEdicion('estado')}
-                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
+                aria-invalid={!!erroresEdicion.estado}
+                className={claseCampoPropiedad(!!erroresEdicion.estado)}
               >
                 {ESTADOS.map((estado) => (
                   <option key={estado} value={estado}>{estado}</option>
                 ))}
               </select>
+              {erroresEdicion.estado && <p className="text-xs text-red-500 mt-1">{erroresEdicion.estado}</p>}
             </label>
             {errorEdicion && (
               <p role="alert" className="m-0 text-sm text-rose-600 dark:text-rose-400">{errorEdicion}</p>
@@ -491,7 +572,7 @@ export default function PropiedadesPage() {
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={cerrarEdicion}
+                onClick={solicitarCerrarEdicion}
                 disabled={guardandoEdicion}
                 className="rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-4 py-2 text-sm font-medium text-slate-700 transition-all hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
               >
@@ -508,6 +589,29 @@ export default function PropiedadesPage() {
           </form>
         </div>
       )}
+
+      <ConfirmModal
+        isOpen={!!propiedadAEliminar}
+        title="Eliminar propiedad"
+        message={propiedadAEliminar ? `¿Eliminar la propiedad "${propiedadAEliminar.direccion}"? Esta acción no se puede deshacer y eliminará el registro de forma permanente.` : ''}
+        confirmText="Eliminar"
+        cancelText="Cancelar"
+        variant="danger"
+        loading={propiedadAEliminar ? eliminandoId === propiedadAEliminar.id : false}
+        onConfirm={confirmarEliminar}
+        onClose={() => { if (!eliminandoId) setPropiedadAEliminar(null); }}
+      />
+
+      <ConfirmModal
+        isOpen={!!descartePendiente}
+        title="¿Descartar cambios?"
+        message="Hay información no guardada que se perderá"
+        confirmText="Descartar"
+        cancelText="Seguir editando"
+        variant="warning"
+        onConfirm={confirmarDescarte}
+        onClose={() => setDescartePendiente(null)}
+      />
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { getContratos, getEstadoSaldo } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { createPago, deletePago, getPagos, updatePago } from '../api/pagoService';
 import { getPropiedades } from '../api/propiedadService';
+import ConfirmModal from '../components/ConfirmModal.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { formatoMonedaRecibo, periodoLegibleRecibo } from '../utils/pdfGenerator';
 
@@ -28,6 +29,39 @@ const MESES = [
 ];
 
 const MEDIOS_LEGIBLES = { efectivo: 'Efectivo', transferencia: 'Transferencia', deposito: 'Depósito' };
+
+const filtrarMontoPositivo = (valor) => {
+  const texto = String(valor ?? '').replace(/[^0-9.]/g, '');
+  const indicePunto = texto.indexOf('.');
+  if (indicePunto === -1) return texto;
+  const entero = texto.slice(0, indicePunto + 1);
+  const decimales = texto.slice(indicePunto + 1).replace(/\./g, '').slice(0, 2);
+  return `${entero}${decimales}`;
+};
+
+const validarPago = (datos) => {
+  const fallos = {};
+  if (!datos.contrato_id) fallos.contrato_id = 'Seleccioná un contrato.';
+  const monto = String(datos.monto ?? '').trim();
+  if (monto === '') fallos.monto = 'El monto es obligatorio.';
+  else if (Number.isNaN(Number(monto)) || Number(monto) <= 0) {
+    fallos.monto = 'El monto debe ser mayor a 0.';
+  }
+  if (!datos.fecha_pago) fallos.fecha_pago = 'La fecha de pago es obligatoria.';
+  if (!PATRON_PERIODO.test(String(datos.periodo ?? '').trim())) {
+    fallos.periodo = 'El período debe tener formato YYYY-MM (ej. 2026-09).';
+  }
+  if (!datos.medio_pago) fallos.medio_pago = 'Seleccioná un medio de pago.';
+  else if (!MEDIOS_PAGO.includes(datos.medio_pago)) fallos.medio_pago = 'Seleccioná un medio de pago válido.';
+  return fallos;
+};
+
+const CLASE_INPUT_BASE_PAGO =
+  'mt-1 block w-full rounded-lg border bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 dark:focus:ring-emerald-500/40';
+const claseCampoPago = (hayError) =>
+  hayError
+    ? `${CLASE_INPUT_BASE_PAGO} border-red-500 focus:border-red-500 focus:ring-red-500/30 dark:border-red-500`
+    : `${CLASE_INPUT_BASE_PAGO} border-slate-300 dark:border-slate-700/80 focus:border-emerald-500 focus:ring-emerald-500/20`;
 
 // YYYY-MM-DD -> DD/MM/YYYY (sin desfase de zona horaria).
 const formatearFecha = (fecha) => {
@@ -192,6 +226,7 @@ export default function PagosPage() {
   const [formulario, setFormulario] = useState(valoresIniciales);
   const [guardando, setGuardando] = useState(false);
   const [errorFormulario, setErrorFormulario] = useState(null);
+  const [errores, setErrores] = useState({});
   const [estadoSaldo, setEstadoSaldo] = useState(null);
   const [cargandoSaldo, setCargandoSaldo] = useState(false);
   const [busquedaPago, setBusquedaPago] = useState('');
@@ -203,7 +238,10 @@ export default function PagosPage() {
   const [formEdicion, setFormEdicion] = useState({ monto: '', fecha_pago: '', periodo: '', medio_pago: '' });
   const [guardandoEdicion, setGuardandoEdicion] = useState(false);
   const [errorEdicion, setErrorEdicion] = useState(null);
+  const [erroresEdicion, setErroresEdicion] = useState({});
   const [eliminandoId, setEliminandoId] = useState(null);
+  const [pagoAEliminar, setPagoAEliminar] = useState(null);
+  const [descartePendiente, setDescartePendiente] = useState(null);
   const [comprobante, setComprobante] = useState(null);
 
   const cargarDatos = async () => {
@@ -394,7 +432,7 @@ export default function PagosPage() {
         {isAdmin && (
           <button
             type="button"
-            onClick={() => manejarEliminar(pago)}
+            onClick={() => setPagoAEliminar(pago)}
             disabled={eliminandoId === pago.id}
             title="Eliminar"
             aria-label={`Eliminar pago ${pago.id}`}
@@ -417,7 +455,14 @@ export default function PagosPage() {
   };
 
   const actualizarCampo = (campo) => (evento) => {
-    const valor = evento.target.value;
+    let valor = evento.target.value;
+    if (campo === 'monto') valor = filtrarMontoPositivo(valor);
+    setErrores((previo) => {
+      if (!previo[campo]) return previo;
+      const copia = { ...previo };
+      delete copia[campo];
+      return copia;
+    });
     setFormulario((previo) => {
       // Al elegir contrato, precargar el monto con el monto mensual si aún no se editó.
       if (campo === 'contrato_id' && (previo.monto === '' || previo.monto == null)) {
@@ -436,41 +481,62 @@ export default function PagosPage() {
   };
 
   const actualizarCampoEdicion = (campo) => (evento) => {
-    setFormEdicion((previo) => ({ ...previo, [campo]: evento.target.value }));
+    let valor = evento.target.value;
+    if (campo === 'monto') valor = filtrarMontoPositivo(valor);
+    setFormEdicion((previo) => ({ ...previo, [campo]: valor }));
+    setErroresEdicion((previo) => {
+      if (!previo[campo]) return previo;
+      const copia = { ...previo };
+      delete copia[campo];
+      return copia;
+    });
   };
 
   const cerrarFormulario = () => {
     setMostrarFormulario(false);
     setFormulario({ ...valoresIniciales, fecha_pago: fechaHoy() });
     setErrorFormulario(null);
+    setErrores({});
     setEstadoSaldo(null);
     setCargandoSaldo(false);
+  };
+
+  const hayCambiosCreacion =
+    formulario.contrato_id !== '' ||
+    String(formulario.monto) !== '' ||
+    String(formulario.periodo ?? '').trim() !== '' ||
+    formulario.medio_pago !== '';
+
+  const hayCambiosEdicion = pagoEnEdicion
+    ? String(formEdicion.monto ?? '') !== String(pagoEnEdicion.monto ?? '') ||
+      (formEdicion.fecha_pago ?? '') !== (pagoEnEdicion.fecha_pago ?? '') ||
+      String(formEdicion.periodo ?? '').trim() !== String(pagoEnEdicion.periodo ?? '').trim() ||
+      (formEdicion.medio_pago ?? '') !== (pagoEnEdicion.medio_pago ?? '')
+    : false;
+
+  const solicitarCerrarCreacion = () => {
+    if (!hayCambiosCreacion) cerrarFormulario();
+    else setDescartePendiente('crear');
+  };
+
+  const solicitarCerrarEdicion = () => {
+    if (!hayCambiosEdicion) cerrarEdicion();
+    else setDescartePendiente('editar');
+  };
+
+  const confirmarDescarte = () => {
+    if (descartePendiente === 'crear') cerrarFormulario();
+    if (descartePendiente === 'editar') cerrarEdicion();
+    setDescartePendiente(null);
   };
 
   const manejarEnvio = async (evento) => {
     evento.preventDefault();
     setErrorFormulario(null);
 
-    if (!formulario.contrato_id) {
-      setErrorFormulario('Seleccioná un contrato.');
-      return;
-    }
-    if (formulario.monto === '' || Number(formulario.monto) <= 0) {
-      setErrorFormulario('El monto debe ser mayor a 0.');
-      return;
-    }
-    if (!formulario.fecha_pago) {
-      setErrorFormulario('La fecha de pago es obligatoria.');
-      return;
-    }
-    if (!PATRON_PERIODO.test(formulario.periodo.trim())) {
-      setErrorFormulario('El período debe tener formato YYYY-MM (ej. 2026-09).');
-      return;
-    }
-    if (!formulario.medio_pago) {
-      setErrorFormulario('Seleccioná un medio de pago.');
-      return;
-    }
+    const fallos = validarPago(formulario);
+    setErrores(fallos);
+    if (Object.keys(fallos).length > 0) return;
 
     try {
       setGuardando(true);
@@ -501,11 +567,13 @@ export default function PagosPage() {
       medio_pago: pago.medio_pago ?? '',
     });
     setErrorEdicion(null);
+    setErroresEdicion({});
   };
 
   const cerrarEdicion = () => {
     setPagoEnEdicion(null);
     setErrorEdicion(null);
+    setErroresEdicion({});
     setGuardandoEdicion(false);
   };
 
@@ -513,22 +581,10 @@ export default function PagosPage() {
     evento.preventDefault();
     setErrorEdicion(null);
 
-    if (formEdicion.monto === '' || Number(formEdicion.monto) <= 0) {
-      setErrorEdicion('El monto debe ser mayor a 0.');
-      return;
-    }
-    if (!formEdicion.fecha_pago) {
-      setErrorEdicion('La fecha de pago es obligatoria.');
-      return;
-    }
-    if (!PATRON_PERIODO.test(String(formEdicion.periodo).trim())) {
-      setErrorEdicion('El período debe tener formato YYYY-MM (ej. 2026-09).');
-      return;
-    }
-    if (!MEDIOS_PAGO.includes(formEdicion.medio_pago)) {
-      setErrorEdicion('Seleccioná un medio de pago válido.');
-      return;
-    }
+    const fallos = validarPago({ ...formEdicion, contrato_id: pagoEnEdicion?.contrato_id ?? 'edicion' });
+    if (fallos.contrato_id) delete fallos.contrato_id;
+    setErroresEdicion(fallos);
+    if (Object.keys(fallos).length > 0) return;
 
     try {
       setGuardandoEdicion(true);
@@ -549,13 +605,13 @@ export default function PagosPage() {
     }
   };
 
-  const manejarEliminar = async (pago) => {
-    const confirmado = window.confirm('¿Eliminar este registro de pago? Esta acción no se puede deshacer.');
-    if (!confirmado) return;
+  const confirmarEliminar = async () => {
+    if (!pagoAEliminar) return;
     try {
-      setEliminandoId(pago.id);
+      setEliminandoId(pagoAEliminar.id);
       setError(null);
-      await deletePago(pago.id);
+      await deletePago(pagoAEliminar.id);
+      setPagoAEliminar(null);
       await cargarDatos();
     } catch (err) {
       console.error('Error al eliminar pago:', err);
@@ -572,7 +628,7 @@ export default function PagosPage() {
         <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Pagos</h1>
         <button
           type="button"
-          onClick={() => (mostrarFormulario ? cerrarFormulario() : setMostrarFormulario(true))}
+          onClick={() => (mostrarFormulario ? solicitarCerrarCreacion() : setMostrarFormulario(true))}
           className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-500"
         >
           {mostrarFormulario ? 'Cancelar' : 'Registrar Pago'}
@@ -589,7 +645,8 @@ export default function PagosPage() {
             <select
               value={formulario.contrato_id}
               onChange={actualizarCampo('contrato_id')}
-              className="mt-1 block w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
+              aria-invalid={!!errores.contrato_id}
+              className={claseCampoPago(!!errores.contrato_id)}
             >
               <option value="">Seleccionar...</option>
               {contratosActivos.map((contrato) => (
@@ -598,18 +655,20 @@ export default function PagosPage() {
                 </option>
               ))}
             </select>
+            {errores.contrato_id && <p className="text-xs text-red-500 mt-1">{errores.contrato_id}</p>}
           </label>
           <label>
             Monto
             <input
-              type="number"
-              step="0.01"
-              min="0"
+              type="text"
+              inputMode="decimal"
               value={formulario.monto}
               onChange={actualizarCampo('monto')}
               placeholder="Ej: 150000.00"
-              className="mt-1 block w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
+              aria-invalid={!!errores.monto}
+              className={claseCampoPago(!!errores.monto)}
             />
+            {errores.monto && <p className="text-xs text-red-500 mt-1">{errores.monto}</p>}
           </label>
           <label>
             Fecha de pago
@@ -617,8 +676,10 @@ export default function PagosPage() {
               type="date"
               value={formulario.fecha_pago}
               onChange={actualizarCampo('fecha_pago')}
-              className="mt-1 block w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
+              aria-invalid={!!errores.fecha_pago}
+              className={claseCampoPago(!!errores.fecha_pago)}
             />
+            {errores.fecha_pago && <p className="text-xs text-red-500 mt-1">{errores.fecha_pago}</p>}
           </label>
           <label>
             Período (YYYY-MM)
@@ -626,21 +687,25 @@ export default function PagosPage() {
               type="month"
               value={formulario.periodo}
               onChange={actualizarCampo('periodo')}
-              className="mt-1 block w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
+              aria-invalid={!!errores.periodo}
+              className={claseCampoPago(!!errores.periodo)}
             />
+            {errores.periodo && <p className="text-xs text-red-500 mt-1">{errores.periodo}</p>}
           </label>
           <label>
             Medio de pago
             <select
               value={formulario.medio_pago}
               onChange={actualizarCampo('medio_pago')}
-              className="mt-1 block w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
+              aria-invalid={!!errores.medio_pago}
+              className={claseCampoPago(!!errores.medio_pago)}
             >
               <option value="">Seleccionar...</option>
               <option value="transferencia">Transferencia</option>
               <option value="efectivo">Efectivo</option>
               <option value="deposito">Depósito</option>
             </select>
+            {errores.medio_pago && <p className="text-xs text-red-500 mt-1">{errores.medio_pago}</p>}
           </label>
           {cargandoSaldo && (
             <p className="m-0 text-sm text-slate-500 dark:text-slate-400">Consultando saldo del período...</p>
@@ -809,7 +874,7 @@ export default function PagosPage() {
           aria-modal="true"
           aria-label="Editar pago"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-          onClick={(e) => { if (e.target === e.currentTarget) cerrarEdicion(); }}
+          onClick={(e) => { if (e.target === e.currentTarget) solicitarCerrarEdicion(); }}
         >
           <form
             onSubmit={manejarEnvioEdicion}
@@ -819,13 +884,14 @@ export default function PagosPage() {
             <label>
               Monto
               <input
-                type="number"
-                step="0.01"
-                min="0"
+                type="text"
+                inputMode="decimal"
                 value={formEdicion.monto}
                 onChange={actualizarCampoEdicion('monto')}
-                className="mt-1 block w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
+                aria-invalid={!!erroresEdicion.monto}
+                className={claseCampoPago(!!erroresEdicion.monto)}
               />
+              {erroresEdicion.monto && <p className="text-xs text-red-500 mt-1">{erroresEdicion.monto}</p>}
             </label>
             <label>
               Fecha de pago
@@ -833,8 +899,10 @@ export default function PagosPage() {
                 type="date"
                 value={formEdicion.fecha_pago}
                 onChange={actualizarCampoEdicion('fecha_pago')}
-                className="mt-1 block w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
+                aria-invalid={!!erroresEdicion.fecha_pago}
+                className={claseCampoPago(!!erroresEdicion.fecha_pago)}
               />
+              {erroresEdicion.fecha_pago && <p className="text-xs text-red-500 mt-1">{erroresEdicion.fecha_pago}</p>}
             </label>
             <label>
               Período (YYYY-MM)
@@ -842,21 +910,25 @@ export default function PagosPage() {
                 type="month"
                 value={formEdicion.periodo}
                 onChange={actualizarCampoEdicion('periodo')}
-                className="mt-1 block w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
+                aria-invalid={!!erroresEdicion.periodo}
+                className={claseCampoPago(!!erroresEdicion.periodo)}
               />
+              {erroresEdicion.periodo && <p className="text-xs text-red-500 mt-1">{erroresEdicion.periodo}</p>}
             </label>
             <label>
               Medio de pago
               <select
                 value={formEdicion.medio_pago}
                 onChange={actualizarCampoEdicion('medio_pago')}
-                className="mt-1 block w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
+                aria-invalid={!!erroresEdicion.medio_pago}
+                className={claseCampoPago(!!erroresEdicion.medio_pago)}
               >
                 <option value="">Seleccionar...</option>
                 {MEDIOS_PAGO.map((medio) => (
                   <option key={medio} value={medio}>{medio}</option>
                 ))}
               </select>
+              {erroresEdicion.medio_pago && <p className="text-xs text-red-500 mt-1">{erroresEdicion.medio_pago}</p>}
             </label>
             {errorEdicion && (
               <p role="alert" className="m-0 text-sm text-rose-400">{errorEdicion}</p>
@@ -864,7 +936,7 @@ export default function PagosPage() {
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={cerrarEdicion}
+                onClick={solicitarCerrarEdicion}
                 disabled={guardandoEdicion}
                 className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2 text-sm font-medium text-slate-800 dark:text-slate-200 transition-all hover:bg-slate-200 dark:hover:bg-slate-800 disabled:opacity-50"
               >
@@ -890,6 +962,29 @@ export default function PagosPage() {
           onClose={() => setComprobante(null)}
         />
       )}
+
+      <ConfirmModal
+        isOpen={!!pagoAEliminar}
+        title="Eliminar pago"
+        message={pagoAEliminar ? `¿Eliminar el registro de pago #${pagoAEliminar.id} (${periodoLegible(pagoAEliminar.periodo)} · $${formatoMoneda(pagoAEliminar.monto)})? Esta acción no se puede deshacer y alterará el saldo del período.` : ''}
+        confirmText="Eliminar"
+        cancelText="Cancelar"
+        variant="danger"
+        loading={pagoAEliminar ? eliminandoId === pagoAEliminar.id : false}
+        onConfirm={confirmarEliminar}
+        onClose={() => { if (!eliminandoId) setPagoAEliminar(null); }}
+      />
+
+      <ConfirmModal
+        isOpen={!!descartePendiente}
+        title="¿Descartar cambios?"
+        message="Hay información no guardada que se perderá"
+        confirmText="Descartar"
+        cancelText="Seguir editando"
+        variant="warning"
+        onConfirm={confirmarDescarte}
+        onClose={() => setDescartePendiente(null)}
+      />
     </div>
   );
 }

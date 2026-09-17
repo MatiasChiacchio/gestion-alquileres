@@ -3,6 +3,7 @@ import { CheckCircle, Search, X, XCircle } from 'lucide-react';
 import { cambiarEstadoContrato, createContrato, getContratos } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { getPropiedades } from '../api/propiedadService';
+import ConfirmModal from '../components/ConfirmModal.jsx';
 
 const valoresIniciales = {
   propiedad_id: '',
@@ -11,6 +12,39 @@ const valoresIniciales = {
   fecha_fin: '',
   monto_mensual: '',
 };
+
+const filtrarMontoPositivo = (valor) => {
+  const texto = String(valor ?? '').replace(/[^0-9.]/g, '');
+  const indicePunto = texto.indexOf('.');
+  if (indicePunto === -1) return texto;
+  const entero = texto.slice(0, indicePunto + 1);
+  const decimales = texto.slice(indicePunto + 1).replace(/\./g, '').slice(0, 2);
+  return `${entero}${decimales}`;
+};
+
+const validarContrato = (datos) => {
+  const fallos = {};
+  if (!datos.propiedad_id) fallos.propiedad_id = 'Seleccioná una propiedad.';
+  if (!datos.inquilino_id) fallos.inquilino_id = 'Seleccioná un inquilino.';
+  if (!datos.fecha_inicio) fallos.fecha_inicio = 'La fecha de inicio es obligatoria.';
+  if (!datos.fecha_fin) fallos.fecha_fin = 'La fecha de fin es obligatoria.';
+  if (datos.fecha_inicio && datos.fecha_fin && datos.fecha_fin <= datos.fecha_inicio) {
+    fallos.fecha_fin = 'La fecha de fin debe ser posterior a la fecha de inicio.';
+  }
+  const monto = String(datos.monto_mensual ?? '').trim();
+  if (monto === '') fallos.monto_mensual = 'El monto mensual es obligatorio.';
+  else if (Number.isNaN(Number(monto)) || Number(monto) <= 0) {
+    fallos.monto_mensual = 'El monto mensual debe ser mayor a 0.';
+  }
+  return fallos;
+};
+
+const CLASE_INPUT_BASE_CONTRATO =
+  'mt-1 block w-full rounded-lg border bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 dark:bg-slate-900 dark:text-slate-100';
+const claseCampoContrato = (hayError) =>
+  hayError
+    ? `${CLASE_INPUT_BASE_CONTRATO} border-red-500 focus:border-red-500 focus:ring-red-500/30 dark:border-red-500`
+    : `${CLASE_INPUT_BASE_CONTRATO} border-slate-300 focus:border-emerald-500 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:focus:ring-emerald-500/40`;
 
 const claseInsignia = (estado) => {
   const base = 'inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium';
@@ -43,7 +77,10 @@ export default function ContratosPage() {
   const [formulario, setFormulario] = useState(valoresIniciales);
   const [guardando, setGuardando] = useState(false);
   const [errorFormulario, setErrorFormulario] = useState(null);
+  const [errores, setErrores] = useState({});
   const [accionandoId, setAccionandoId] = useState(null);
+  const [contratoPendiente, setContratoPendiente] = useState(null);
+  const [descartePendiente, setDescartePendiente] = useState(false);
   const [busquedaContrato, setBusquedaContrato] = useState('');
   const [filtroEstado, setFiltroEstado] = useState('todos');
 
@@ -76,39 +113,43 @@ export default function ContratosPage() {
   const propiedadesDisponibles = propiedades.filter((p) => p.estado === 'disponible');
 
   const actualizarCampo = (campo) => (evento) => {
-    setFormulario((previo) => ({ ...previo, [campo]: evento.target.value }));
+    let valor = evento.target.value;
+    if (campo === 'monto_mensual') valor = filtrarMontoPositivo(valor);
+    setFormulario((previo) => ({ ...previo, [campo]: valor }));
+    setErrores((previo) => {
+      if (!previo[campo]) return previo;
+      const copia = { ...previo };
+      delete copia[campo];
+      return copia;
+    });
   };
 
   const cerrarFormulario = () => {
     setMostrarFormulario(false);
     setFormulario(valoresIniciales);
     setErrorFormulario(null);
+    setErrores({});
+  };
+
+  const hayCambiosCreacion =
+    formulario.propiedad_id !== '' ||
+    formulario.inquilino_id !== '' ||
+    formulario.fecha_inicio !== '' ||
+    formulario.fecha_fin !== '' ||
+    String(formulario.monto_mensual) !== '';
+
+  const solicitarCerrarCreacion = () => {
+    if (!hayCambiosCreacion) cerrarFormulario();
+    else setDescartePendiente(true);
   };
 
   const manejarEnvio = async (evento) => {
     evento.preventDefault();
     setErrorFormulario(null);
 
-    if (!formulario.propiedad_id) {
-      setErrorFormulario('Seleccioná una propiedad.');
-      return;
-    }
-    if (!formulario.inquilino_id) {
-      setErrorFormulario('Seleccioná un inquilino.');
-      return;
-    }
-    if (!formulario.fecha_inicio || !formulario.fecha_fin) {
-      setErrorFormulario('Las fechas de inicio y fin son obligatorias.');
-      return;
-    }
-    if (formulario.fecha_fin <= formulario.fecha_inicio) {
-      setErrorFormulario('La fecha de fin debe ser posterior a la fecha de inicio.');
-      return;
-    }
-    if (formulario.monto_mensual === '' || Number(formulario.monto_mensual) <= 0) {
-      setErrorFormulario('El monto mensual debe ser mayor a 0.');
-      return;
-    }
+    const fallos = validarContrato(formulario);
+    setErrores(fallos);
+    if (Object.keys(fallos).length > 0) return;
 
     try {
       setGuardando(true);
@@ -130,16 +171,19 @@ export default function ContratosPage() {
     }
   };
 
-  const manejarCambioEstado = async (contrato, nuevoEstado) => {
+  const solicitarCambioEstado = (contrato, nuevoEstado) => {
+    setContratoPendiente({ contrato, nuevoEstado });
+  };
+
+  const confirmarCambioEstado = async () => {
+    if (!contratoPendiente) return;
+    const { contrato, nuevoEstado } = contratoPendiente;
     const accion = nuevoEstado === 'finalizado' ? 'Finalizar' : 'Rescindir';
-    const confirmado = window.confirm(
-      `¿${accion} el contrato #${contrato.id}? La propiedad volverá a estar disponible.`
-    );
-    if (!confirmado) return;
     try {
       setAccionandoId(contrato.id);
       setError(null);
       await cambiarEstadoContrato(contrato.id, nuevoEstado);
+      setContratoPendiente(null);
       await cargarDatos();
     } catch (err) {
       console.error(`Error al ${accion.toLowerCase()} contrato:`, err);
@@ -204,7 +248,7 @@ export default function ContratosPage() {
       <div className="flex items-center gap-1">
         <button
           type="button"
-          onClick={() => manejarCambioEstado(contrato, 'finalizado')}
+          onClick={() => solicitarCambioEstado(contrato, 'finalizado')}
           disabled={deshabilitado}
           title="Finalizar"
           aria-label={`Finalizar contrato ${contrato.id}`}
@@ -215,7 +259,7 @@ export default function ContratosPage() {
         </button>
         <button
           type="button"
-          onClick={() => manejarCambioEstado(contrato, 'rescindido')}
+          onClick={() => solicitarCambioEstado(contrato, 'rescindido')}
           disabled={deshabilitado}
           title="Rescindir"
           aria-label={`Rescindir contrato ${contrato.id}`}
@@ -234,7 +278,7 @@ export default function ContratosPage() {
         <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Contratos</h1>
         <button
           type="button"
-          onClick={() => (mostrarFormulario ? cerrarFormulario() : setMostrarFormulario(true))}
+          onClick={() => (mostrarFormulario ? solicitarCerrarCreacion() : setMostrarFormulario(true))}
           className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-700 dark:hover:bg-emerald-500"
         >
           {mostrarFormulario ? 'Cancelar' : 'Nuevo Contrato'}
@@ -251,7 +295,8 @@ export default function ContratosPage() {
             <select
               value={formulario.propiedad_id}
               onChange={actualizarCampo('propiedad_id')}
-              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
+              aria-invalid={!!errores.propiedad_id}
+              className={claseCampoContrato(!!errores.propiedad_id)}
             >
               <option value="">Seleccionar...</option>
               {propiedadesDisponibles.map((propiedad) => (
@@ -260,13 +305,15 @@ export default function ContratosPage() {
                 </option>
               ))}
             </select>
+            {errores.propiedad_id && <p className="text-xs text-red-500 mt-1">{errores.propiedad_id}</p>}
           </label>
           <label>
             Inquilino
             <select
               value={formulario.inquilino_id}
               onChange={actualizarCampo('inquilino_id')}
-              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
+              aria-invalid={!!errores.inquilino_id}
+              className={claseCampoContrato(!!errores.inquilino_id)}
             >
               <option value="">Seleccionar...</option>
               {inquilinos.map((inquilino) => (
@@ -275,6 +322,7 @@ export default function ContratosPage() {
                 </option>
               ))}
             </select>
+            {errores.inquilino_id && <p className="text-xs text-red-500 mt-1">{errores.inquilino_id}</p>}
           </label>
           <label>
             Fecha inicio
@@ -282,8 +330,10 @@ export default function ContratosPage() {
               type="date"
               value={formulario.fecha_inicio}
               onChange={actualizarCampo('fecha_inicio')}
-              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
+              aria-invalid={!!errores.fecha_inicio}
+              className={claseCampoContrato(!!errores.fecha_inicio)}
             />
+            {errores.fecha_inicio && <p className="text-xs text-red-500 mt-1">{errores.fecha_inicio}</p>}
           </label>
           <label>
             Fecha fin
@@ -291,20 +341,23 @@ export default function ContratosPage() {
               type="date"
               value={formulario.fecha_fin}
               onChange={actualizarCampo('fecha_fin')}
-              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
+              aria-invalid={!!errores.fecha_fin}
+              className={claseCampoContrato(!!errores.fecha_fin)}
             />
+            {errores.fecha_fin && <p className="text-xs text-red-500 mt-1">{errores.fecha_fin}</p>}
           </label>
           <label>
             Monto mensual
             <input
-              type="number"
-              step="0.01"
-              min="0"
+              type="text"
+              inputMode="decimal"
               value={formulario.monto_mensual}
               onChange={actualizarCampo('monto_mensual')}
               placeholder="Ej: 150000.00"
-              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
+              aria-invalid={!!errores.monto_mensual}
+              className={claseCampoContrato(!!errores.monto_mensual)}
             />
+            {errores.monto_mensual && <p className="text-xs text-red-500 mt-1">{errores.monto_mensual}</p>}
           </label>
           {errorFormulario && (
             <p role="alert" className="m-0 text-sm text-rose-600 dark:text-rose-400">{errorFormulario}</p>
@@ -449,6 +502,33 @@ export default function ContratosPage() {
           </>
         )}
       </div>
+
+      <ConfirmModal
+        isOpen={!!contratoPendiente}
+        title={contratoPendiente?.nuevoEstado === 'finalizado' ? 'Finalizar contrato' : 'Rescindir contrato'}
+        message={
+          contratoPendiente
+            ? `¿${contratoPendiente.nuevoEstado === 'finalizado' ? 'Finalizar' : 'Rescindir'} el contrato #${contratoPendiente.contrato.id}? La propiedad volverá a estar disponible. Esta acción no se puede deshacer.`
+            : ''
+        }
+        confirmText={contratoPendiente?.nuevoEstado === 'finalizado' ? 'Finalizar' : 'Rescindir'}
+        cancelText="Cancelar"
+        variant="danger"
+        loading={contratoPendiente ? accionandoId === contratoPendiente.contrato.id : false}
+        onConfirm={confirmarCambioEstado}
+        onClose={() => { if (!accionandoId) setContratoPendiente(null); }}
+      />
+
+      <ConfirmModal
+        isOpen={descartePendiente}
+        title="¿Descartar cambios?"
+        message="Hay información no guardada que se perderá"
+        confirmText="Descartar"
+        cancelText="Seguir editando"
+        variant="warning"
+        onConfirm={() => { cerrarFormulario(); setDescartePendiente(false); }}
+        onClose={() => setDescartePendiente(false)}
+      />
     </div>
   );
 }

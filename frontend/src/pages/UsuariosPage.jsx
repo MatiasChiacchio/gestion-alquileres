@@ -7,6 +7,7 @@ import {
   getUsuarios,
   resetearClaveUsuario,
 } from '../api/usuarioService';
+import ConfirmModal from '../components/ConfirmModal.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
 const valoresIniciales = { nombre: '', email: '', username: '', password: '', rol: 'OPERADOR' };
@@ -55,6 +56,9 @@ export default function UsuariosPage() {
   const [errorFormulario, setErrorFormulario] = useState(null);
 
   const [objetivoEstado, setObjetivoEstado] = useState(null);
+  const [usuarioCambioRol, setUsuarioCambioRol] = useState(null);
+  const [procesandoUsuario, setProcesandoUsuario] = useState(false);
+  const [descartePendiente, setDescartePendiente] = useState(null);
   const [editandoClave, setEditandoClave] = useState(null);
   const [nuevaClave, setNuevaClave] = useState('');
   const [errorClave, setErrorClave] = useState(null);
@@ -85,6 +89,41 @@ export default function UsuariosPage() {
           .some((campo) => String(campo ?? '').toLowerCase().includes(termino)),
       )
     : usuarios;
+
+  const cerrarFormularioCreacion = () => {
+    setMostrarFormulario(false);
+    setFormulario(valoresIniciales);
+    setErrorFormulario(null);
+  };
+
+  const hayCambiosCreacion =
+    formulario.nombre.trim() !== '' ||
+    formulario.email.trim() !== '' ||
+    formulario.username.trim() !== '' ||
+    formulario.password !== '' ||
+    formulario.rol !== valoresIniciales.rol;
+
+  const solicitarCerrarCreacion = () => {
+    if (!hayCambiosCreacion) cerrarFormularioCreacion();
+    else setDescartePendiente('crear');
+  };
+
+  const cerrarModalClave = () => {
+    setEditandoClave(null);
+    setNuevaClave('');
+    setErrorClave(null);
+  };
+
+  const solicitarCerrarClave = () => {
+    if (nuevaClave === '') cerrarModalClave();
+    else setDescartePendiente('clave');
+  };
+
+  const confirmarDescarte = () => {
+    if (descartePendiente === 'crear') cerrarFormularioCreacion();
+    if (descartePendiente === 'clave') cerrarModalClave();
+    setDescartePendiente(null);
+  };
 
   const actualizarCampo = (campo) => (evento) => {
     setFormulario((previo) => ({ ...previo, [campo]: evento.target.value }));
@@ -124,28 +163,36 @@ export default function UsuariosPage() {
     }
   };
 
-  const manejarCambiarRol = async (usuario) => {
-    const nuevoRol = usuario.rol === 'ADMIN' ? 'OPERADOR' : 'ADMIN';
-    const confirmado = window.confirm(
-      `¿Cambiar el rol de "${usuario.nombre}" a ${nuevoRol}?`,
-    );
-    if (!confirmado) return;
+  const solicitarCambiarRol = (usuario) => {
+    setUsuarioCambioRol(usuario);
+  };
+
+  const confirmarCambiarRol = async () => {
+    if (!usuarioCambioRol) return;
+    const nuevoRol = usuarioCambioRol.rol === 'ADMIN' ? 'OPERADOR' : 'ADMIN';
     try {
-      await cambiarRolUsuario(usuario.id, nuevoRol);
+      setProcesandoUsuario(true);
+      await cambiarRolUsuario(usuarioCambioRol.id, nuevoRol);
+      setUsuarioCambioRol(null);
       await cargarUsuarios();
     } catch (err) {
       alert(err?.response?.data?.error ?? 'No se pudo cambiar el rol.');
+    } finally {
+      setProcesandoUsuario(false);
     }
   };
 
   const confirmarCambioEstado = async () => {
     if (!objetivoEstado) return;
     try {
+      setProcesandoUsuario(true);
       await cambiarEstadoUsuario(objetivoEstado.id, !objetivoEstado.activo);
       setObjetivoEstado(null);
       await cargarUsuarios();
     } catch (err) {
       alert(err?.response?.data?.error ?? 'No se pudo cambiar el estado.');
+    } finally {
+      setProcesandoUsuario(false);
     }
   };
 
@@ -178,7 +225,7 @@ export default function UsuariosPage() {
       <div className="flex items-center gap-1">
         <button
           type="button"
-          onClick={() => manejarCambiarRol(usuario)}
+          onClick={() => solicitarCambiarRol(usuario)}
           title={`Cambiar a ${usuario.rol === 'ADMIN' ? 'OPERADOR' : 'ADMIN'}`}
           aria-label={`Cambiar rol de ${usuario.username}`}
           className={`${claseBase} text-violet-700 hover:bg-slate-200 dark:text-violet-300 dark:hover:bg-slate-800`}
@@ -330,7 +377,7 @@ export default function UsuariosPage() {
           aria-modal="true"
           aria-label="Nuevo usuario"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-          onClick={(e) => { if (e.target === e.currentTarget) setMostrarFormulario(false); }}
+          onClick={(e) => { if (e.target === e.currentTarget) solicitarCerrarCreacion(); }}
         >
           <form
             onSubmit={manejarCrear}
@@ -338,7 +385,7 @@ export default function UsuariosPage() {
           >
             <button
               type="button"
-              onClick={() => setMostrarFormulario(false)}
+              onClick={solicitarCerrarCreacion}
               title="Cerrar"
               aria-label="Cerrar formulario"
               className="absolute right-3 top-3 rounded p-1 text-gray-400 hover:bg-slate-200 hover:text-slate-600 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-300"
@@ -375,42 +422,39 @@ export default function UsuariosPage() {
         </div>
       )}
 
-      {objetivoEstado && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Confirmar cambio de estado"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-          onClick={(e) => { if (e.target === e.currentTarget) setObjetivoEstado(null); }}
-        >
-          <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800/80 dark:bg-slate-900">
-            <p className="mb-2 text-base font-semibold text-slate-900 dark:text-slate-100">
-              {objetivoEstado.activo ? 'Desactivar cuenta' : 'Activar cuenta'}
-            </p>
-            <p className="mb-4 text-sm text-slate-600 dark:text-slate-300">
-              {objetivoEstado.activo
-                ? `¿Desactivar a "${objetivoEstado.nombre}"? No podrá iniciar sesión hasta reactivarlo.`
-                : `¿Reactivar a "${objetivoEstado.nombre}"? Volverá a poder iniciar sesión.`}
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setObjetivoEstado(null)}
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={confirmarCambioEstado}
-                className="rounded-lg bg-amber-600 px-3 py-2 text-sm font-medium text-white hover:bg-amber-700"
-              >
-                Confirmar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        isOpen={!!objetivoEstado}
+        title={objetivoEstado?.activo ? 'Desactivar cuenta' : 'Activar cuenta'}
+        message={
+          objetivoEstado
+            ? objetivoEstado.activo
+              ? `¿Desactivar a "${objetivoEstado.nombre}"? No podrá iniciar sesión hasta reactivarlo. Esta acción afecta el acceso al sistema.`
+              : `¿Reactivar a "${objetivoEstado.nombre}"? Volverá a poder iniciar sesión.`
+            : ''
+        }
+        confirmText={objetivoEstado?.activo ? 'Desactivar' : 'Activar'}
+        cancelText="Cancelar"
+        variant="danger"
+        loading={procesandoUsuario}
+        onConfirm={confirmarCambioEstado}
+        onClose={() => { if (!procesandoUsuario) setObjetivoEstado(null); }}
+      />
+
+      <ConfirmModal
+        isOpen={!!usuarioCambioRol}
+        title="Cambiar rol de usuario"
+        message={
+          usuarioCambioRol
+            ? `¿Cambiar el rol de "${usuarioCambioRol.nombre}" a ${usuarioCambioRol.rol === 'ADMIN' ? 'OPERADOR' : 'ADMIN'}? Esto modifica sus permisos en el sistema. Esta acción afecta el acceso a funciones administrativas.`
+            : ''
+        }
+        confirmText="Cambiar rol"
+        cancelText="Cancelar"
+        variant="danger"
+        loading={procesandoUsuario}
+        onConfirm={confirmarCambiarRol}
+        onClose={() => { if (!procesandoUsuario) setUsuarioCambioRol(null); }}
+      />
 
       {editandoClave && (
         <div
@@ -418,7 +462,7 @@ export default function UsuariosPage() {
           aria-modal="true"
           aria-label="Asignar nueva clave"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-          onClick={(e) => { if (e.target === e.currentTarget) setEditandoClave(null); }}
+          onClick={(e) => { if (e.target === e.currentTarget) solicitarCerrarClave(); }}
         >
           <form
             onSubmit={manejarResetClave}
@@ -445,7 +489,7 @@ export default function UsuariosPage() {
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setEditandoClave(null)}
+                onClick={solicitarCerrarClave}
                 className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
               >
                 Cancelar
@@ -461,6 +505,17 @@ export default function UsuariosPage() {
           </form>
         </div>
       )}
+
+      <ConfirmModal
+        isOpen={!!descartePendiente}
+        title="¿Descartar cambios?"
+        message="Hay información no guardada que se perderá"
+        confirmText="Descartar"
+        cancelText="Seguir editando"
+        variant="warning"
+        onConfirm={confirmarDescarte}
+        onClose={() => setDescartePendiente(null)}
+      />
     </div>
   );
 }
