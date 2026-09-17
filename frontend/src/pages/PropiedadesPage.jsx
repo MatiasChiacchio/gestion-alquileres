@@ -46,6 +46,46 @@ export default function PropiedadesPage() {
     setFiltroEstado('todos');
   };
 
+  const formatoMoneda = (valor) => {
+    const numero = Number(valor);
+    if (Number.isNaN(numero)) return '0,00';
+    return numero.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  };
+
+  const claseInsigniaEstado = (estado) => {
+    const base = 'inline-block whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold';
+    if (estado === 'disponible') return `${base} bg-green-100 text-green-800`;
+    if (estado === 'alquilada') return `${base} bg-blue-100 text-blue-800`;
+    return `${base} bg-amber-100 text-amber-800`;
+  };
+
+  const botonesAccion = (propiedad) => {
+    const deshabilitado = eliminandoId === propiedad.id;
+    return (
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => abrirEdicion(propiedad)}
+          title="Editar"
+          aria-label={`Editar ${propiedad.direccion}`}
+          className="rounded p-1.5 text-gray-700 hover:bg-gray-100"
+        >
+          <Edit size={16} />
+        </button>
+        <button
+          type="button"
+          onClick={() => manejarEliminar(propiedad)}
+          disabled={deshabilitado}
+          title="Eliminar"
+          aria-label={`Eliminar ${propiedad.direccion}`}
+          className="rounded p-1.5 text-red-700 hover:bg-gray-100 disabled:opacity-50"
+        >
+          <Trash2 size={16} />
+        </button>
+      </div>
+    );
+  };
+
   const cargarPropiedades = async () => {
     try {
       setCargando(true);
@@ -184,7 +224,7 @@ export default function PropiedadesPage() {
   };
 
   return (
-    <div style={{ padding: '20px', fontFamily: 'sans-serif' }}>
+    <div className="w-full max-w-none px-4 py-6 sm:px-6 lg:px-8" style={{ fontFamily: 'sans-serif' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
         <h1>Propiedades Registradas</h1>
         <button
@@ -250,7 +290,7 @@ export default function PropiedadesPage() {
       )}
 
       <div style={{ marginTop: '20px' }}>
-        <div className="mb-4 flex flex-wrap items-center gap-3">
+        <div className="mb-3 flex flex-wrap items-center gap-3">
           <div className="relative min-w-52 flex-1">
             <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
@@ -296,6 +336,12 @@ export default function PropiedadesPage() {
           )}
         </div>
 
+        {!cargando && !error && propiedades.length > 0 && (
+          <p className="mb-3 text-sm text-gray-500">
+            Mostrando {propiedadesFiltradas.length} de {propiedades.length} propiedades
+          </p>
+        )}
+
         {cargando && <p>Cargando propiedades...</p>}
 
         {!cargando && error && (
@@ -311,37 +357,69 @@ export default function PropiedadesPage() {
         )}
 
         {!cargando && !error && propiedadesFiltradas.length > 0 && (
-          <div style={{ display: 'grid', gap: '15px', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))' }}>
-            {propiedadesFiltradas.map((propiedad) => (
-              <div key={propiedad.id} style={{ border: '1px solid #ccc', borderRadius: '8px', padding: '15px' }}>
-                <h3>{propiedad.direccion}</h3>
-                <p><strong>Tipo:</strong> {propiedad.tipo ?? '-'}</p>
-                <p><strong>Estado:</strong> {propiedad.estado}</p>
-                <p><strong>Precio base:</strong> ${propiedad.precio_base}</p>
-                <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
-                  <button
-                    type="button"
-                    onClick={() => abrirEdicion(propiedad)}
-                    title="Editar"
-                    aria-label={`Editar ${propiedad.direccion}`}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 12px', borderRadius: '6px', border: '1px solid #333', cursor: 'pointer' }}
-                  >
-                    <Edit size={16} /> Editar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => manejarEliminar(propiedad)}
-                    disabled={eliminandoId === propiedad.id}
-                    title="Eliminar"
-                    aria-label={`Eliminar ${propiedad.direccion}`}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 12px', borderRadius: '6px', border: '1px solid #a00', color: '#a00', cursor: eliminandoId === propiedad.id ? 'wait' : 'pointer' }}
-                  >
-                    <Trash2 size={16} /> {eliminandoId === propiedad.id ? 'Eliminando...' : 'Eliminar'}
-                  </button>
+          <>
+            <div className="hidden w-full overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm md:block">
+              <table className="w-full divide-y divide-gray-200 text-sm">
+                <thead className="bg-gray-50">
+                  <tr>
+                    <th scope="col" className="min-w-[240px] px-4 py-3 text-left font-semibold text-gray-600">Dirección</th>
+                    <th scope="col" className="w-36 px-4 py-3 text-center font-semibold text-gray-600">Tipo</th>
+                    <th scope="col" className="w-36 px-4 py-3 text-right font-semibold text-gray-600">Precio base</th>
+                    <th scope="col" className="w-40 px-4 py-3 text-center font-semibold text-gray-600">Estado</th>
+                    <th scope="col" className="w-44 px-4 py-3 text-right font-semibold text-gray-600">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {propiedadesFiltradas.map((propiedad) => (
+                    <tr key={propiedad.id} className="hover:bg-gray-50">
+                      <td className="px-4 py-3">
+                        <p className="font-semibold text-gray-900">{propiedad.direccion}</p>
+                        <p className="text-xs text-gray-500">ID #{propiedad.id}</p>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-center">
+                        {propiedad.tipo ? (
+                          <span className="inline-block rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700">
+                            {propiedad.tipo}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-gray-400">—</span>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-gray-900">
+                        ${formatoMoneda(propiedad.precio_base)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-center">
+                        <span className={claseInsigniaEstado(propiedad.estado)}>{propiedad.estado}</span>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3">
+                        <div className="flex justify-end">{botonesAccion(propiedad)}</div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="space-y-2 md:hidden">
+              {propiedadesFiltradas.map((propiedad) => (
+                <div key={propiedad.id} className="rounded-lg border border-gray-200 bg-white p-3 shadow-sm">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-gray-900">{propiedad.direccion}</p>
+                      <p className="text-xs text-gray-500">
+                        {[propiedad.tipo, `ID #${propiedad.id}`].filter(Boolean).join(' · ')}
+                      </p>
+                    </div>
+                    <span className={claseInsigniaEstado(propiedad.estado)}>{propiedad.estado}</span>
+                  </div>
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <span className="font-bold tabular-nums text-gray-900">${formatoMoneda(propiedad.precio_base)}</span>
+                    {botonesAccion(propiedad)}
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          </>
         )}
       </div>
 

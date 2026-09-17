@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Edit, Search, Trash2, X } from 'lucide-react';
+import { Edit, MessageCircle, Search, Trash2, X } from 'lucide-react';
 import { createInquilino, deleteInquilino, getInquilinos, updateInquilino } from '../api/inquilinoService';
 
 const valoresIniciales = { nombre: '', apellido: '', dni: '', email: '', telefono: '' };
@@ -48,6 +48,57 @@ export default function InquilinosPage() {
   useEffect(() => {
     cargarInquilinos();
   }, []);
+
+  // Normalización mínima AR para wa.me: solo dígitos, sin 0 inicial, con prefijo 549.
+  const enlaceWhatsApp = (telefono) => {
+    const digitos = String(telefono ?? '').replace(/\D/g, '').replace(/^0/, '');
+    if (!digitos) return null;
+    const conPais = digitos.startsWith('54') ? digitos : `549${digitos}`;
+    return `https://wa.me/${conPais}`;
+  };
+
+  const botonesAccion = (inquilino) => {
+    const deshabilitado = eliminandoId === inquilino.id;
+    const nombreCompleto = `${inquilino.nombre} ${inquilino.apellido}`;
+    const wa = enlaceWhatsApp(inquilino.telefono);
+    return (
+      <div className="flex items-center gap-1">
+        {wa && (
+          <a
+            href={wa}
+            target="_blank"
+            rel="noreferrer"
+            title="WhatsApp"
+            aria-label={`Enviar WhatsApp a ${nombreCompleto}`}
+            className="rounded p-1.5 text-green-700 hover:bg-gray-100"
+          >
+            <MessageCircle size={16} />
+          </a>
+        )}
+        <button
+          type="button"
+          onClick={() => abrirEdicion(inquilino)}
+          title="Editar"
+          aria-label={`Editar ${nombreCompleto}`}
+          className="rounded p-1.5 text-gray-700 hover:bg-gray-100"
+        >
+          <Edit size={16} />
+        </button>
+        <button
+          type="button"
+          onClick={() => manejarEliminar(inquilino)}
+          disabled={deshabilitado}
+          title="Eliminar"
+          aria-label={`Eliminar ${nombreCompleto}`}
+          className="rounded p-1.5 text-red-700 hover:bg-gray-100 disabled:opacity-50"
+        >
+          <Trash2 size={16} />
+        </button>
+      </div>
+    );
+  };
+
+  const busquedaActiva = busqueda.trim() !== '';
 
   const actualizarCampo = (campo) => (evento) => {
     setFormulario((previo) => ({ ...previo, [campo]: evento.target.value }));
@@ -173,7 +224,7 @@ export default function InquilinosPage() {
   };
 
   return (
-    <div style={{ padding: '20px', fontFamily: 'sans-serif' }}>
+    <div className="w-full max-w-none px-4 py-6 sm:px-6 lg:px-8" style={{ fontFamily: 'sans-serif' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
         <h1>Inquilinos</h1>
         <button
@@ -254,28 +305,34 @@ export default function InquilinosPage() {
       )}
 
       <div style={{ marginTop: '20px' }}>
-        <div className="relative mb-4 max-w-md">
-          <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-          <input
-            type="text"
-            value={busqueda}
-            onChange={(e) => setBusqueda(e.target.value)}
-            placeholder="Buscar por nombre, apellido o DNI..."
-            aria-label="Buscar inquilinos"
-            className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-10 pr-10 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-          />
-          {busqueda && (
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          <div className="relative min-w-52 flex-1">
+            <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input
+              type="text"
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              placeholder="Buscar por nombre, apellido, DNI, email o teléfono..."
+              aria-label="Buscar inquilinos"
+              className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-10 pr-4 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            />
+          </div>
+          {busquedaActiva && (
             <button
               type="button"
               onClick={() => setBusqueda('')}
-              title="Limpiar búsqueda"
-              aria-label="Limpiar búsqueda"
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50"
             >
-              <X size={16} />
+              <X size={16} /> Limpiar filtros
             </button>
           )}
         </div>
+
+        {!cargando && !error && inquilinos.length > 0 && (
+          <p className="mb-3 text-sm text-gray-500">
+            Mostrando {inquilinosFiltrados.length} de {inquilinos.length} inquilinos
+          </p>
+        )}
 
         {cargando && <p>Cargando inquilinos...</p>}
 
@@ -292,37 +349,54 @@ export default function InquilinosPage() {
         )}
 
         {!cargando && !error && inquilinosFiltrados.length > 0 && (
-          <div style={{ display: 'grid', gap: '15px', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))' }}>
-            {inquilinosFiltrados.map((inquilino) => (
-              <div key={inquilino.id} style={{ border: '1px solid #ccc', borderRadius: '8px', padding: '15px' }}>
-                <h3>{inquilino.nombre} {inquilino.apellido}</h3>
-                <p><strong>DNI:</strong> {inquilino.dni}</p>
-                <p><strong>Email:</strong> {inquilino.email ?? '-'}</p>
-                <p><strong>Teléfono:</strong> {inquilino.telefono ?? '-'}</p>
-                <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
-                  <button
-                    type="button"
-                    onClick={() => abrirEdicion(inquilino)}
-                    title="Editar"
-                    aria-label={`Editar ${inquilino.nombre} ${inquilino.apellido}`}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 12px', borderRadius: '6px', border: '1px solid #333', cursor: 'pointer' }}
-                  >
-                    <Edit size={16} /> Editar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => manejarEliminar(inquilino)}
-                    disabled={eliminandoId === inquilino.id}
-                    title="Eliminar"
-                    aria-label={`Eliminar ${inquilino.nombre} ${inquilino.apellido}`}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 12px', borderRadius: '6px', border: '1px solid #a00', color: '#a00', cursor: eliminandoId === inquilino.id ? 'wait' : 'pointer' }}
-                  >
-                    <Trash2 size={16} /> {eliminandoId === inquilino.id ? 'Eliminando...' : 'Eliminar'}
-                  </button>
+          <>
+            <div className="hidden w-full overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm md:block">
+              <table className="w-full divide-y divide-gray-200 text-sm">
+                <thead className="bg-gray-50">
+                  <tr>
+                    <th scope="col" className="min-w-[200px] px-4 py-3 text-left font-semibold text-gray-600">Nombre y apellido</th>
+                    <th scope="col" className="w-32 px-4 py-3 text-left font-semibold text-gray-600">DNI</th>
+                    <th scope="col" className="w-48 px-4 py-3 text-left font-semibold text-gray-600">Teléfono</th>
+                    <th scope="col" className="min-w-[200px] px-4 py-3 text-left font-semibold text-gray-600">Email</th>
+                    <th scope="col" className="w-44 px-4 py-3 text-right font-semibold text-gray-600">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {inquilinosFiltrados.map((inquilino) => (
+                    <tr key={inquilino.id} className="hover:bg-gray-50">
+                      <td className="px-4 py-3">
+                        <p className="font-semibold text-gray-900">{inquilino.nombre} {inquilino.apellido}</p>
+                        <p className="text-xs text-gray-500">ID #{inquilino.id}</p>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 tabular-nums text-gray-700">{inquilino.dni}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-gray-700">{inquilino.telefono ?? '—'}</td>
+                      <td className="px-4 py-3 text-gray-500">{inquilino.email ?? '—'}</td>
+                      <td className="whitespace-nowrap px-4 py-3">
+                        <div className="flex justify-end">{botonesAccion(inquilino)}</div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="space-y-2 md:hidden">
+              {inquilinosFiltrados.map((inquilino) => (
+                <div key={inquilino.id} className="rounded-lg border border-gray-200 bg-white p-3 shadow-sm">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-gray-900">{inquilino.nombre} {inquilino.apellido}</p>
+                      <p className="text-xs text-gray-500">DNI {inquilino.dni} · {inquilino.telefono ?? 'sin teléfono'}</p>
+                      {inquilino.email && <p className="text-xs text-gray-500">{inquilino.email}</p>}
+                    </div>
+                  </div>
+                  <div className="mt-2 flex items-center justify-end gap-2">
+                    {botonesAccion(inquilino)}
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          </>
         )}
       </div>
 
