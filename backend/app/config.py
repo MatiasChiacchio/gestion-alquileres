@@ -19,3 +19,9 @@ class Config:
     MAIL_DEFAULT_SENDER = os.getenv("MAIL_DEFAULT_SENDER", os.getenv("MAIL_USERNAME", ""))
     # URL pública del frontend para armar el enlace de recuperación.
     FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
+    # Orígenes permitidos para CORS (lista blanca, sin comodines ni espacios).
+    CORS_ORIGINS = [
+        origen.strip()
+        for origen in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
+        if origen.strip()
+    ]
