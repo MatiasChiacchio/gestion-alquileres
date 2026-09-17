@@ -5,6 +5,7 @@ Toda la persistencia vive en auth_service (prohibido db/session aquí).
 """
 from flask import Blueprint, g, jsonify, request
 
+from app.extensions import limiter, security_logger
 from app.services import auth_service, email_service
 from app.utils.auth import jwt_required
 
@@ -20,6 +21,7 @@ def _cuerpo_json():
 
 
 @auth_bp.route("/login", methods=["POST"])
+@limiter.limit("5 per minute")
 def iniciar_sesion():
     """Valida { username, password } y retorna { token, usuario } o 401."""
     datos = _cuerpo_json()
@@ -33,6 +35,11 @@ def iniciar_sesion():
         mensaje = str(exc)
         if mensaje == "Credenciales inválidas.":
             codigo = 401
+            security_logger.warning(
+                "Intento fallido de autenticación | ip=%s | usuario=%s",
+                request.remote_addr,
+                datos.get("username"),
+            )
         elif mensaje == "Cuenta deshabilitada. Contacte al administrador.":
             codigo = 403
         else:
@@ -52,6 +59,7 @@ def obtener_usuario_actual():
 
 
 @auth_bp.route("/forgot-password", methods=["POST"])
+@limiter.limit("3 per hour")
 def solicitar_recuperacion():
     """Genera el token de recuperación y lo envía por correo (siempre 200)."""
     datos = _cuerpo_json()
@@ -73,6 +81,7 @@ def solicitar_recuperacion():
 
 
 @auth_bp.route("/reset-password", methods=["POST"])
+@limiter.limit("5 per hour")
 def restablecer_clave():
     """Valida { token, new_password } y actualiza la contraseña hasheada."""
     datos = _cuerpo_json()
