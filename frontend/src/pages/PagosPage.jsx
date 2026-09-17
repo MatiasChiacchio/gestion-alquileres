@@ -89,56 +89,56 @@ function ModalComprobante({ pago, inquilino, propiedad, onClose }) {
       role="dialog"
       aria-modal="true"
       aria-label={`Comprobante de pago ${pago.id}`}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className="relative w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+      <div className="relative w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 p-6 shadow-xl">
         <button
           type="button"
           onClick={onClose}
           title="Cerrar"
           aria-label="Cerrar comprobante"
-          className="absolute right-3 top-3 rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+          className="absolute right-3 top-3 rounded p-1 text-gray-400 dark:text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800 hover:text-slate-600 dark:hover:text-slate-300"
         >
           <X size={18} />
         </button>
-        <p className="text-center text-lg font-bold tracking-wide text-gray-900">COMPROBANTE DE PAGO DE ALQUILER</p>
-        <p className="mt-1 text-center text-sm text-gray-500">
+        <p className="text-center text-lg font-bold tracking-wide text-gray-900 dark:text-slate-100">COMPROBANTE DE PAGO DE ALQUILER</p>
+        <p className="mt-1 text-center text-sm text-gray-500 dark:text-slate-400">
           Transacción #{pago.id} · Emitido el {formatearFecha(pago.fecha_pago)}
         </p>
 
-        <div className="mt-4 rounded-lg border border-gray-200 p-4">
-          <p className="text-xs font-semibold uppercase text-gray-500">Locatario</p>
-          <p className="mt-1 font-medium text-gray-900">
+        <div className="mt-4 rounded-lg border border-slate-200 dark:border-slate-800/80 p-4">
+          <p className="text-xs font-semibold uppercase text-gray-500 dark:text-slate-400">Locatario</p>
+          <p className="mt-1 font-medium text-gray-900 dark:text-slate-100">
             {inquilino ? `${inquilino.nombre} ${inquilino.apellido}` : '-'}
           </p>
-          <p className="text-sm text-gray-600">DNI: {inquilino?.dni ?? '-'}</p>
-          <p className="text-sm text-gray-600">Teléfono: {inquilino?.telefono ?? '-'}</p>
+          <p className="text-sm text-gray-600 dark:text-slate-400">DNI: {inquilino?.dni ?? '-'}</p>
+          <p className="text-sm text-gray-600 dark:text-slate-400">Teléfono: {inquilino?.telefono ?? '-'}</p>
         </div>
 
-        <div className="mt-3 rounded-lg border border-gray-200 p-4">
-          <p className="text-xs font-semibold uppercase text-gray-500">Inmueble</p>
-          <p className="mt-1 font-medium text-gray-900">{propiedad?.direccion ?? '-'}</p>
-          <p className="text-sm text-gray-600">{propiedad?.tipo ?? 'Sin categoría'}</p>
+        <div className="mt-3 rounded-lg border border-slate-200 dark:border-slate-800/80 p-4">
+          <p className="text-xs font-semibold uppercase text-gray-500 dark:text-slate-400">Inmueble</p>
+          <p className="mt-1 font-medium text-gray-900 dark:text-slate-100">{propiedad?.direccion ?? '-'}</p>
+          <p className="text-sm text-gray-600 dark:text-slate-400">{propiedad?.tipo ?? 'Sin categoría'}</p>
         </div>
 
-        <dl className="mt-3 space-y-1 rounded-lg bg-gray-50 p-4 text-sm">
+        <dl className="mt-3 space-y-1 rounded-lg bg-slate-100/80 dark:bg-slate-950/50 p-4 text-sm">
           <div className="flex justify-between gap-3">
-            <dt className="text-gray-500">Período cancelado</dt>
-            <dd className="font-medium text-gray-900">{periodoLegible(pago.periodo)}</dd>
+            <dt className="text-gray-500 dark:text-slate-400">Período cancelado</dt>
+            <dd className="font-medium text-gray-900 dark:text-slate-100">{periodoLegible(pago.periodo)}</dd>
           </div>
           <div className="flex justify-between gap-3">
-            <dt className="text-gray-500">Monto abonado</dt>
-            <dd className="font-bold text-gray-900">${formatoMoneda(pago.monto)}</dd>
+            <dt className="text-gray-500 dark:text-slate-400">Monto abonado</dt>
+            <dd className="font-bold text-gray-900 dark:text-slate-100">${formatoMoneda(pago.monto)}</dd>
           </div>
           <div className="flex justify-between gap-3">
-            <dt className="text-gray-500">Medio de pago</dt>
-            <dd className="font-medium text-gray-900">{medioLegible(pago.medio_pago)}</dd>
+            <dt className="text-gray-500 dark:text-slate-400">Medio de pago</dt>
+            <dd className="font-medium text-gray-900 dark:text-slate-100">{medioLegible(pago.medio_pago)}</dd>
           </div>
         </dl>
 
         {!telefonoNormalizado && (
-          <p className="mt-3 text-sm text-amber-600">Sin teléfono registrado: no se puede compartir por WhatsApp.</p>
+          <p className="mt-3 text-sm text-amber-600 dark:text-amber-400">Sin teléfono registrado: no se puede compartir por WhatsApp.</p>
         )}
 
         <div className="mt-4 space-y-2">
@@ -147,7 +147,7 @@ function ModalComprobante({ pago, inquilino, propiedad, onClose }) {
             onClick={compartirWhatsApp}
             disabled={!telefonoNormalizado}
             title={telefonoNormalizado ? 'Enviar por WhatsApp' : 'Sin teléfono registrado'}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-green-600 px-4 py-2.5 text-sm font-semibold text-white shadow hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow hover:bg-emerald-700 dark:hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <MessageCircle size={16} /> Enviar por WhatsApp
           </button>
@@ -155,14 +155,14 @@ function ModalComprobante({ pago, inquilino, propiedad, onClose }) {
             type="button"
             onClick={verReciboPdf}
             title="Ver o descargar el recibo oficial generado por el backend"
-            className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-4 py-2 text-sm font-medium text-gray-700 dark:text-slate-300 shadow-sm hover:bg-slate-100 dark:hover:bg-slate-800/40 transition-colors"
           >
             <FileText size={16} /> Ver / Descargar PDF
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-gray-500 hover:bg-gray-100"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-gray-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800"
           >
             Cerrar
           </button>
@@ -328,13 +328,13 @@ export default function PagosPage() {
 
   const badgeEstadoPago = (pago) => {
     const estado = estadoPagoPorId[pago.id];
-    if (!estado || !(estado.canon > 0)) return <span className="text-xs text-gray-400">—</span>;
+    if (!estado || !(estado.canon > 0)) return <span className="text-xs text-gray-400 dark:text-slate-500">—</span>;
     return estado.acumulado >= estado.canon ? (
-      <span className="inline-block whitespace-nowrap rounded-full bg-green-100 px-3 py-1 text-xs font-semibold text-green-800">
+      <span className="inline-block whitespace-nowrap rounded-full border border-emerald-300 bg-emerald-100 px-2.5 py-1 text-xs font-medium text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-400">
         Total
       </span>
     ) : (
-      <span className="inline-block whitespace-nowrap rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
+      <span className="inline-block whitespace-nowrap rounded-full border border-amber-300 bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-400">
         A cuenta / Resta ${formatoMoneda(estado.canon - estado.acumulado)}
       </span>
     );
@@ -358,8 +358,8 @@ export default function PagosPage() {
     const propiedad = contrato ? propiedadPorId[contrato.propiedad_id] : null;
     const claseBase =
       tamano === 'compacto'
-        ? 'rounded p-1.5 hover:bg-gray-100'
-        : 'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium hover:bg-gray-50';
+        ? 'rounded p-1.5 hover:bg-slate-200 dark:hover:bg-slate-800'
+        : 'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800/40 transition-colors';
     return (
       <div className="flex items-center gap-1">
         <button
@@ -367,7 +367,7 @@ export default function PagosPage() {
           onClick={() => setComprobante({ pago, contrato, inquilino, propiedad })}
           title="Comprobante"
           aria-label={`Ver comprobante del pago ${pago.id}`}
-          className={`${claseBase} text-blue-700`}
+          className={`${claseBase} text-blue-700 dark:text-emerald-400`}
         >
           <ReceiptText size={16} />
           {tamano !== 'compacto' && 'Comprobante'}
@@ -377,7 +377,7 @@ export default function PagosPage() {
           onClick={() => abrirEdicion(pago)}
           title="Editar"
           aria-label={`Editar pago ${pago.id}`}
-          className={`${claseBase} text-gray-700`}
+          className={`${claseBase} text-gray-700 dark:text-slate-300`}
         >
           <Edit size={16} />
           {tamano !== 'compacto' && 'Editar'}
@@ -388,7 +388,7 @@ export default function PagosPage() {
           disabled={eliminandoId === pago.id}
           title="Eliminar"
           aria-label={`Eliminar pago ${pago.id}`}
-          className={`${claseBase} text-red-700 disabled:opacity-50`}
+          className={`${claseBase} text-red-700 dark:text-rose-400 disabled:opacity-50`}
         >
           <Trash2 size={16} />
           {tamano !== 'compacto' && (eliminandoId === pago.id ? 'Eliminando...' : 'Eliminar')}
@@ -557,12 +557,12 @@ export default function PagosPage() {
 
   return (
     <div className="w-full max-w-none px-4 py-6 sm:px-6 lg:px-8" style={{ fontFamily: 'sans-serif' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
-        <h1>Pagos</h1>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Pagos</h1>
         <button
           type="button"
           onClick={() => (mostrarFormulario ? cerrarFormulario() : setMostrarFormulario(true))}
-          style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #333', cursor: 'pointer' }}
+          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-500"
         >
           {mostrarFormulario ? 'Cancelar' : 'Registrar Pago'}
         </button>
@@ -571,14 +571,14 @@ export default function PagosPage() {
       {mostrarFormulario && (
         <form
           onSubmit={manejarEnvio}
-          style={{ marginTop: '15px', border: '1px solid #ccc', borderRadius: '8px', padding: '15px', display: 'grid', gap: '10px', maxWidth: '450px' }}
+          className="mt-4 grid max-w-md gap-3 rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 p-4 text-sm text-slate-800 dark:text-slate-200 shadow-sm"
         >
           <label>
             Contrato
             <select
               value={formulario.contrato_id}
               onChange={actualizarCampo('contrato_id')}
-              style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+              className="mt-1 block w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
             >
               <option value="">Seleccionar...</option>
               {contratosActivos.map((contrato) => (
@@ -597,7 +597,7 @@ export default function PagosPage() {
               value={formulario.monto}
               onChange={actualizarCampo('monto')}
               placeholder="Ej: 150000.00"
-              style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+              className="mt-1 block w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
             />
           </label>
           <label>
@@ -606,7 +606,7 @@ export default function PagosPage() {
               type="date"
               value={formulario.fecha_pago}
               onChange={actualizarCampo('fecha_pago')}
-              style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+              className="mt-1 block w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
             />
           </label>
           <label>
@@ -615,7 +615,7 @@ export default function PagosPage() {
               type="month"
               value={formulario.periodo}
               onChange={actualizarCampo('periodo')}
-              style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+              className="mt-1 block w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
             />
           </label>
           <label>
@@ -623,7 +623,7 @@ export default function PagosPage() {
             <select
               value={formulario.medio_pago}
               onChange={actualizarCampo('medio_pago')}
-              style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+              className="mt-1 block w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
             >
               <option value="">Seleccionar...</option>
               <option value="transferencia">Transferencia</option>
@@ -632,38 +632,38 @@ export default function PagosPage() {
             </select>
           </label>
           {cargandoSaldo && (
-            <p style={{ margin: 0, color: '#555' }}>Consultando saldo del período...</p>
+            <p className="m-0 text-sm text-slate-500 dark:text-slate-400">Consultando saldo del período...</p>
           )}
           {!cargandoSaldo && saldoVisible && Number(saldoVisible.saldo_restante) > 0 && (
-            <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-gray-800">
+            <div className="rounded-lg border border-sky-800/60 bg-sky-950/40 p-3 text-sm text-slate-800 dark:text-slate-200">
               <p className="m-0"><strong>Canon pactado:</strong> ${formatoMoneda(saldoVisible.canon_pactado)}</p>
               <p className="m-0"><strong>Ya abonado:</strong> ${formatoMoneda(saldoVisible.total_abonado)}</p>
               <p className="m-0"><strong>Saldo pendiente:</strong> ${formatoMoneda(saldoVisible.saldo_restante)}</p>
             </div>
           )}
           {!cargandoSaldo && saldoVisible && Number(saldoVisible.saldo_restante) <= 0 && (
-            <p role="alert" style={{ margin: 0, color: '#a00' }}>
+            <p role="alert" className="m-0 text-sm text-rose-400">
               El período {saldoVisible.periodo} ya se encuentra totalmente saldado.
             </p>
           )}
           {errorFormulario && (
-            <p role="alert" style={{ color: 'red', margin: 0 }}>{errorFormulario}</p>
+            <p role="alert" className="m-0 text-sm text-rose-400">{errorFormulario}</p>
           )}
           <button
             type="submit"
             disabled={guardando}
-            style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #333', cursor: guardando ? 'wait' : 'pointer' }}
+            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
           >
             {guardando ? 'Guardando...' : 'Guardar pago'}
           </button>
         </form>
       )}
 
-      <div style={{ marginTop: '20px' }}>
+      <div className="mt-5">
         {cargando && <p>Cargando pagos...</p>}
 
         {!cargando && error && (
-          <p role="alert" style={{ color: 'red' }}>{error}</p>
+          <p role="alert" className="text-sm text-rose-400">{error}</p>
         )}
 
         {!cargando && !error && pagos.length === 0 && (
@@ -674,21 +674,21 @@ export default function PagosPage() {
           <>
             <div className="mb-3 flex flex-wrap items-center gap-3">
               <div className="relative min-w-52 flex-1">
-                <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-slate-500" />
                 <input
                   type="text"
                   value={busquedaPago}
                   onChange={(e) => setBusquedaPago(e.target.value)}
                   placeholder="Buscar por inquilino, DNI, dirección o #recibo..."
                   aria-label="Buscar pagos"
-                  className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-10 pr-4 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 py-2 pl-10 pr-4 text-sm shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
                 />
               </div>
               <select
                 value={filtroPeriodo}
                 onChange={(e) => setFiltroPeriodo(e.target.value)}
                 aria-label="Filtrar por período"
-                className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
               >
                 <option value="todos">Todos los períodos</option>
                 {periodosUnicos.map((periodo) => (
@@ -699,7 +699,7 @@ export default function PagosPage() {
                 value={filtroEstadoPago}
                 onChange={(e) => setFiltroEstadoPago(e.target.value)}
                 aria-label="Filtrar por estado financiero"
-                className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
               >
                 <option value="todos">Todos los estados</option>
                 <option value="total">Cancelación total</option>
@@ -709,14 +709,14 @@ export default function PagosPage() {
                 <button
                   type="button"
                   onClick={limpiarFiltrosPagos}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-medium text-gray-700 dark:text-slate-300 shadow-sm hover:bg-slate-100 dark:hover:bg-slate-800/40 transition-colors"
                 >
                   <X size={16} /> Limpiar filtros
                 </button>
               )}
             </div>
 
-            <p className="mb-3 text-sm text-gray-500">
+            <p className="mb-3 text-sm text-gray-500 dark:text-slate-400">
               Mostrando {pagosFiltrados.length} de {pagos.length} pagos
             </p>
 
@@ -724,36 +724,36 @@ export default function PagosPage() {
               <p>No se encontraron pagos con los filtros aplicados.</p>
             ) : (
               <>
-                <div className="hidden w-full overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm md:block">
-                  <table className="w-full divide-y divide-gray-200 text-sm">
-                    <thead className="bg-gray-50">
+                <div className="hidden w-full overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 shadow-sm md:block">
+                  <table className="w-full divide-y divide-slate-200 dark:divide-slate-800 text-sm">
+                    <thead className="bg-slate-100/80 dark:bg-slate-950/50">
                       <tr>
-                        <th scope="col" className="w-28 px-4 py-3 text-left font-semibold text-gray-600"># Recibo</th>
-                        <th scope="col" className="min-w-[240px] px-4 py-3 text-left font-semibold text-gray-600">Locatario e inmueble</th>
-                        <th scope="col" className="w-32 px-4 py-3 text-center font-semibold text-gray-600">Período</th>
-                        <th scope="col" className="w-36 px-4 py-3 text-right font-semibold text-gray-600">Importe</th>
-                        <th scope="col" className="w-32 px-4 py-3 text-center font-semibold text-gray-600">Medio</th>
-                        <th scope="col" className="w-48 px-4 py-3 text-center font-semibold text-gray-600">Estado</th>
-                        <th scope="col" className="w-44 px-4 py-3 text-right font-semibold text-gray-600">Acciones</th>
+                        <th scope="col" className="w-28 px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400"># Recibo</th>
+                        <th scope="col" className="min-w-[240px] px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Locatario e inmueble</th>
+                        <th scope="col" className="w-32 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Período</th>
+                        <th scope="col" className="w-36 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Importe</th>
+                        <th scope="col" className="w-32 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Medio</th>
+                        <th scope="col" className="w-48 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Estado</th>
+                        <th scope="col" className="w-44 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Acciones</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-gray-100">
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
                       {pagosFiltrados.map((pago) => (
-                        <tr key={pago.id} className="hover:bg-gray-50">
+                        <tr key={pago.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
                           <td className="whitespace-nowrap px-4 py-3 text-center">
-                            <p className="font-bold text-gray-900">#{pago.id}</p>
-                            <p className="text-xs text-gray-500">{formatearFecha(pago.fecha_pago)}</p>
+                            <p className="font-bold text-gray-900 dark:text-slate-100">#{pago.id}</p>
+                            <p className="text-xs text-gray-500 dark:text-slate-400">{formatearFecha(pago.fecha_pago)}</p>
                           </td>
                           <td className="px-4 py-3">
-                            <p className="font-semibold text-gray-900">{nombreLocatarioPago(pago)}</p>
-                            <p className="text-xs text-gray-500">{direccionPago(pago)}</p>
+                            <p className="font-semibold text-gray-900 dark:text-slate-100">{nombreLocatarioPago(pago)}</p>
+                            <p className="text-xs text-gray-500 dark:text-slate-400">{direccionPago(pago)}</p>
                           </td>
-                          <td className="whitespace-nowrap px-4 py-3 text-center text-gray-700">{periodoCorto(pago.periodo)}</td>
-                          <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-gray-900">
+                          <td className="whitespace-nowrap px-4 py-3 text-center text-gray-700 dark:text-slate-300">{periodoCorto(pago.periodo)}</td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-gray-900 dark:text-slate-100">
                             ${formatoMoneda(pago.monto)}
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 text-center">
-                            <span className="inline-block rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700">
+                            <span className="inline-block rounded-full border border-slate-300 bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
                               {medioLegible(pago.medio_pago)}
                             </span>
                           </td>
@@ -769,18 +769,18 @@ export default function PagosPage() {
 
                 <div className="space-y-2 md:hidden">
                   {pagosFiltrados.map((pago) => (
-                    <div key={pago.id} className="rounded-lg border border-gray-200 bg-white p-3 shadow-sm">
+                    <div key={pago.id} className="rounded-lg border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 p-3 shadow-sm">
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <p className="font-bold text-gray-900">#{pago.id} · {nombreLocatarioPago(pago)}</p>
-                          <p className="text-xs text-gray-500">
+                          <p className="font-bold text-gray-900 dark:text-slate-100">#{pago.id} · {nombreLocatarioPago(pago)}</p>
+                          <p className="text-xs text-gray-500 dark:text-slate-400">
                             {direccionPago(pago)} · {periodoCorto(pago.periodo)} · {medioLegible(pago.medio_pago)}
                           </p>
                         </div>
                         {badgeEstadoPago(pago)}
                       </div>
                       <div className="mt-2 flex items-center justify-between gap-2">
-                        <span className="font-bold text-gray-900">${formatoMoneda(pago.monto)}</span>
+                        <span className="font-bold text-gray-900 dark:text-slate-100">${formatoMoneda(pago.monto)}</span>
                         {botonesAccionPago(pago, 'compacto')}
                       </div>
                     </div>
@@ -797,14 +797,14 @@ export default function PagosPage() {
           role="dialog"
           aria-modal="true"
           aria-label="Editar pago"
-          style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', zIndex: 50 }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
           onClick={(e) => { if (e.target === e.currentTarget) cerrarEdicion(); }}
         >
           <form
             onSubmit={manejarEnvioEdicion}
-            style={{ backgroundColor: '#fff', borderRadius: '8px', padding: '20px', display: 'grid', gap: '10px', width: '100%', maxWidth: '450px' }}
+            className="grid w-full max-w-md gap-3 rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 p-5 text-sm text-slate-800 dark:text-slate-200 shadow-xl"
           >
-            <h2 style={{ margin: 0 }}>Editar pago #{pagoEnEdicion.id}</h2>
+            <h2 className="m-0 text-lg font-semibold text-slate-900 dark:text-slate-100">Editar pago #{pagoEnEdicion.id}</h2>
             <label>
               Monto
               <input
@@ -813,7 +813,7 @@ export default function PagosPage() {
                 min="0"
                 value={formEdicion.monto}
                 onChange={actualizarCampoEdicion('monto')}
-                style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+                className="mt-1 block w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
               />
             </label>
             <label>
@@ -822,7 +822,7 @@ export default function PagosPage() {
                 type="date"
                 value={formEdicion.fecha_pago}
                 onChange={actualizarCampoEdicion('fecha_pago')}
-                style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+                className="mt-1 block w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
               />
             </label>
             <label>
@@ -831,7 +831,7 @@ export default function PagosPage() {
                 type="month"
                 value={formEdicion.periodo}
                 onChange={actualizarCampoEdicion('periodo')}
-                style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+                className="mt-1 block w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
               />
             </label>
             <label>
@@ -839,7 +839,7 @@ export default function PagosPage() {
               <select
                 value={formEdicion.medio_pago}
                 onChange={actualizarCampoEdicion('medio_pago')}
-                style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+                className="mt-1 block w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
               >
                 <option value="">Seleccionar...</option>
                 {MEDIOS_PAGO.map((medio) => (
@@ -848,21 +848,21 @@ export default function PagosPage() {
               </select>
             </label>
             {errorEdicion && (
-              <p role="alert" style={{ color: 'red', margin: 0 }}>{errorEdicion}</p>
+              <p role="alert" className="m-0 text-sm text-rose-400">{errorEdicion}</p>
             )}
-            <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+            <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={cerrarEdicion}
                 disabled={guardandoEdicion}
-                style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #333', cursor: 'pointer' }}
+                className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2 text-sm font-medium text-slate-800 dark:text-slate-200 transition-all hover:bg-slate-200 dark:hover:bg-slate-800 disabled:opacity-50"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={guardandoEdicion}
-                style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #333', cursor: guardandoEdicion ? 'wait' : 'pointer' }}
+                className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
               >
                 {guardandoEdicion ? 'Guardando...' : 'Guardar cambios'}
               </button>

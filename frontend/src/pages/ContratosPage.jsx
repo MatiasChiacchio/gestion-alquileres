@@ -13,10 +13,10 @@ const valoresIniciales = {
 };
 
 const claseInsignia = (estado) => {
-  const base = 'inline-block whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold';
-  if (estado === 'activo') return `${base} bg-green-100 text-green-800`;
-  if (estado === 'finalizado') return `${base} bg-gray-100 text-gray-700`;
-  return `${base} bg-red-100 text-red-800`;
+  const base = 'inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium';
+  if (estado === 'activo') return `${base} border border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-400`;
+  if (estado === 'finalizado') return `${base} border border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300`;
+  return `${base} border border-rose-300 bg-rose-100 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/60 dark:text-rose-400`;
 };
 
 // "2026-08-01" -> "01/08/2026" (corte a 10 chars, sin conversiones de zona horaria).
@@ -193,12 +193,12 @@ export default function ContratosPage() {
   const accionesContrato = (contrato, tamano = 'normal') => {
     if (contrato.estado !== 'activo') {
       const etiqueta = contrato.estado === 'finalizado' ? 'Completado' : 'Rescindido';
-      return <span className="text-xs text-gray-400">{etiqueta} — sin acciones</span>;
+      return <span className="text-xs text-gray-400 dark:text-slate-500">{etiqueta} — sin acciones</span>;
     }
     const claseBase =
       tamano === 'compacto'
-        ? 'rounded p-1.5 hover:bg-gray-100 disabled:opacity-50'
-        : 'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium hover:bg-gray-50 disabled:opacity-50';
+        ? 'rounded p-1.5 hover:bg-slate-200 dark:hover:bg-slate-800 disabled:opacity-50'
+        : 'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800/40 transition-colors disabled:opacity-50';
     const deshabilitado = accionandoId === contrato.id;
     return (
       <div className="flex items-center gap-1">
@@ -208,7 +208,7 @@ export default function ContratosPage() {
           disabled={deshabilitado}
           title="Finalizar"
           aria-label={`Finalizar contrato ${contrato.id}`}
-          className={`${claseBase} text-green-700`}
+          className={`${claseBase} text-green-700 dark:text-emerald-400`}
         >
           <CheckCircle size={16} />
           {tamano !== 'compacto' && 'Finalizar'}
@@ -219,7 +219,7 @@ export default function ContratosPage() {
           disabled={deshabilitado}
           title="Rescindir"
           aria-label={`Rescindir contrato ${contrato.id}`}
-          className={`${claseBase} text-red-700`}
+          className={`${claseBase} text-red-700 dark:text-rose-400`}
         >
           <XCircle size={16} />
           {tamano !== 'compacto' && 'Rescindir'}
@@ -230,12 +230,12 @@ export default function ContratosPage() {
 
   return (
     <div className="w-full max-w-none px-4 py-6 sm:px-6 lg:px-8" style={{ fontFamily: 'sans-serif' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
-        <h1>Contratos</h1>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Contratos</h1>
         <button
           type="button"
           onClick={() => (mostrarFormulario ? cerrarFormulario() : setMostrarFormulario(true))}
-          style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #333', cursor: 'pointer' }}
+          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-700 dark:hover:bg-emerald-500"
         >
           {mostrarFormulario ? 'Cancelar' : 'Nuevo Contrato'}
         </button>
@@ -244,14 +244,14 @@ export default function ContratosPage() {
       {mostrarFormulario && (
         <form
           onSubmit={manejarEnvio}
-          style={{ marginTop: '15px', border: '1px solid #ccc', borderRadius: '8px', padding: '15px', display: 'grid', gap: '10px', maxWidth: '450px' }}
+          className="mt-4 grid max-w-md gap-3 rounded-xl border border-slate-200 bg-white dark:bg-slate-900 p-4 text-sm text-slate-800 shadow-sm dark:border-slate-800/80 dark:bg-slate-900 dark:text-slate-200"
         >
           <label>
             Propiedad
             <select
               value={formulario.propiedad_id}
               onChange={actualizarCampo('propiedad_id')}
-              style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
             >
               <option value="">Seleccionar...</option>
               {propiedadesDisponibles.map((propiedad) => (
@@ -266,7 +266,7 @@ export default function ContratosPage() {
             <select
               value={formulario.inquilino_id}
               onChange={actualizarCampo('inquilino_id')}
-              style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
             >
               <option value="">Seleccionar...</option>
               {inquilinos.map((inquilino) => (
@@ -282,7 +282,7 @@ export default function ContratosPage() {
               type="date"
               value={formulario.fecha_inicio}
               onChange={actualizarCampo('fecha_inicio')}
-              style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
             />
           </label>
           <label>
@@ -291,7 +291,7 @@ export default function ContratosPage() {
               type="date"
               value={formulario.fecha_fin}
               onChange={actualizarCampo('fecha_fin')}
-              style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
             />
           </label>
           <label>
@@ -303,16 +303,16 @@ export default function ContratosPage() {
               value={formulario.monto_mensual}
               onChange={actualizarCampo('monto_mensual')}
               placeholder="Ej: 150000.00"
-              style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
             />
           </label>
           {errorFormulario && (
-            <p role="alert" style={{ color: 'red', margin: 0 }}>{errorFormulario}</p>
+            <p role="alert" className="m-0 text-sm text-rose-600 dark:text-rose-400">{errorFormulario}</p>
           )}
           <button
             type="submit"
             disabled={guardando}
-            style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #333', cursor: guardando ? 'wait' : 'pointer' }}
+            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-700 dark:hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
           >
             {guardando ? 'Guardando...' : 'Guardar contrato'}
           </button>
@@ -323,7 +323,7 @@ export default function ContratosPage() {
         {cargando && <p>Cargando contratos...</p>}
 
         {!cargando && error && (
-          <p role="alert" style={{ color: 'red' }}>{error}</p>
+          <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{error}</p>
         )}
 
         {!cargando && !error && contratos.length === 0 && (
@@ -334,21 +334,21 @@ export default function ContratosPage() {
           <>
             <div className="mb-3 flex flex-wrap items-center gap-3">
               <div className="relative min-w-52 flex-1">
-                <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-slate-500" />
                 <input
                   type="text"
                   value={busquedaContrato}
                   onChange={(e) => setBusquedaContrato(e.target.value)}
                   placeholder="Buscar por inquilino, DNI, dirección o #contrato..."
                   aria-label="Buscar contratos"
-                  className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-10 pr-4 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 py-2 pl-10 pr-4 text-sm shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
                 />
               </div>
               <select
                 value={filtroEstado}
                 onChange={(e) => setFiltroEstado(e.target.value)}
                 aria-label="Filtrar por estado"
-                className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
               >
                 <option value="todos">Todos los estados</option>
                 <option value="activo">activo</option>
@@ -359,14 +359,14 @@ export default function ContratosPage() {
                 <button
                   type="button"
                   onClick={limpiarFiltrosContratos}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-medium text-gray-700 dark:text-slate-300 shadow-sm hover:bg-slate-100 dark:hover:bg-slate-800/40 transition-colors"
                 >
                   <X size={16} /> Limpiar filtros
                 </button>
               )}
             </div>
 
-            <p className="mb-3 text-sm text-gray-500">
+            <p className="mb-3 text-sm text-gray-500 dark:text-slate-400">
               Mostrando {contratosFiltrados.length} de {contratos.length} contratos
             </p>
 
@@ -374,37 +374,37 @@ export default function ContratosPage() {
               <p>No se encontraron contratos con los filtros aplicados.</p>
             ) : (
               <>
-                <div className="hidden w-full overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm md:block">
-                  <table className="w-full divide-y divide-gray-200 text-sm">
-                    <thead className="bg-gray-50">
+                <div className="hidden w-full overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 shadow-sm md:block">
+                  <table className="w-full divide-y divide-slate-200 dark:divide-slate-800 text-sm">
+                    <thead className="bg-slate-100/80 dark:bg-slate-950/50">
                       <tr>
-                        <th scope="col" className="w-24 px-4 py-3 text-left font-semibold text-gray-600"># Contrato</th>
-                        <th scope="col" className="min-w-[220px] px-4 py-3 text-left font-semibold text-gray-600">Inmueble</th>
-                        <th scope="col" className="min-w-[200px] px-4 py-3 text-left font-semibold text-gray-600">Inquilino</th>
-                        <th scope="col" className="w-52 px-4 py-3 text-left font-semibold text-gray-600">Vigencia</th>
-                        <th scope="col" className="w-36 px-4 py-3 text-right font-semibold text-gray-600">Canon mensual</th>
-                        <th scope="col" className="w-36 px-4 py-3 text-center font-semibold text-gray-600">Estado</th>
-                        <th scope="col" className="w-52 px-4 py-3 text-right font-semibold text-gray-600">Acciones</th>
+                        <th scope="col" className="w-24 px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400"># Contrato</th>
+                        <th scope="col" className="min-w-[220px] px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Inmueble</th>
+                        <th scope="col" className="min-w-[200px] px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Inquilino</th>
+                        <th scope="col" className="w-52 px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Vigencia</th>
+                        <th scope="col" className="w-36 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Canon mensual</th>
+                        <th scope="col" className="w-36 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Estado</th>
+                        <th scope="col" className="w-52 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Acciones</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-gray-100">
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
                       {contratosFiltrados.map((contrato) => (
-                        <tr key={contrato.id} className="hover:bg-gray-50">
-                          <td className="whitespace-nowrap px-4 py-3 font-bold text-gray-900">#{contrato.id}</td>
+                        <tr key={contrato.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
+                          <td className="whitespace-nowrap px-4 py-3 font-bold text-gray-900 dark:text-slate-100">#{contrato.id}</td>
                           <td className="px-4 py-3">
-                            <p className="font-semibold text-gray-900">{direccionPropiedad(contrato)}</p>
+                            <p className="font-semibold text-gray-900 dark:text-slate-100">{direccionPropiedad(contrato)}</p>
                             {tipoPropiedad(contrato) && (
-                              <p className="text-xs capitalize text-gray-500">{tipoPropiedad(contrato)}</p>
+                              <p className="text-xs capitalize text-gray-500 dark:text-slate-400">{tipoPropiedad(contrato)}</p>
                             )}
                           </td>
                           <td className="px-4 py-3">
-                            <p className="font-semibold text-gray-900">{nombreInquilino(contrato)}</p>
-                            <p className="text-xs text-gray-500">DNI {dniInquilino(contrato)}</p>
+                            <p className="font-semibold text-gray-900 dark:text-slate-100">{nombreInquilino(contrato)}</p>
+                            <p className="text-xs text-gray-500 dark:text-slate-400">DNI {dniInquilino(contrato)}</p>
                           </td>
-                          <td className="whitespace-nowrap px-4 py-3 text-gray-700">
+                          <td className="whitespace-nowrap px-4 py-3 text-gray-700 dark:text-slate-300">
                             {formatearFecha(contrato.fecha_inicio)} al {formatearFecha(contrato.fecha_fin)}
                           </td>
-                          <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-gray-900">
+                          <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-gray-900 dark:text-slate-100">
                             ${formatoMoneda(contrato.monto_mensual)}
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 text-center">
@@ -421,12 +421,12 @@ export default function ContratosPage() {
 
                 <div className="space-y-2 md:hidden">
                   {contratosFiltrados.map((contrato) => (
-                    <div key={contrato.id} className="rounded-lg border border-gray-200 bg-white p-3 shadow-sm">
+                    <div key={contrato.id} className="rounded-lg border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 p-3 shadow-sm">
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <p className="font-bold text-gray-900">Contrato #{contrato.id}</p>
-                          <p className="text-sm font-semibold text-gray-800">{direccionPropiedad(contrato)}</p>
-                          <p className="text-xs text-gray-500">
+                          <p className="font-bold text-gray-900 dark:text-slate-100">Contrato #{contrato.id}</p>
+                          <p className="text-sm font-semibold text-gray-800 dark:text-slate-200">{direccionPropiedad(contrato)}</p>
+                          <p className="text-xs text-gray-500 dark:text-slate-400">
                             {nombreInquilino(contrato)} · DNI {dniInquilino(contrato)}
                           </p>
                         </div>
@@ -434,10 +434,10 @@ export default function ContratosPage() {
                       </div>
                       <div className="mt-2 flex items-center justify-between gap-2">
                         <div>
-                          <p className="text-xs text-gray-500">
+                          <p className="text-xs text-gray-500 dark:text-slate-400">
                             {formatearFecha(contrato.fecha_inicio)} al {formatearFecha(contrato.fecha_fin)}
                           </p>
-                          <p className="font-bold tabular-nums text-gray-900">${formatoMoneda(contrato.monto_mensual)}</p>
+                          <p className="font-bold tabular-nums text-gray-900 dark:text-slate-100">${formatoMoneda(contrato.monto_mensual)}</p>
                         </div>
                         {accionesContrato(contrato, 'compacto')}
                       </div>

@@ -70,7 +70,7 @@ export default function InquilinosPage() {
             rel="noreferrer"
             title="WhatsApp"
             aria-label={`Enviar WhatsApp a ${nombreCompleto}`}
-            className="rounded p-1.5 text-green-700 hover:bg-gray-100"
+            className="rounded p-1.5 text-green-700 dark:text-emerald-400 hover:bg-slate-200 dark:hover:bg-slate-800"
           >
             <MessageCircle size={16} />
           </a>
@@ -80,7 +80,7 @@ export default function InquilinosPage() {
           onClick={() => abrirEdicion(inquilino)}
           title="Editar"
           aria-label={`Editar ${nombreCompleto}`}
-          className="rounded p-1.5 text-gray-700 hover:bg-gray-100"
+          className="rounded p-1.5 text-gray-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800"
         >
           <Edit size={16} />
         </button>
@@ -90,7 +90,7 @@ export default function InquilinosPage() {
           disabled={deshabilitado}
           title="Eliminar"
           aria-label={`Eliminar ${nombreCompleto}`}
-          className="rounded p-1.5 text-red-700 hover:bg-gray-100 disabled:opacity-50"
+          className="rounded p-1.5 text-red-700 dark:text-rose-400 hover:bg-slate-200 dark:hover:bg-slate-800 disabled:opacity-50"
         >
           <Trash2 size={16} />
         </button>
@@ -225,12 +225,12 @@ export default function InquilinosPage() {
 
   return (
     <div className="w-full max-w-none px-4 py-6 sm:px-6 lg:px-8" style={{ fontFamily: 'sans-serif' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
-        <h1>Inquilinos</h1>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Inquilinos</h1>
         <button
           type="button"
           onClick={() => (mostrarFormulario ? cerrarFormulario() : setMostrarFormulario(true))}
-          style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #333', cursor: 'pointer' }}
+          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-700 dark:hover:bg-emerald-500"
         >
           {mostrarFormulario ? 'Cancelar' : 'Nuevo Inquilino'}
         </button>
@@ -239,7 +239,7 @@ export default function InquilinosPage() {
       {mostrarFormulario && (
         <form
           onSubmit={manejarEnvio}
-          style={{ marginTop: '15px', border: '1px solid #ccc', borderRadius: '8px', padding: '15px', display: 'grid', gap: '10px', maxWidth: '450px' }}
+          className="mt-4 grid max-w-md gap-3 rounded-xl border border-slate-200 bg-white dark:bg-slate-900 p-4 text-sm text-slate-800 shadow-sm dark:border-slate-800/80 dark:bg-slate-900 dark:text-slate-200"
         >
           <label>
             Nombre
@@ -248,7 +248,7 @@ export default function InquilinosPage() {
               value={formulario.nombre}
               onChange={actualizarCampo('nombre')}
               placeholder="Ej: Juan"
-              style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
             />
           </label>
           <label>
@@ -258,7 +258,7 @@ export default function InquilinosPage() {
               value={formulario.apellido}
               onChange={actualizarCampo('apellido')}
               placeholder="Ej: Pérez"
-              style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
             />
           </label>
           <label>
@@ -268,7 +268,7 @@ export default function InquilinosPage() {
               value={formulario.dni}
               onChange={actualizarCampo('dni')}
               placeholder="Ej: 30123456"
-              style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
             />
           </label>
           <label>
@@ -278,7 +278,7 @@ export default function InquilinosPage() {
               value={formulario.email}
               onChange={actualizarCampo('email')}
               placeholder="Ej: juan@mail.com"
-              style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
             />
           </label>
           <label>
@@ -288,40 +288,40 @@ export default function InquilinosPage() {
               value={formulario.telefono}
               onChange={actualizarCampo('telefono')}
               placeholder="Ej: 351-1234567"
-              style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
             />
           </label>
           {errorFormulario && (
-            <p role="alert" style={{ color: 'red', margin: 0 }}>{errorFormulario}</p>
+            <p role="alert" className="m-0 text-sm text-rose-600 dark:text-rose-400">{errorFormulario}</p>
           )}
           <button
             type="submit"
             disabled={guardando}
-            style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #333', cursor: guardando ? 'wait' : 'pointer' }}
+            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-700 dark:hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
           >
             {guardando ? 'Guardando...' : 'Guardar inquilino'}
           </button>
         </form>
       )}
 
-      <div style={{ marginTop: '20px' }}>
+      <div className="mt-5">
         <div className="mb-3 flex flex-wrap items-center gap-3">
           <div className="relative min-w-52 flex-1">
-            <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-slate-500" />
             <input
               type="text"
               value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)}
               placeholder="Buscar por nombre, apellido, DNI, email o teléfono..."
               aria-label="Buscar inquilinos"
-              className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-10 pr-4 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 py-2 pl-10 pr-4 text-sm shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
             />
           </div>
           {busquedaActiva && (
             <button
               type="button"
               onClick={() => setBusqueda('')}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-medium text-gray-700 dark:text-slate-300 shadow-sm hover:bg-slate-100 dark:hover:bg-slate-800/40 transition-colors"
             >
               <X size={16} /> Limpiar filtros
             </button>
@@ -329,7 +329,7 @@ export default function InquilinosPage() {
         </div>
 
         {!cargando && !error && inquilinos.length > 0 && (
-          <p className="mb-3 text-sm text-gray-500">
+          <p className="mb-3 text-sm text-gray-500 dark:text-slate-400">
             Mostrando {inquilinosFiltrados.length} de {inquilinos.length} inquilinos
           </p>
         )}
@@ -337,7 +337,7 @@ export default function InquilinosPage() {
         {cargando && <p>Cargando inquilinos...</p>}
 
         {!cargando && error && (
-          <p role="alert" style={{ color: 'red' }}>{error}</p>
+          <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{error}</p>
         )}
 
         {!cargando && !error && inquilinos.length === 0 && (
@@ -350,27 +350,27 @@ export default function InquilinosPage() {
 
         {!cargando && !error && inquilinosFiltrados.length > 0 && (
           <>
-            <div className="hidden w-full overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm md:block">
-              <table className="w-full divide-y divide-gray-200 text-sm">
-                <thead className="bg-gray-50">
+            <div className="hidden w-full overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 shadow-sm md:block">
+              <table className="w-full divide-y divide-slate-200 dark:divide-slate-800 text-sm">
+                <thead className="bg-slate-100/80 dark:bg-slate-950/50">
                   <tr>
-                    <th scope="col" className="min-w-[200px] px-4 py-3 text-left font-semibold text-gray-600">Nombre y apellido</th>
-                    <th scope="col" className="w-32 px-4 py-3 text-left font-semibold text-gray-600">DNI</th>
-                    <th scope="col" className="w-48 px-4 py-3 text-left font-semibold text-gray-600">Teléfono</th>
-                    <th scope="col" className="min-w-[200px] px-4 py-3 text-left font-semibold text-gray-600">Email</th>
-                    <th scope="col" className="w-44 px-4 py-3 text-right font-semibold text-gray-600">Acciones</th>
+                    <th scope="col" className="min-w-[200px] px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Nombre y apellido</th>
+                    <th scope="col" className="w-32 px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">DNI</th>
+                    <th scope="col" className="w-48 px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Teléfono</th>
+                    <th scope="col" className="min-w-[200px] px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Email</th>
+                    <th scope="col" className="w-44 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Acciones</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100">
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
                   {inquilinosFiltrados.map((inquilino) => (
-                    <tr key={inquilino.id} className="hover:bg-gray-50">
+                    <tr key={inquilino.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
                       <td className="px-4 py-3">
-                        <p className="font-semibold text-gray-900">{inquilino.nombre} {inquilino.apellido}</p>
-                        <p className="text-xs text-gray-500">ID #{inquilino.id}</p>
+                        <p className="font-semibold text-gray-900 dark:text-slate-100">{inquilino.nombre} {inquilino.apellido}</p>
+                        <p className="text-xs text-gray-500 dark:text-slate-400">ID #{inquilino.id}</p>
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 tabular-nums text-gray-700">{inquilino.dni}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-gray-700">{inquilino.telefono ?? '—'}</td>
-                      <td className="px-4 py-3 text-gray-500">{inquilino.email ?? '—'}</td>
+                      <td className="whitespace-nowrap px-4 py-3 tabular-nums text-gray-700 dark:text-slate-300">{inquilino.dni}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-gray-700 dark:text-slate-300">{inquilino.telefono ?? '—'}</td>
+                      <td className="px-4 py-3 text-gray-500 dark:text-slate-400">{inquilino.email ?? '—'}</td>
                       <td className="whitespace-nowrap px-4 py-3">
                         <div className="flex justify-end">{botonesAccion(inquilino)}</div>
                       </td>
@@ -382,12 +382,12 @@ export default function InquilinosPage() {
 
             <div className="space-y-2 md:hidden">
               {inquilinosFiltrados.map((inquilino) => (
-                <div key={inquilino.id} className="rounded-lg border border-gray-200 bg-white p-3 shadow-sm">
+                <div key={inquilino.id} className="rounded-lg border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 p-3 shadow-sm">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <p className="font-semibold text-gray-900">{inquilino.nombre} {inquilino.apellido}</p>
-                      <p className="text-xs text-gray-500">DNI {inquilino.dni} · {inquilino.telefono ?? 'sin teléfono'}</p>
-                      {inquilino.email && <p className="text-xs text-gray-500">{inquilino.email}</p>}
+                      <p className="font-semibold text-gray-900 dark:text-slate-100">{inquilino.nombre} {inquilino.apellido}</p>
+                      <p className="text-xs text-gray-500 dark:text-slate-400">DNI {inquilino.dni} · {inquilino.telefono ?? 'sin teléfono'}</p>
+                      {inquilino.email && <p className="text-xs text-gray-500 dark:text-slate-400">{inquilino.email}</p>}
                     </div>
                   </div>
                   <div className="mt-2 flex items-center justify-end gap-2">
@@ -405,21 +405,21 @@ export default function InquilinosPage() {
           role="dialog"
           aria-modal="true"
           aria-label="Editar inquilino"
-          style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', zIndex: 50 }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
           onClick={(e) => { if (e.target === e.currentTarget) cerrarEdicion(); }}
         >
           <form
             onSubmit={manejarEnvioEdicion}
-            style={{ backgroundColor: '#fff', borderRadius: '8px', padding: '20px', display: 'grid', gap: '10px', width: '100%', maxWidth: '450px' }}
+            className="grid w-full max-w-md gap-3 rounded-xl border border-slate-200 bg-white dark:bg-slate-900 p-5 text-sm text-slate-800 shadow-xl dark:border-slate-800/80 dark:bg-slate-900 dark:text-slate-200"
           >
-            <h2 style={{ margin: 0 }}>Editar inquilino #{inquilinoEnEdicion.id}</h2>
+            <h2 className="m-0 text-lg font-semibold text-slate-900 dark:text-slate-100">Editar inquilino #{inquilinoEnEdicion.id}</h2>
             <label>
               Nombre
               <input
                 type="text"
                 value={formEdicion.nombre}
                 onChange={actualizarCampoEdicion('nombre')}
-                style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
               />
             </label>
             <label>
@@ -428,7 +428,7 @@ export default function InquilinosPage() {
                 type="text"
                 value={formEdicion.apellido}
                 onChange={actualizarCampoEdicion('apellido')}
-                style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
               />
             </label>
             <label>
@@ -437,7 +437,7 @@ export default function InquilinosPage() {
                 type="text"
                 value={formEdicion.dni}
                 onChange={actualizarCampoEdicion('dni')}
-                style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
               />
             </label>
             <label>
@@ -446,7 +446,7 @@ export default function InquilinosPage() {
                 type="email"
                 value={formEdicion.email}
                 onChange={actualizarCampoEdicion('email')}
-                style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
               />
             </label>
             <label>
@@ -455,25 +455,25 @@ export default function InquilinosPage() {
                 type="text"
                 value={formEdicion.telefono}
                 onChange={actualizarCampoEdicion('telefono')}
-                style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
               />
             </label>
             {errorEdicion && (
-              <p role="alert" style={{ color: 'red', margin: 0 }}>{errorEdicion}</p>
+              <p role="alert" className="m-0 text-sm text-rose-600 dark:text-rose-400">{errorEdicion}</p>
             )}
-            <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+            <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={cerrarEdicion}
                 disabled={guardandoEdicion}
-                style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #333', cursor: 'pointer' }}
+                className="rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-4 py-2 text-sm font-medium text-slate-700 transition-all hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={guardandoEdicion}
-                style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #333', cursor: guardandoEdicion ? 'wait' : 'pointer' }}
+                className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-700 dark:hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
               >
                 {guardandoEdicion ? 'Guardando...' : 'Guardar cambios'}
               </button>

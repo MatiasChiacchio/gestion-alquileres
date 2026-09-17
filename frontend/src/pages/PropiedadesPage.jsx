@@ -53,10 +53,10 @@ export default function PropiedadesPage() {
   };
 
   const claseInsigniaEstado = (estado) => {
-    const base = 'inline-block whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold';
-    if (estado === 'disponible') return `${base} bg-green-100 text-green-800`;
-    if (estado === 'alquilada') return `${base} bg-blue-100 text-blue-800`;
-    return `${base} bg-amber-100 text-amber-800`;
+    const base = 'inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium';
+    if (estado === 'disponible') return `${base} border border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-400`;
+    if (estado === 'alquilada') return `${base} border border-sky-300 bg-sky-100 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/60 dark:text-sky-400`;
+    return `${base} border border-amber-300 bg-amber-100 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-400`;
   };
 
   const botonesAccion = (propiedad) => {
@@ -68,7 +68,7 @@ export default function PropiedadesPage() {
           onClick={() => abrirEdicion(propiedad)}
           title="Editar"
           aria-label={`Editar ${propiedad.direccion}`}
-          className="rounded p-1.5 text-gray-700 hover:bg-gray-100"
+          className="rounded p-1.5 text-gray-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800"
         >
           <Edit size={16} />
         </button>
@@ -78,7 +78,7 @@ export default function PropiedadesPage() {
           disabled={deshabilitado}
           title="Eliminar"
           aria-label={`Eliminar ${propiedad.direccion}`}
-          className="rounded p-1.5 text-red-700 hover:bg-gray-100 disabled:opacity-50"
+          className="rounded p-1.5 text-red-700 dark:text-rose-400 hover:bg-slate-200 dark:hover:bg-slate-800 disabled:opacity-50"
         >
           <Trash2 size={16} />
         </button>
@@ -225,12 +225,12 @@ export default function PropiedadesPage() {
 
   return (
     <div className="w-full max-w-none px-4 py-6 sm:px-6 lg:px-8" style={{ fontFamily: 'sans-serif' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
-        <h1>Propiedades Registradas</h1>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Propiedades Registradas</h1>
         <button
           type="button"
           onClick={() => (mostrarFormulario ? cerrarFormulario() : setMostrarFormulario(true))}
-          style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #333', cursor: 'pointer' }}
+          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-700 dark:hover:bg-emerald-500"
         >
           {mostrarFormulario ? 'Cancelar' : 'Nueva Propiedad'}
         </button>
@@ -239,7 +239,7 @@ export default function PropiedadesPage() {
       {mostrarFormulario && (
         <form
           onSubmit={manejarEnvio}
-          style={{ marginTop: '15px', border: '1px solid #ccc', borderRadius: '8px', padding: '15px', display: 'grid', gap: '10px', maxWidth: '450px' }}
+          className="mt-4 grid max-w-md gap-3 rounded-xl border border-slate-200 bg-white dark:bg-slate-900 p-4 text-sm text-slate-800 shadow-sm dark:border-slate-800/80 dark:bg-slate-900 dark:text-slate-200"
         >
           <label>
             Dirección
@@ -248,7 +248,7 @@ export default function PropiedadesPage() {
               value={formulario.direccion}
               onChange={actualizarCampo('direccion')}
               placeholder="Ej: Av. Siempre Viva 123"
-              style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
             />
           </label>
           <label>
@@ -256,7 +256,7 @@ export default function PropiedadesPage() {
             <select
               value={formulario.tipo}
               onChange={actualizarCampo('tipo')}
-              style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
             >
               <option value="">Seleccionar...</option>
               <option value="Departamento">Departamento</option>
@@ -273,40 +273,40 @@ export default function PropiedadesPage() {
               value={formulario.precio_base}
               onChange={actualizarCampo('precio_base')}
               placeholder="Ej: 150000.00"
-              style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
             />
           </label>
           {errorFormulario && (
-            <p role="alert" style={{ color: 'red', margin: 0 }}>{errorFormulario}</p>
+            <p role="alert" className="m-0 text-sm text-rose-600 dark:text-rose-400">{errorFormulario}</p>
           )}
           <button
             type="submit"
             disabled={guardando}
-            style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #333', cursor: guardando ? 'wait' : 'pointer' }}
+            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-700 dark:hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
           >
             {guardando ? 'Guardando...' : 'Guardar propiedad'}
           </button>
         </form>
       )}
 
-      <div style={{ marginTop: '20px' }}>
+      <div className="mt-5">
         <div className="mb-3 flex flex-wrap items-center gap-3">
           <div className="relative min-w-52 flex-1">
-            <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-slate-500" />
             <input
               type="text"
               value={filtroTexto}
               onChange={(e) => setFiltroTexto(e.target.value)}
               placeholder="Buscar por dirección..."
               aria-label="Buscar propiedades por dirección"
-              className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-10 pr-4 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 py-2 pl-10 pr-4 text-sm shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
             />
           </div>
           <select
             value={filtroTipo}
             onChange={(e) => setFiltroTipo(e.target.value)}
             aria-label="Filtrar por tipo de inmueble"
-            className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            className="rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
           >
             <option value="todos">Todos los tipos</option>
             <option value="departamento">Departamento</option>
@@ -318,7 +318,7 @@ export default function PropiedadesPage() {
             value={filtroEstado}
             onChange={(e) => setFiltroEstado(e.target.value)}
             aria-label="Filtrar por estado operativo"
-            className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            className="rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
           >
             <option value="todos">Todos los estados</option>
             <option value="disponible">Disponible</option>
@@ -329,7 +329,7 @@ export default function PropiedadesPage() {
             <button
               type="button"
               onClick={limpiarFiltros}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-medium text-gray-700 dark:text-slate-300 shadow-sm hover:bg-slate-100 dark:hover:bg-slate-800/40 transition-colors"
             >
               <X size={16} /> Limpiar filtros
             </button>
@@ -337,7 +337,7 @@ export default function PropiedadesPage() {
         </div>
 
         {!cargando && !error && propiedades.length > 0 && (
-          <p className="mb-3 text-sm text-gray-500">
+          <p className="mb-3 text-sm text-gray-500 dark:text-slate-400">
             Mostrando {propiedadesFiltradas.length} de {propiedades.length} propiedades
           </p>
         )}
@@ -345,7 +345,7 @@ export default function PropiedadesPage() {
         {cargando && <p>Cargando propiedades...</p>}
 
         {!cargando && error && (
-          <p role="alert" style={{ color: 'red' }}>{error}</p>
+          <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{error}</p>
         )}
 
         {!cargando && !error && propiedades.length === 0 && (
@@ -358,34 +358,34 @@ export default function PropiedadesPage() {
 
         {!cargando && !error && propiedadesFiltradas.length > 0 && (
           <>
-            <div className="hidden w-full overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm md:block">
-              <table className="w-full divide-y divide-gray-200 text-sm">
-                <thead className="bg-gray-50">
+            <div className="hidden w-full overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 shadow-sm md:block">
+              <table className="w-full divide-y divide-slate-200 dark:divide-slate-800 text-sm">
+                <thead className="bg-slate-100/80 dark:bg-slate-950/50">
                   <tr>
-                    <th scope="col" className="min-w-[240px] px-4 py-3 text-left font-semibold text-gray-600">Dirección</th>
-                    <th scope="col" className="w-36 px-4 py-3 text-center font-semibold text-gray-600">Tipo</th>
-                    <th scope="col" className="w-36 px-4 py-3 text-right font-semibold text-gray-600">Precio base</th>
-                    <th scope="col" className="w-40 px-4 py-3 text-center font-semibold text-gray-600">Estado</th>
-                    <th scope="col" className="w-44 px-4 py-3 text-right font-semibold text-gray-600">Acciones</th>
+                    <th scope="col" className="min-w-[240px] px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Dirección</th>
+                    <th scope="col" className="w-36 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Tipo</th>
+                    <th scope="col" className="w-36 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Precio base</th>
+                    <th scope="col" className="w-40 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Estado</th>
+                    <th scope="col" className="w-44 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Acciones</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100">
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
                   {propiedadesFiltradas.map((propiedad) => (
-                    <tr key={propiedad.id} className="hover:bg-gray-50">
+                    <tr key={propiedad.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
                       <td className="px-4 py-3">
-                        <p className="font-semibold text-gray-900">{propiedad.direccion}</p>
-                        <p className="text-xs text-gray-500">ID #{propiedad.id}</p>
+                        <p className="font-semibold text-gray-900 dark:text-slate-100">{propiedad.direccion}</p>
+                        <p className="text-xs text-gray-500 dark:text-slate-400">ID #{propiedad.id}</p>
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-center">
                         {propiedad.tipo ? (
-                          <span className="inline-block rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700">
+                          <span className="inline-block rounded-full border border-slate-300 bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
                             {propiedad.tipo}
                           </span>
                         ) : (
-                          <span className="text-xs text-gray-400">—</span>
+                          <span className="text-xs text-gray-400 dark:text-slate-500">—</span>
                         )}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-gray-900">
+                      <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-gray-900 dark:text-slate-100">
                         ${formatoMoneda(propiedad.precio_base)}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-center">
@@ -402,18 +402,18 @@ export default function PropiedadesPage() {
 
             <div className="space-y-2 md:hidden">
               {propiedadesFiltradas.map((propiedad) => (
-                <div key={propiedad.id} className="rounded-lg border border-gray-200 bg-white p-3 shadow-sm">
+                <div key={propiedad.id} className="rounded-lg border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 p-3 shadow-sm">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <p className="font-semibold text-gray-900">{propiedad.direccion}</p>
-                      <p className="text-xs text-gray-500">
+                      <p className="font-semibold text-gray-900 dark:text-slate-100">{propiedad.direccion}</p>
+                      <p className="text-xs text-gray-500 dark:text-slate-400">
                         {[propiedad.tipo, `ID #${propiedad.id}`].filter(Boolean).join(' · ')}
                       </p>
                     </div>
                     <span className={claseInsigniaEstado(propiedad.estado)}>{propiedad.estado}</span>
                   </div>
                   <div className="mt-2 flex items-center justify-between gap-2">
-                    <span className="font-bold tabular-nums text-gray-900">${formatoMoneda(propiedad.precio_base)}</span>
+                    <span className="font-bold tabular-nums text-gray-900 dark:text-slate-100">${formatoMoneda(propiedad.precio_base)}</span>
                     {botonesAccion(propiedad)}
                   </div>
                 </div>
@@ -428,21 +428,21 @@ export default function PropiedadesPage() {
           role="dialog"
           aria-modal="true"
           aria-label="Editar propiedad"
-          style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', zIndex: 50 }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
           onClick={(e) => { if (e.target === e.currentTarget) cerrarEdicion(); }}
         >
           <form
             onSubmit={manejarEnvioEdicion}
-            style={{ backgroundColor: '#fff', borderRadius: '8px', padding: '20px', display: 'grid', gap: '10px', width: '100%', maxWidth: '450px' }}
+            className="grid w-full max-w-md gap-3 rounded-xl border border-slate-200 bg-white dark:bg-slate-900 p-5 text-sm text-slate-800 shadow-xl dark:border-slate-800/80 dark:bg-slate-900 dark:text-slate-200"
           >
-            <h2 style={{ margin: 0 }}>Editar propiedad #{propiedadEnEdicion.id}</h2>
+            <h2 className="m-0 text-lg font-semibold text-slate-900 dark:text-slate-100">Editar propiedad #{propiedadEnEdicion.id}</h2>
             <label>
               Dirección
               <input
                 type="text"
                 value={formEdicion.direccion}
                 onChange={actualizarCampoEdicion('direccion')}
-                style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
               />
             </label>
             <label>
@@ -450,7 +450,7 @@ export default function PropiedadesPage() {
               <select
                 value={formEdicion.tipo ?? ''}
                 onChange={actualizarCampoEdicion('tipo')}
-                style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
               >
                 <option value="">Sin tipo</option>
                 <option value="Departamento">Departamento</option>
@@ -466,7 +466,7 @@ export default function PropiedadesPage() {
                 min="0"
                 value={formEdicion.precio_base}
                 onChange={actualizarCampoEdicion('precio_base')}
-                style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
               />
             </label>
             <label>
@@ -474,7 +474,7 @@ export default function PropiedadesPage() {
               <select
                 value={formEdicion.estado}
                 onChange={actualizarCampoEdicion('estado')}
-                style={{ display: 'block', width: '100%', marginTop: '4px', padding: '8px' }}
+                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
               >
                 {ESTADOS.map((estado) => (
                   <option key={estado} value={estado}>{estado}</option>
@@ -482,21 +482,21 @@ export default function PropiedadesPage() {
               </select>
             </label>
             {errorEdicion && (
-              <p role="alert" style={{ color: 'red', margin: 0 }}>{errorEdicion}</p>
+              <p role="alert" className="m-0 text-sm text-rose-600 dark:text-rose-400">{errorEdicion}</p>
             )}
-            <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+            <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={cerrarEdicion}
                 disabled={guardandoEdicion}
-                style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #333', cursor: 'pointer' }}
+                className="rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-4 py-2 text-sm font-medium text-slate-700 transition-all hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={guardandoEdicion}
-                style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #333', cursor: guardandoEdicion ? 'wait' : 'pointer' }}
+                className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-700 dark:hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
               >
                 {guardandoEdicion ? 'Guardando...' : 'Guardar cambios'}
               </button>
