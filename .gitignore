@@ -256,3 +256,8 @@ desktop.ini
 .vscode/
 *.sublime-project
 *.sublime-workspace
+# Repomix
+repomix-output.*
+
+# Logs de backend
+backend/logs/
