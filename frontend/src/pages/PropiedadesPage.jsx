@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Edit, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Edit, Search, Trash2, X } from 'lucide-react';
 import { createPropiedad, deletePropiedad, getPropiedades, updatePropiedad } from '../api/propiedadService';
 
 const valoresIniciales = { direccion: '', tipo: '', precio_base: '' };
@@ -20,6 +20,31 @@ export default function PropiedadesPage() {
   const [guardandoEdicion, setGuardandoEdicion] = useState(false);
   const [errorEdicion, setErrorEdicion] = useState(null);
   const [eliminandoId, setEliminandoId] = useState(null);
+  const [filtroTexto, setFiltroTexto] = useState('');
+  const [filtroTipo, setFiltroTipo] = useState('todos');
+  const [filtroEstado, setFiltroEstado] = useState('todos');
+
+  const propiedadesFiltradas = useMemo(() => {
+    const texto = filtroTexto.trim().toLowerCase();
+    return propiedades.filter((propiedad) => {
+      const coincideTexto =
+        !texto || String(propiedad.direccion ?? '').toLowerCase().includes(texto);
+      const tipo = String(propiedad.tipo ?? '').toLowerCase();
+      const coincideTipo =
+        filtroTipo === 'todos' ||
+        (filtroTipo === 'local' ? tipo.includes('local') : tipo === filtroTipo);
+      const coincideEstado = filtroEstado === 'todos' || propiedad.estado === filtroEstado;
+      return coincideTexto && coincideTipo && coincideEstado;
+    });
+  }, [propiedades, filtroTexto, filtroTipo, filtroEstado]);
+
+  const filtrosActivos = filtroTexto.trim() !== '' || filtroTipo !== 'todos' || filtroEstado !== 'todos';
+
+  const limpiarFiltros = () => {
+    setFiltroTexto('');
+    setFiltroTipo('todos');
+    setFiltroEstado('todos');
+  };
 
   const cargarPropiedades = async () => {
     try {
@@ -225,6 +250,52 @@ export default function PropiedadesPage() {
       )}
 
       <div style={{ marginTop: '20px' }}>
+        <div className="mb-4 flex flex-wrap items-center gap-3">
+          <div className="relative min-w-52 flex-1">
+            <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input
+              type="text"
+              value={filtroTexto}
+              onChange={(e) => setFiltroTexto(e.target.value)}
+              placeholder="Buscar por dirección..."
+              aria-label="Buscar propiedades por dirección"
+              className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-10 pr-4 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            />
+          </div>
+          <select
+            value={filtroTipo}
+            onChange={(e) => setFiltroTipo(e.target.value)}
+            aria-label="Filtrar por tipo de inmueble"
+            className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+          >
+            <option value="todos">Todos los tipos</option>
+            <option value="departamento">Departamento</option>
+            <option value="casa">Casa</option>
+            <option value="local">Local</option>
+            <option value="cochera">Cochera</option>
+          </select>
+          <select
+            value={filtroEstado}
+            onChange={(e) => setFiltroEstado(e.target.value)}
+            aria-label="Filtrar por estado operativo"
+            className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+          >
+            <option value="todos">Todos los estados</option>
+            <option value="disponible">Disponible</option>
+            <option value="alquilada">Alquilada</option>
+            <option value="mantenimiento">Mantenimiento</option>
+          </select>
+          {filtrosActivos && (
+            <button
+              type="button"
+              onClick={limpiarFiltros}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50"
+            >
+              <X size={16} /> Limpiar filtros
+            </button>
+          )}
+        </div>
+
         {cargando && <p>Cargando propiedades...</p>}
 
         {!cargando && error && (
@@ -235,9 +306,13 @@ export default function PropiedadesPage() {
           <p>No hay propiedades registradas.</p>
         )}
 
-        {!cargando && !error && propiedades.length > 0 && (
+        {!cargando && !error && propiedades.length > 0 && propiedadesFiltradas.length === 0 && (
+          <p>No se encontraron propiedades con los filtros seleccionados.</p>
+        )}
+
+        {!cargando && !error && propiedadesFiltradas.length > 0 && (
           <div style={{ display: 'grid', gap: '15px', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))' }}>
-            {propiedades.map((propiedad) => (
+            {propiedadesFiltradas.map((propiedad) => (
               <div key={propiedad.id} style={{ border: '1px solid #ccc', borderRadius: '8px', padding: '15px' }}>
                 <h3>{propiedad.direccion}</h3>
                 <p><strong>Tipo:</strong> {propiedad.tipo ?? '-'}</p>

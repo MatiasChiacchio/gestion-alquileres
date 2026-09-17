@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Edit, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Edit, Search, Trash2, X } from 'lucide-react';
 import { createInquilino, deleteInquilino, getInquilinos, updateInquilino } from '../api/inquilinoService';
 
 const valoresIniciales = { nombre: '', apellido: '', dni: '', email: '', telefono: '' };
@@ -20,6 +20,16 @@ export default function InquilinosPage() {
   const [guardandoEdicion, setGuardandoEdicion] = useState(false);
   const [errorEdicion, setErrorEdicion] = useState(null);
   const [eliminandoId, setEliminandoId] = useState(null);
+  const [busqueda, setBusqueda] = useState('');
+
+  const inquilinosFiltrados = useMemo(() => {
+    const termino = busqueda.trim().toLowerCase();
+    if (!termino) return inquilinos;
+    return inquilinos.filter((inquilino) =>
+      [inquilino.nombre, inquilino.apellido, inquilino.dni, inquilino.email, inquilino.telefono]
+        .some((campo) => String(campo ?? '').toLowerCase().includes(termino))
+    );
+  }, [inquilinos, busqueda]);
 
   const cargarInquilinos = async () => {
     try {
@@ -244,6 +254,29 @@ export default function InquilinosPage() {
       )}
 
       <div style={{ marginTop: '20px' }}>
+        <div className="relative mb-4 max-w-md">
+          <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input
+            type="text"
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            placeholder="Buscar por nombre, apellido o DNI..."
+            aria-label="Buscar inquilinos"
+            className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-10 pr-10 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+          />
+          {busqueda && (
+            <button
+              type="button"
+              onClick={() => setBusqueda('')}
+              title="Limpiar búsqueda"
+              aria-label="Limpiar búsqueda"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+            >
+              <X size={16} />
+            </button>
+          )}
+        </div>
+
         {cargando && <p>Cargando inquilinos...</p>}
 
         {!cargando && error && (
@@ -254,9 +287,13 @@ export default function InquilinosPage() {
           <p>No hay inquilinos registrados.</p>
         )}
 
-        {!cargando && !error && inquilinos.length > 0 && (
+        {!cargando && !error && inquilinos.length > 0 && inquilinosFiltrados.length === 0 && (
+          <p>No se encontraron inquilinos que coincidan con &lsquo;{busqueda.trim()}&rsquo;.</p>
+        )}
+
+        {!cargando && !error && inquilinosFiltrados.length > 0 && (
           <div style={{ display: 'grid', gap: '15px', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))' }}>
-            {inquilinos.map((inquilino) => (
+            {inquilinosFiltrados.map((inquilino) => (
               <div key={inquilino.id} style={{ border: '1px solid #ccc', borderRadius: '8px', padding: '15px' }}>
                 <h3>{inquilino.nombre} {inquilino.apellido}</h3>
                 <p><strong>DNI:</strong> {inquilino.dni}</p>
