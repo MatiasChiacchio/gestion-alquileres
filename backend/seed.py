@@ -1,4 +1,8 @@
+import os
+import sys
 from decimal import Decimal
+from urllib.parse import urlparse
+
 from app import create_app, db
 from app.models import Propiedad, Inquilino, Contrato, Pago
 from app.services import (
@@ -8,7 +12,39 @@ from app.services import (
     pago_service
 )
 
-app = create_app()
+BANDERA_FORZAR_PRODUCTIVO = "--force-production"
+BANDERA_SIN_CONFIRMAR = "--yes"
+HOSTS_LOCALES = {"localhost", "127.0.0.1", "::1"}
+
+
+def _host_base_datos() -> str:
+    """Extrae el host de DATABASE_URL (vacío si es SQLite local)."""
+    try:
+        return (urlparse(os.getenv("DATABASE_URL", "")).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def _verificar_guardia_entorno() -> None:
+    """Bloquea el semillado destructivo fuera del entorno local de desarrollo."""
+    forzar = BANDERA_FORZAR_PRODUCTIVO in sys.argv
+    if os.getenv("FLASK_ENV", "development").lower() == "production" and not forzar:
+        print("Abortado: seed.py no se ejecuta en producción sin --force-production.")
+        raise SystemExit(1)
+    host = _host_base_datos()
+    if host and host not in HOSTS_LOCALES and not forzar:
+        print(f"Abortado: host de base de datos no local ({host}); use --force-production para continuar.")
+        raise SystemExit(1)
+    if BANDERA_SIN_CONFIRMAR not in sys.argv and not forzar:
+        try:
+            respuesta = input("ADVERTENCIA: Esto borrará la base de datos. ¿Continuar? (s/N): ")
+        except EOFError:
+            respuesta = "n"
+        if respuesta.strip().lower() not in ("s", "sí", "si", "y", "yes"):
+            print("Operación cancelada.")
+            raise SystemExit(1)
+
+app = None
 
 def run_seed():
     with app.app_context():
@@ -86,4 +122,6 @@ def run_seed():
         print("🚀 Carga completada con éxito.")
 
 if __name__ == "__main__":
+    _verificar_guardia_entorno()
+    app = create_app()
     run_seed()

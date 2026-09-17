@@ -155,11 +155,14 @@ def cambiar_estado_usuario(admin_id: int, usuario_id: int, activo: bool) -> Usua
     """Conmuta la baja lógica; impide que el admin se desactive a sí mismo.
 
     Al deshabilitar incrementa token_version para revocar sesiones en vuelo
-    y tokens de recupero pendientes de inmediato.
+    y tokens de recupero pendientes de inmediato. Rechaza desactivar al único
+    administrador activo del sistema.
     """
     if int(admin_id) == int(usuario_id) and not activo:
         raise ValueError("No puede desactivar su propia cuenta.")
     usuario = obtener_usuario_por_id(usuario_id)
+    if not bool(activo) and _es_unico_admin_activo(usuario):
+        raise ValueError("No es posible degradar ni desactivar al único administrador activo del sistema.")
     usuario.activo = bool(activo)
     if not usuario.activo:
         usuario.token_version = (usuario.token_version or 1) + 1
@@ -167,14 +170,26 @@ def cambiar_estado_usuario(admin_id: int, usuario_id: int, activo: bool) -> Usua
     return usuario
 
 
+def _es_unico_admin_activo(usuario: Usuario) -> bool:
+    """Indica si el usuario es el único ADMIN activo (protección anti-bloqueo)."""
+    if str(usuario.rol or "").upper() != "ADMIN" or not usuario.activo:
+        return False
+    return Usuario.query.filter_by(rol="ADMIN", activo=True).count() <= 1
+
+
 def cambiar_rol_usuario(usuario_id: int, rol: str) -> Usuario:
-    """Actualiza el rol del usuario; lanza ValueError si el rol es inválido."""
+    """Actualiza el rol del usuario; lanza ValueError si el rol es inválido.
+
+    Rechaza degradar al único administrador activo del sistema.
+    """
     from app.models.usuario import ROLES_VALIDOS
 
     rol_normalizado = (rol or "").strip().upper()
     if rol_normalizado not in ROLES_VALIDOS:
         raise ValueError("Rol inválido. Permitidos: ADMIN, OPERADOR.")
     usuario = obtener_usuario_por_id(usuario_id)
+    if rol_normalizado != "ADMIN" and _es_unico_admin_activo(usuario):
+        raise ValueError("No es posible degradar ni desactivar al único administrador activo del sistema.")
     usuario.rol = rol_normalizado
     db.session.commit()
     return usuario

@@ -8,6 +8,7 @@ from flask import Blueprint, g, jsonify, request
 from app.extensions import limiter, security_logger
 from app.services import auth_service, email_service
 from app.utils.auth import jwt_required
+from app.utils.sanitizacion import texto_seguro_log
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
@@ -37,8 +38,8 @@ def iniciar_sesion():
             codigo = 401
             security_logger.warning(
                 "Intento fallido de autenticación | ip=%s | usuario=%s",
-                request.remote_addr,
-                datos.get("username"),
+                texto_seguro_log(request.remote_addr),
+                texto_seguro_log(datos.get("username")),
             )
         elif mensaje == "Cuenta deshabilitada. Contacte al administrador.":
             codigo = 403

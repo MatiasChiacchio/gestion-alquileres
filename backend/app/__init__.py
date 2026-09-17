@@ -9,6 +9,7 @@ from sqlalchemy import text
 from werkzeug.exceptions import HTTPException
 from app.config import Config
 from app.extensions import limiter, security_logger
+from app.utils.sanitizacion import texto_seguro_log
 
 db = SQLAlchemy()
 
@@ -68,19 +69,15 @@ def create_app(config_class=Config):
     def health_check():
         try:
             db.session.execute(text("SELECT 1"))
-            db_status = "conectada"
-        except Exception as e:
-            return jsonify({
-                "status": "error",
-                "backend": "activo",
-                "database": "desconectada",
-                "error": str(e)
-            }), 500
+        except Exception as exc:
+            # Detalle del driver solo en logs internos; al cliente, JSON estático.
+            app.logger.error("Healthcheck: base de datos no disponible: %s", exc)
+            return jsonify({"status": "down", "database": "disconnected"}), 503
 
         return jsonify({
             "status": "ok",
             "backend": "activo",
-            "database": db_status,
+            "database": "conectada",
             "message": "Servidor Flask y MariaDB conectados exitosamente"
         }), 200
 
@@ -118,9 +115,9 @@ def create_app(config_class=Config):
             security_logger.warning(
                 "Respuesta %s | ip=%s | %s %s",
                 respuesta.status_code,
-                request.remote_addr,
-                request.method,
-                request.path,
+                texto_seguro_log(request.remote_addr),
+                texto_seguro_log(request.method),
+                texto_seguro_log(request.path),
             )
         return respuesta
 
