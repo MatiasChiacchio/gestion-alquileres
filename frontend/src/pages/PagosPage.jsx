@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Edit, Trash2 } from 'lucide-react';
+import { Edit, FileText, MessageCircle, ReceiptText, Trash2, X } from 'lucide-react';
+import api from '../api/client';
 import { getContratos } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { createPago, deletePago, getPagos, updatePago } from '../api/pagoService';
 import { getPropiedades } from '../api/propiedadService';
+import { formatoMonedaRecibo, periodoLegibleRecibo } from '../utils/pdfGenerator';
 
 const fechaHoy = () => new Date().toISOString().slice(0, 10);
 
@@ -18,6 +20,148 @@ const valoresIniciales = {
 const MEDIOS_PAGO = ['efectivo', 'transferencia', 'deposito'];
 
 const PATRON_PERIODO = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+const MESES = [
+  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
+];
+
+const MEDIOS_LEGIBLES = { efectivo: 'Efectivo', transferencia: 'Transferencia', deposito: 'Depósito' };
+
+// YYYY-MM-DD -> DD/MM/YYYY (sin desfase de zona horaria).
+const formatearFecha = (fecha) => {
+  const [anio, mes, dia] = String(fecha ?? '').split('-');
+  if (!anio || !mes || !dia) return String(fecha ?? '-');
+  return `${dia}/${mes}/${anio}`;
+};
+
+// "2026-09" -> "Septiembre 2026".
+const periodoLegible = (periodo) => {
+  const coincidencia = String(periodo ?? '').match(/^(\d{4})-(0[1-9]|1[0-2])$/);
+  if (!coincidencia) return String(periodo ?? '-');
+  return `${MESES[Number(coincidencia[2]) - 1]} ${coincidencia[1]}`;
+};
+
+const formatoMoneda = (valor) =>
+  new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(valor) || 0);
+
+const medioLegible = (medio) => MEDIOS_LEGIBLES[medio] ?? String(medio ?? '-');
+
+// Normaliza a formato internacional argentino (wa.me): solo dígitos con prefijo 549.
+const normalizarTelefonoAR = (telefono) => {
+  let digitos = String(telefono ?? '').replace(/\D/g, '');
+  if (!digitos) return '';
+  if (digitos.startsWith('549') || digitos.startsWith('54')) return digitos;
+  digitos = digitos.replace(/^0+/, '');
+  if (digitos.startsWith('15')) digitos = digitos.slice(2);
+  return `549${digitos}`;
+};
+
+function ModalComprobante({ pago, inquilino, propiedad, onClose }) {
+  const telefonoNormalizado = normalizarTelefonoAR(inquilino?.telefono);
+  const baseBackend = String(api.defaults?.baseURL ?? 'http://127.0.0.1:5000/api').replace(/\/$/, '');
+  const reciboUrl = `${baseBackend}/pagos/${pago.id}/recibo`;
+  const mensajeWhatsApp =
+    `Hola ${inquilino?.nombre ?? `Contrato #${pago.contrato_id}`}, confirmamos la recepción de tu pago de ` +
+    `$${formatoMonedaRecibo(pago.monto)} correspondiente al período ${periodoLegibleRecibo(pago.periodo)}.\n\n` +
+    `Puedes ver y descargar tu recibo oficial en el siguiente enlace:\n${reciboUrl}\n\n¡Muchas gracias!`;
+
+  const compartirWhatsApp = () => {
+    if (!telefonoNormalizado) return;
+    window.open(`https://wa.me/${telefonoNormalizado}?text=${encodeURIComponent(mensajeWhatsApp)}`, '_blank');
+  };
+
+  const verReciboPdf = () => {
+    window.open(reciboUrl, '_blank', 'noopener');
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Comprobante de pago ${pago.id}`}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div className="relative w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+        <button
+          type="button"
+          onClick={onClose}
+          title="Cerrar"
+          aria-label="Cerrar comprobante"
+          className="absolute right-3 top-3 rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+        >
+          <X size={18} />
+        </button>
+        <p className="text-center text-lg font-bold tracking-wide text-gray-900">COMPROBANTE DE PAGO DE ALQUILER</p>
+        <p className="mt-1 text-center text-sm text-gray-500">
+          Transacción #{pago.id} · Emitido el {formatearFecha(pago.fecha_pago)}
+        </p>
+
+        <div className="mt-4 rounded-lg border border-gray-200 p-4">
+          <p className="text-xs font-semibold uppercase text-gray-500">Locatario</p>
+          <p className="mt-1 font-medium text-gray-900">
+            {inquilino ? `${inquilino.nombre} ${inquilino.apellido}` : '-'}
+          </p>
+          <p className="text-sm text-gray-600">DNI: {inquilino?.dni ?? '-'}</p>
+          <p className="text-sm text-gray-600">Teléfono: {inquilino?.telefono ?? '-'}</p>
+        </div>
+
+        <div className="mt-3 rounded-lg border border-gray-200 p-4">
+          <p className="text-xs font-semibold uppercase text-gray-500">Inmueble</p>
+          <p className="mt-1 font-medium text-gray-900">{propiedad?.direccion ?? '-'}</p>
+          <p className="text-sm text-gray-600">{propiedad?.tipo ?? 'Sin categoría'}</p>
+        </div>
+
+        <dl className="mt-3 space-y-1 rounded-lg bg-gray-50 p-4 text-sm">
+          <div className="flex justify-between gap-3">
+            <dt className="text-gray-500">Período cancelado</dt>
+            <dd className="font-medium text-gray-900">{periodoLegible(pago.periodo)}</dd>
+          </div>
+          <div className="flex justify-between gap-3">
+            <dt className="text-gray-500">Monto abonado</dt>
+            <dd className="font-bold text-gray-900">${formatoMoneda(pago.monto)}</dd>
+          </div>
+          <div className="flex justify-between gap-3">
+            <dt className="text-gray-500">Medio de pago</dt>
+            <dd className="font-medium text-gray-900">{medioLegible(pago.medio_pago)}</dd>
+          </div>
+        </dl>
+
+        {!telefonoNormalizado && (
+          <p className="mt-3 text-sm text-amber-600">Sin teléfono registrado: no se puede compartir por WhatsApp.</p>
+        )}
+
+        <div className="mt-4 space-y-2">
+          <button
+            type="button"
+            onClick={compartirWhatsApp}
+            disabled={!telefonoNormalizado}
+            title={telefonoNormalizado ? 'Enviar por WhatsApp' : 'Sin teléfono registrado'}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-green-600 px-4 py-2.5 text-sm font-semibold text-white shadow hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <MessageCircle size={16} /> Enviar por WhatsApp
+          </button>
+          <button
+            type="button"
+            onClick={verReciboPdf}
+            title="Ver o descargar el recibo oficial generado por el backend"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50"
+          >
+            <FileText size={16} /> Ver / Descargar PDF
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-gray-500 hover:bg-gray-100"
+          >
+            Cerrar
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function PagosPage() {
   const [pagos, setPagos] = useState([]);
@@ -37,6 +181,7 @@ export default function PagosPage() {
   const [guardandoEdicion, setGuardandoEdicion] = useState(false);
   const [errorEdicion, setErrorEdicion] = useState(null);
   const [eliminandoId, setEliminandoId] = useState(null);
+  const [comprobante, setComprobante] = useState(null);
 
   const cargarDatos = async () => {
     try {
@@ -324,6 +469,8 @@ export default function PagosPage() {
           <div style={{ display: 'grid', gap: '15px', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
             {pagos.map((pago) => {
               const contrato = contratoPorId[pago.contrato_id];
+              const inquilino = contrato ? inquilinoPorId[contrato.inquilino_id] : null;
+              const propiedad = contrato ? propiedadPorId[contrato.propiedad_id] : null;
               return (
                 <div key={pago.id} style={{ border: '1px solid #ccc', borderRadius: '8px', padding: '15px' }}>
                   <h3>Pago #{pago.id}</h3>
@@ -332,7 +479,16 @@ export default function PagosPage() {
                   <p><strong>Período:</strong> {pago.periodo}</p>
                   <p><strong>Monto:</strong> ${pago.monto}</p>
                   <p><strong>Medio de pago:</strong> {pago.medio_pago}</p>
-                  <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
+                  <div style={{ display: 'flex', gap: '8px', marginTop: '12px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={() => setComprobante({ pago, contrato, inquilino, propiedad })}
+                      title="Comprobante"
+                      aria-label={`Ver comprobante del pago ${pago.id}`}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 12px', borderRadius: '6px', border: '1px solid #1d4ed8', color: '#1d4ed8', cursor: 'pointer' }}
+                    >
+                      <ReceiptText size={16} /> Comprobante
+                    </button>
                     <button
                       type="button"
                       onClick={() => abrirEdicion(pago)}
@@ -437,6 +593,15 @@ export default function PagosPage() {
             </div>
           </form>
         </div>
+      )}
+
+      {comprobante && (
+        <ModalComprobante
+          pago={comprobante.pago}
+          inquilino={comprobante.inquilino}
+          propiedad={comprobante.propiedad}
+          onClose={() => setComprobante(null)}
+        />
       )}
     </div>
   );

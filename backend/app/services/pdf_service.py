@@ -1,0 +1,124 @@
+"""Servicio de generación de recibos PDF para pagos.
+
+Construye el documento en memoria con reportlab a partir de la
+instancia del modelo Pago (con relaciones contrato/inquilino/propiedad).
+"""
+import io
+import re
+from datetime import date, datetime
+from decimal import Decimal
+
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import mm
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+
+_MESES = [
+    "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+    "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
+]
+
+_MEDIOS_LEGIBLES = {
+    "efectivo": "Efectivo",
+    "transferencia": "Transferencia",
+    "deposito": "Depósito",
+}
+
+_PATRON_PERIODO = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
+
+
+def _periodo_legible(periodo) -> str:
+    """Convierte YYYY-MM a 'Mes Año' (ej. 2026-09 -> Septiembre 2026)."""
+    coincidencia = _PATRON_PERIODO.match(str(periodo or "").strip())
+    if not coincidencia:
+        return str(periodo or "-")
+    return f"{_MESES[int(coincidencia.group(2)) - 1]} {coincidencia.group(1)}"
+
+
+def _fecha_legible(fecha) -> str:
+    """Formatea una fecha a DD/MM/YYYY aceptando date o cadena."""
+    if isinstance(fecha, (date, datetime)):
+        return fecha.strftime("%d/%m/%Y")
+    partes = str(fecha or "").split("-")
+    if len(partes) == 3 and all(partes):
+        return f"{partes[2]}/{partes[1]}/{partes[0]}"
+    return str(fecha or "-")
+
+
+def _formato_moneda(valor) -> str:
+    """Formatea un Decimal como $X.XXX,XX sin usar float."""
+    try:
+        texto = f"{Decimal(str(valor)):,.2f}"
+    except Exception:
+        return "$0,00"
+    return "$" + texto.replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
+    """Genera el recibo del pago en PDF y retorna el buffer al inicio."""
+    contrato = getattr(pago, "contrato", None)
+    inquilino = getattr(contrato, "inquilino", None) if contrato else None
+    propiedad = getattr(contrato, "propiedad", None) if contrato else None
+
+    nombre_locatario = (
+        f"{inquilino.nombre} {inquilino.apellido}" if inquilino else "-"
+    )
+    dni = getattr(inquilino, "dni", None) or "-"
+    direccion = getattr(propiedad, "direccion", None) or "-"
+    tipo = getattr(propiedad, "tipo", None) or "Sin categoría"
+    medio = _MEDIOS_LEGIBLES.get(pago.medio_pago, str(pago.medio_pago or "-"))
+
+    buffer = io.BytesIO()
+    documento = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        leftMargin=15 * mm,
+        rightMargin=15 * mm,
+        topMargin=18 * mm,
+        bottomMargin=18 * mm,
+        title=f"Recibo de pago {pago.id}",
+    )
+
+    estilos = getSampleStyleSheet()
+    titulo = ParagraphStyle("TituloRecibo", parent=estilos["Title"], fontSize=18, alignment=1)
+    centrado = ParagraphStyle("CentradoRecibo", parent=estilos["Normal"], fontSize=11, alignment=1)
+    normal = ParagraphStyle("NormalRecibo", parent=estilos["Normal"], fontSize=10, leading=14)
+    importe = ParagraphStyle("ImporteRecibo", parent=estilos["Normal"], fontSize=16, leading=20)
+    pie = ParagraphStyle("PieRecibo", parent=estilos["Normal"], fontSize=9, leading=12, textColor="#6b7280")
+
+    elementos = [
+        Paragraph("RECIBO DE PAGO DE ALQUILER", titulo),
+        Spacer(1, 4 * mm),
+        Paragraph(f"N° REC-{str(pago.id).zfill(6)}", centrado),
+        Paragraph(f"Fecha de emisión: {_fecha_legible(pago.fecha_pago)}", centrado),
+        Spacer(1, 6 * mm),
+        Paragraph("<b>Datos de las partes</b>", normal),
+        Paragraph("Locador / Administración: Administración de Alquileres", normal),
+        Paragraph(f"Locatario (Inquilino): {nombre_locatario} - DNI: {dni}", normal),
+        Paragraph(f"Inmueble arrendado: {direccion} ({tipo})", normal),
+        Spacer(1, 5 * mm),
+        Paragraph("<b>Detalle del cobro</b>", normal),
+        Paragraph(
+            f"Concepto: Pago de canon locativo correspondiente "
+            f"al período {_periodo_legible(pago.periodo)}",
+            normal,
+        ),
+        Paragraph(f"Medio de pago acreditado: {medio}", normal),
+        Spacer(1, 3 * mm),
+        Paragraph(f"<b>Importe abonado: {_formato_moneda(pago.monto)}</b>", importe),
+        Spacer(1, 2 * mm),
+        Paragraph(
+            "Recibimos la suma antes indicada en concepto de "
+            "cancelación del período descripto.",
+            normal,
+        ),
+        Spacer(1, 18 * mm),
+        Paragraph("______________________________", normal),
+        Paragraph("Firma y aclaración - Administración", normal),
+        Spacer(1, 8 * mm),
+        Paragraph("Emitido digitalmente por Sistema de Gestión de Alquileres", pie),
+    ]
+
+    documento.build(elementos)
+    buffer.seek(0)
+    return buffer

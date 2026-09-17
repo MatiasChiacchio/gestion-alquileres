@@ -3,9 +3,9 @@
 Delega toda la persistencia a pago_service; prohibido usar
 db/session en esta capa. Serializa con .to_dict().
 """
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, send_file
 
-from app.services import pago_service
+from app.services import pago_service, pdf_service
 
 pago_bp = Blueprint("pagos", __name__, url_prefix="/api/pagos")
 
@@ -65,6 +65,22 @@ def registrar_pago():
             medio_pago=datos.get("medio_pago"),
         )
         return jsonify({"data": pago.to_dict()}), 201
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@pago_bp.route("/<int:pago_id>/recibo", methods=["GET"])
+def descargar_recibo(pago_id: int):
+    """Retorna el recibo PDF del pago para previsualización inline."""
+    try:
+        pago = pago_service.obtener_pago_por_id(pago_id)
+        buffer = pdf_service.generar_recibo_pdf_bytes(pago)
+        return send_file(
+            buffer,
+            mimetype="application/pdf",
+            as_attachment=False,
+            download_name=f"Recibo-Pago-{pago.id}.pdf",
+        )
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
 
