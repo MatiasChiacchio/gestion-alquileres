@@ -1,5 +1,6 @@
 // Helpers compartidos del módulo de Pagos (vista del mes e historial).
 // Funciones puras: formato, validación y cálculos RF05 sin estado ni JSX.
+import { formatearDireccionCompleta } from './propiedades.js';
 
 export const MEDIOS_PAGO = ['efectivo', 'transferencia', 'deposito'];
 
@@ -96,7 +97,7 @@ export const etiquetaContrato = (contrato, inquilinoPorId = {}, propiedadPorId =
   const inquilino = inquilinoPorId[contrato.inquilino_id];
   const propiedad = propiedadPorId[contrato.propiedad_id];
   const nombre = inquilino ? `${inquilino.nombre} ${inquilino.apellido}` : `Inquilino ${contrato.inquilino_id}`;
-  const direccion = propiedad ? propiedad.direccion : `Propiedad ${contrato.propiedad_id}`;
+  const direccion = propiedad ? formatearDireccionCompleta(propiedad) : `Propiedad ${contrato.propiedad_id}`;
   return `Contrato #${contrato.id} - ${nombre} - ${direccion}`;
 };
 
@@ -136,6 +137,7 @@ export const filtrarPagosPorTexto = (lista, texto, mapas, conPeriodo = false) =>
       inquilino ? `${inquilino.nombre} ${inquilino.apellido}` : '',
       inquilino?.dni,
       propiedad?.direccion,
+      propiedad ? formatearDireccionCompleta(propiedad) : '',
       String(pago.id),
     ];
     if (conPeriodo) campos.push(pago.periodo);

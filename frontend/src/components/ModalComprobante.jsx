@@ -8,6 +8,7 @@ import {
   periodoLegible,
 } from '../utils/pagos.js';
 import { formatoMonedaRecibo, periodoLegibleRecibo } from '../utils/pdfGenerator';
+import { formatearDireccionCompleta } from '../utils/propiedades.js';
 
 // Comprobante de pago compartido (mes en curso e historial): vista previa,
 // compartir por WhatsApp y descarga del PDF oficial del backend.
@@ -70,7 +71,7 @@ export default function ModalComprobante({ pago, inquilino, propiedad, onClose }
 
         <div className="mt-3 rounded-lg border border-slate-200 dark:border-slate-800/80 p-4">
           <p className="text-xs font-semibold uppercase text-gray-500 dark:text-slate-400">Inmueble</p>
-          <p className="mt-1 font-medium text-gray-900 dark:text-slate-100">{propiedad?.direccion ?? '-'}</p>
+          <p className="mt-1 font-medium text-gray-900 dark:text-slate-100">{propiedad ? formatearDireccionCompleta(propiedad) : '-'}</p>
           <p className="text-sm text-gray-600 dark:text-slate-400">{propiedad?.tipo ?? 'Sin categoría'}</p>
         </div>
 

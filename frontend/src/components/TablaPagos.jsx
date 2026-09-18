@@ -5,6 +5,7 @@ import {
   medioLegible,
   periodoCorto,
 } from '../utils/pagos.js';
+import { formatearDireccionCompleta } from '../utils/propiedades.js';
 
 const CLASE_BASE_BADGE = 'inline-block whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium tabular-nums';
 const CLASE_BADGE_TOTAL = `${CLASE_BASE_BADGE} border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-400`;
@@ -33,7 +34,7 @@ export default function TablaPagos({
   const direccion = (pago) => {
     const contrato = contratoPorId[pago.contrato_id];
     const propiedad = contrato ? propiedadPorId[contrato.propiedad_id] : null;
-    return propiedad?.direccion ?? '—';
+    return propiedad ? formatearDireccionCompleta(propiedad) : '—';
   };
 
   const badgeEstado = (pago) => {

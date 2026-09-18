@@ -29,6 +29,45 @@ def _convertir_precio(valor) -> Decimal:
     return precio
 
 
+def _convertir_expensas(valor):
+    """Convierte expensas a Decimal(12, 2); acepta vacío/None como None."""
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
+        return None
+    try:
+        expensas = Decimal(str(valor)).quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError, TypeError, AttributeError):
+        raise ValueError("Las expensas deben ser un número válido con hasta 2 decimales.")
+    if expensas < Decimal("0.00"):
+        raise ValueError("Las expensas no pueden ser negativas.")
+    return expensas
+
+
+def _normalizar_texto_corto(valor, nombre_campo: str, longitud_maxima: int, obligatorio: bool = False):
+    """Normaliza un campo de texto corto; vacío/None retorna None (o exige si es obligatorio)."""
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
+        if obligatorio:
+            raise ValueError(f"{nombre_campo} es obligatorio para departamentos.")
+        return None
+    if not isinstance(valor, str):
+        raise ValueError(f"{nombre_campo} debe ser texto.")
+    texto = valor.strip()
+    if len(texto) > longitud_maxima:
+        raise ValueError(f"{nombre_campo} no puede superar {longitud_maxima} caracteres.")
+    return texto
+
+
+def es_departamento(tipo) -> bool:
+    """Indica si el tipo corresponde a un departamento (insensible a mayúsculas)."""
+    return isinstance(tipo, str) and tipo.strip().lower() == "departamento"
+
+
+def _exigir_datos_departamento(tipo, piso, numero_depto) -> None:
+    """Exige piso y número de unidad cuando la propiedad es un departamento."""
+    if es_departamento(tipo):
+        _normalizar_texto_corto(piso, "El piso", 10, obligatorio=True)
+        _normalizar_texto_corto(numero_depto, "El número/departamento", 10, obligatorio=True)
+
+
 def _validar_datos(datos: dict, es_actualizacion: bool = False) -> dict:
     """Valida tipos y valores de una propiedad. Retorna datos normalizados."""
     if not isinstance(datos, dict):
@@ -66,6 +105,20 @@ def _validar_datos(datos: dict, es_actualizacion: bool = False) -> dict:
             raise ValueError(f"Estado inválido. Permitidos: {', '.join(ESTADOS_PROPIEDAD)}.")
         normalizados["estado"] = estado
 
+    # Datos específicos de unidad: opcionales salvo que sea departamento,
+    # donde piso y número son obligatorios (se exige en crear/actualizar
+    # con los valores finales, incluyendo los ya persistidos).
+    if "piso" in datos:
+        normalizados["piso"] = _normalizar_texto_corto(datos.get("piso"), "El piso", 10)
+    if "numero_depto" in datos:
+        normalizados["numero_depto"] = _normalizar_texto_corto(
+            datos.get("numero_depto"), "El número/departamento", 10
+        )
+    if "torre" in datos:
+        normalizados["torre"] = _normalizar_texto_corto(datos.get("torre"), "La torre", 50)
+    if "expensas" in datos:
+        normalizados["expensas"] = _convertir_expensas(datos.get("expensas"))
+
     return normalizados
 
 
@@ -90,11 +143,20 @@ def obtener_propiedad_por_id(propiedad_id: int) -> Propiedad:
 def crear_propiedad(datos: dict) -> Propiedad:
     """Crea una propiedad validada con precio en Decimal."""
     normalizados = _validar_datos(datos, es_actualizacion=False)
+    _exigir_datos_departamento(
+        normalizados.get("tipo"),
+        normalizados.get("piso"),
+        normalizados.get("numero_depto"),
+    )
     propiedad = Propiedad(
         direccion=normalizados["direccion"],
         tipo=normalizados.get("tipo"),
         precio_base=normalizados["precio_base"],
         estado=normalizados.get("estado", "disponible"),
+        piso=normalizados.get("piso"),
+        numero_depto=normalizados.get("numero_depto"),
+        torre=normalizados.get("torre"),
+        expensas=normalizados.get("expensas"),
     )
     try:
         db.session.add(propiedad)
@@ -112,6 +174,17 @@ def actualizar_propiedad(propiedad_id: int, datos: dict) -> Propiedad:
     """Actualiza parcialmente una propiedad existente."""
     propiedad = obtener_propiedad_por_id(propiedad_id)
     normalizados = _validar_datos(datos, es_actualizacion=True)
+    tipo_final = normalizados.get("tipo", propiedad.tipo)
+    # Si el tipo cambia desde departamento hacia otro, se limpian los datos
+    # de unidad para no dejar información rancia (piso, depto, torre, expensas).
+    if "tipo" in normalizados and not es_departamento(tipo_final) and es_departamento(propiedad.tipo):
+        for campo in ("piso", "numero_depto", "torre", "expensas"):
+            normalizados.setdefault(campo, None)
+    _exigir_datos_departamento(
+        tipo_final,
+        normalizados.get("piso", propiedad.piso),
+        normalizados.get("numero_depto", propiedad.numero_depto),
+    )
     if not normalizados:
         raise ValueError("No hay campos válidos para actualizar.")
     # Impedir marcar como disponible una propiedad con contrato activo.
@@ -156,3 +229,30 @@ def eliminar_propiedad(propiedad_id: int) -> None:
     except Exception:
         db.session.rollback()
         raise
+
+
+def asegurar_esquema_propiedades() -> None:
+    """Migración defensiva: agrega datos de departamento si faltan en 'propiedades'."""
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(db.engine)
+    existentes = [c["name"] for c in inspector.get_columns("propiedades")]
+    es_sqlite = db.engine.dialect.name == "sqlite"
+    agregados = {
+        "piso": "ADD COLUMN piso VARCHAR(10)"
+        if es_sqlite
+        else "ADD COLUMN piso VARCHAR(10) NULL",
+        "numero_depto": "ADD COLUMN numero_depto VARCHAR(10)"
+        if es_sqlite
+        else "ADD COLUMN numero_depto VARCHAR(10) NULL",
+        "torre": "ADD COLUMN torre VARCHAR(50)"
+        if es_sqlite
+        else "ADD COLUMN torre VARCHAR(50) NULL",
+        "expensas": "ADD COLUMN expensas NUMERIC(12, 2)"
+        if es_sqlite
+        else "ADD COLUMN expensas DECIMAL(12, 2) NULL",
+    }
+    for columna, clausula in agregados.items():
+        if columna not in existentes:
+            db.session.execute(text(f"ALTER TABLE propiedades {clausula}"))
+    db.session.commit()

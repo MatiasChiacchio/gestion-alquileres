@@ -4,18 +4,17 @@ import { createPropiedad, deletePropiedad, getPropiedades, updatePropiedad } fro
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import ModalAlerta from '../components/ModalAlerta.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
+import {
+  esDepartamento,
+  filtrarMontoPropiedad,
+  formatearDireccionCompleta,
+  valoresDeptoVacios,
+} from '../utils/propiedades.js';
 
-const valoresIniciales = { direccion: '', tipo: '', precio_base: '' };
+const valoresIniciales = { direccion: '', tipo: '', precio_base: '', ...valoresDeptoVacios };
 const ESTADOS = ['disponible', 'alquilada', 'mantenimiento'];
 
-const filtrarPrecioPositivo = (valor) => {
-  const texto = String(valor ?? '').replace(/[^0-9.]/g, '');
-  const indicePunto = texto.indexOf('.');
-  if (indicePunto === -1) return texto;
-  const entero = texto.slice(0, indicePunto + 1);
-  const decimales = texto.slice(indicePunto + 1).replace(/\./g, '').slice(0, 2);
-  return `${entero}${decimales}`;
-};
+const filtrarPrecioPositivo = filtrarMontoPropiedad;
 
 const validarPropiedad = (datos) => {
   const fallos = {};
@@ -25,6 +24,18 @@ const validarPropiedad = (datos) => {
   if (precio === '') fallos.precio_base = 'El precio base es obligatorio.';
   else if (Number.isNaN(Number(precio)) || Number(precio) <= 0) {
     fallos.precio_base = 'El precio base debe ser mayor a 0.';
+  }
+  // Datos de unidad: obligatorios solo si es departamento.
+  if (esDepartamento(datos.tipo)) {
+    if (!String(datos.piso ?? '').trim()) fallos.piso = 'El piso es obligatorio para departamentos.';
+    else if (String(datos.piso).trim().length > 10) fallos.piso = 'El piso no puede superar 10 caracteres.';
+    if (!String(datos.numero_depto ?? '').trim()) fallos.numero_depto = 'El departamento/unidad es obligatorio.';
+    else if (String(datos.numero_depto).trim().length > 10) fallos.numero_depto = 'El departamento no puede superar 10 caracteres.';
+    if (String(datos.torre ?? '').trim().length > 50) fallos.torre = 'La torre no puede superar 50 caracteres.';
+    const expensas = String(datos.expensas ?? '').trim();
+    if (expensas !== '' && (Number.isNaN(Number(expensas)) || Number(expensas) < 0)) {
+      fallos.expensas = 'Las expensas deben ser un número mayor o igual a 0.';
+    }
   }
   return fallos;
 };
@@ -50,7 +61,7 @@ export default function PropiedadesPage() {
 
   // Estado para edición en modal
   const [propiedadEnEdicion, setPropiedadEnEdicion] = useState(null);
-  const [formEdicion, setFormEdicion] = useState({ direccion: '', tipo: '', precio_base: '', estado: 'disponible' });
+  const [formEdicion, setFormEdicion] = useState({ direccion: '', tipo: '', precio_base: '', estado: 'disponible', ...valoresDeptoVacios });
   const [guardandoEdicion, setGuardandoEdicion] = useState(false);
   const [errorEdicion, setErrorEdicion] = useState(null);
   const [erroresEdicion, setErroresEdicion] = useState({});
@@ -66,7 +77,9 @@ export default function PropiedadesPage() {
     const texto = filtroTexto.trim().toLowerCase();
     return propiedades.filter((propiedad) => {
       const coincideTexto =
-        !texto || String(propiedad.direccion ?? '').toLowerCase().includes(texto);
+        !texto ||
+        String(propiedad.direccion ?? '').toLowerCase().includes(texto) ||
+        formatearDireccionCompleta(propiedad).toLowerCase().includes(texto);
       const tipo = String(propiedad.tipo ?? '').toLowerCase();
       const coincideTipo =
         filtroTipo === 'todos' ||
@@ -146,8 +159,15 @@ export default function PropiedadesPage() {
 
   const actualizarCampo = (campo) => (evento) => {
     let valor = evento.target.value;
-    if (campo === 'precio_base') valor = filtrarPrecioPositivo(valor);
-    setFormulario((previo) => ({ ...previo, [campo]: valor }));
+    if (campo === 'precio_base' || campo === 'expensas') valor = filtrarPrecioPositivo(valor);
+    setFormulario((previo) => {
+      const siguiente = { ...previo, [campo]: valor };
+      // Al salir de departamento se ocultan y limpian los datos de unidad.
+      if (campo === 'tipo' && !esDepartamento(valor)) {
+        Object.assign(siguiente, valoresDeptoVacios);
+      }
+      return siguiente;
+    });
     setErrores((previo) => {
       if (!previo[campo]) return previo;
       const copia = { ...previo };
@@ -158,8 +178,15 @@ export default function PropiedadesPage() {
 
   const actualizarCampoEdicion = (campo) => (evento) => {
     let valor = evento.target.value;
-    if (campo === 'precio_base') valor = filtrarPrecioPositivo(valor);
-    setFormEdicion((previo) => ({ ...previo, [campo]: valor }));
+    if (campo === 'precio_base' || campo === 'expensas') valor = filtrarPrecioPositivo(valor);
+    setFormEdicion((previo) => {
+      const siguiente = { ...previo, [campo]: valor };
+      // Al salir de departamento se ocultan y limpian los datos de unidad.
+      if (campo === 'tipo' && !esDepartamento(valor)) {
+        Object.assign(siguiente, valoresDeptoVacios);
+      }
+      return siguiente;
+    });
     setErroresEdicion((previo) => {
       if (!previo[campo]) return previo;
       const copia = { ...previo };
@@ -178,13 +205,21 @@ export default function PropiedadesPage() {
   const hayCambiosCreacion =
     formulario.direccion.trim() !== '' ||
     formulario.tipo !== '' ||
-    String(formulario.precio_base) !== '';
+    String(formulario.precio_base) !== '' ||
+    String(formulario.piso ?? '').trim() !== '' ||
+    String(formulario.numero_depto ?? '').trim() !== '' ||
+    String(formulario.torre ?? '').trim() !== '' ||
+    String(formulario.expensas ?? '').trim() !== '';
 
   const hayCambiosEdicion = propiedadEnEdicion
     ? formEdicion.direccion !== (propiedadEnEdicion.direccion ?? '') ||
       (formEdicion.tipo ?? '') !== (propiedadEnEdicion.tipo ?? '') ||
       String(formEdicion.precio_base ?? '') !== String(propiedadEnEdicion.precio_base ?? '') ||
-      formEdicion.estado !== (propiedadEnEdicion.estado ?? 'disponible')
+      formEdicion.estado !== (propiedadEnEdicion.estado ?? 'disponible') ||
+      String(formEdicion.piso ?? '') !== String(propiedadEnEdicion.piso ?? '') ||
+      String(formEdicion.numero_depto ?? '') !== String(propiedadEnEdicion.numero_depto ?? '') ||
+      String(formEdicion.torre ?? '') !== String(propiedadEnEdicion.torre ?? '') ||
+      String(formEdicion.expensas ?? '') !== String(propiedadEnEdicion.expensas ?? '')
     : false;
 
   const solicitarCerrarCreacion = () => {
@@ -213,10 +248,16 @@ export default function PropiedadesPage() {
 
     try {
       setGuardando(true);
+      const esDepto = esDepartamento(formulario.tipo);
       await createPropiedad({
         direccion: formulario.direccion.trim(),
         tipo: formulario.tipo,
         precio_base: formulario.precio_base,
+        // Solo se envían datos de unidad si es departamento.
+        piso: esDepto ? String(formulario.piso ?? '').trim() : null,
+        numero_depto: esDepto ? String(formulario.numero_depto ?? '').trim() : null,
+        torre: esDepto && String(formulario.torre ?? '').trim() ? String(formulario.torre).trim() : null,
+        expensas: esDepto && String(formulario.expensas ?? '').trim() ? String(formulario.expensas).trim() : null,
       });
       cerrarFormulario();
       await cargarPropiedades();
@@ -236,6 +277,10 @@ export default function PropiedadesPage() {
       tipo: propiedad.tipo ?? '',
       precio_base: propiedad.precio_base ?? '',
       estado: propiedad.estado ?? 'disponible',
+      piso: propiedad.piso ?? '',
+      numero_depto: propiedad.numero_depto ?? '',
+      torre: propiedad.torre ?? '',
+      expensas: propiedad.expensas ?? '',
     });
     setErrorEdicion(null);
     setErroresEdicion({});
@@ -268,11 +313,17 @@ export default function PropiedadesPage() {
     setErrorEdicion(null);
     try {
       setGuardandoEdicion(true);
+      const esDepto = esDepartamento(formEdicion.tipo);
       await updatePropiedad(propiedadEnEdicion.id, {
         direccion: formEdicion.direccion.trim(),
         tipo: formEdicion.tipo || null,
         precio_base: formEdicion.precio_base,
         estado: formEdicion.estado,
+        // Al salir de departamento se envían nulls para limpiar la unidad.
+        piso: esDepto ? String(formEdicion.piso ?? '').trim() || null : null,
+        numero_depto: esDepto ? String(formEdicion.numero_depto ?? '').trim() || null : null,
+        torre: esDepto && String(formEdicion.torre ?? '').trim() ? String(formEdicion.torre).trim() : null,
+        expensas: esDepto && String(formEdicion.expensas ?? '').trim() ? String(formEdicion.expensas).trim() : null,
       });
       cerrarEdicion();
       await cargarPropiedades();
@@ -355,6 +406,65 @@ export default function PropiedadesPage() {
             </select>
             {errores.tipo && <p className="text-xs text-red-500 mt-1">{errores.tipo}</p>}
           </label>
+          {esDepartamento(formulario.tipo) && (
+            <fieldset className="grid gap-3 rounded-lg border border-emerald-300/60 bg-emerald-50/60 p-3 dark:border-emerald-800/60 dark:bg-emerald-950/30">
+              <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
+                Datos del Departamento
+              </legend>
+              <label>
+                Piso *
+                <input
+                  type="text"
+                  value={formulario.piso}
+                  onChange={actualizarCampo('piso')}
+                  placeholder="Ej: 4, PB, 12"
+                  maxLength={10}
+                  aria-invalid={!!errores.piso}
+                  className={claseCampoPropiedad(!!errores.piso)}
+                />
+                {errores.piso && <p className="text-xs text-red-500 mt-1">{errores.piso}</p>}
+              </label>
+              <label>
+                Departamento / Unidad *
+                <input
+                  type="text"
+                  value={formulario.numero_depto}
+                  onChange={actualizarCampo('numero_depto')}
+                  placeholder="Ej: A, 4B, 02"
+                  maxLength={10}
+                  aria-invalid={!!errores.numero_depto}
+                  className={claseCampoPropiedad(!!errores.numero_depto)}
+                />
+                {errores.numero_depto && <p className="text-xs text-red-500 mt-1">{errores.numero_depto}</p>}
+              </label>
+              <label>
+                Torre (opcional)
+                <input
+                  type="text"
+                  value={formulario.torre}
+                  onChange={actualizarCampo('torre')}
+                  placeholder="Ej: Torre Norte"
+                  maxLength={50}
+                  aria-invalid={!!errores.torre}
+                  className={claseCampoPropiedad(!!errores.torre)}
+                />
+                {errores.torre && <p className="text-xs text-red-500 mt-1">{errores.torre}</p>}
+              </label>
+              <label>
+                Expensas (opcional)
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={formulario.expensas}
+                  onChange={actualizarCampo('expensas')}
+                  placeholder="Ej: 25000.00"
+                  aria-invalid={!!errores.expensas}
+                  className={claseCampoPropiedad(!!errores.expensas)}
+                />
+                {errores.expensas && <p className="text-xs text-red-500 mt-1">{errores.expensas}</p>}
+              </label>
+            </fieldset>
+          )}
           <label>
             Precio base
             <input
@@ -465,7 +575,7 @@ export default function PropiedadesPage() {
                   {propiedadesFiltradas.map((propiedad) => (
                     <tr key={propiedad.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
                       <td className="px-4 py-3">
-                        <p className="font-semibold text-gray-900 dark:text-slate-100">{propiedad.direccion}</p>
+                        <p className="font-semibold text-gray-900 dark:text-slate-100">{formatearDireccionCompleta(propiedad)}</p>
                         <p className="text-xs text-gray-500 dark:text-slate-400">ID #{propiedad.id}</p>
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-center">
@@ -497,7 +607,7 @@ export default function PropiedadesPage() {
                 <div key={propiedad.id} className="rounded-lg border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 p-3 shadow-sm">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <p className="font-semibold text-gray-900 dark:text-slate-100">{propiedad.direccion}</p>
+                      <p className="font-semibold text-gray-900 dark:text-slate-100">{formatearDireccionCompleta(propiedad)}</p>
                       <p className="text-xs text-gray-500 dark:text-slate-400">
                         {[propiedad.tipo, `ID #${propiedad.id}`].filter(Boolean).join(' · ')}
                       </p>
@@ -554,6 +664,65 @@ export default function PropiedadesPage() {
               </select>
               {erroresEdicion.tipo && <p className="text-xs text-red-500 mt-1">{erroresEdicion.tipo}</p>}
             </label>
+            {esDepartamento(formEdicion.tipo) && (
+              <fieldset className="grid gap-3 rounded-lg border border-emerald-300/60 bg-emerald-50/60 p-3 dark:border-emerald-800/60 dark:bg-emerald-950/30">
+                <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
+                  Datos del Departamento
+                </legend>
+                <label>
+                  Piso *
+                  <input
+                    type="text"
+                    value={formEdicion.piso}
+                    onChange={actualizarCampoEdicion('piso')}
+                    placeholder="Ej: 4, PB, 12"
+                    maxLength={10}
+                    aria-invalid={!!erroresEdicion.piso}
+                    className={claseCampoPropiedad(!!erroresEdicion.piso)}
+                  />
+                  {erroresEdicion.piso && <p className="text-xs text-red-500 mt-1">{erroresEdicion.piso}</p>}
+                </label>
+                <label>
+                  Departamento / Unidad *
+                  <input
+                    type="text"
+                    value={formEdicion.numero_depto}
+                    onChange={actualizarCampoEdicion('numero_depto')}
+                    placeholder="Ej: A, 4B, 02"
+                    maxLength={10}
+                    aria-invalid={!!erroresEdicion.numero_depto}
+                    className={claseCampoPropiedad(!!erroresEdicion.numero_depto)}
+                  />
+                  {erroresEdicion.numero_depto && <p className="text-xs text-red-500 mt-1">{erroresEdicion.numero_depto}</p>}
+                </label>
+                <label>
+                  Torre (opcional)
+                  <input
+                    type="text"
+                    value={formEdicion.torre}
+                    onChange={actualizarCampoEdicion('torre')}
+                    placeholder="Ej: Torre Norte"
+                    maxLength={50}
+                    aria-invalid={!!erroresEdicion.torre}
+                    className={claseCampoPropiedad(!!erroresEdicion.torre)}
+                  />
+                  {erroresEdicion.torre && <p className="text-xs text-red-500 mt-1">{erroresEdicion.torre}</p>}
+                </label>
+                <label>
+                  Expensas (opcional)
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={formEdicion.expensas}
+                    onChange={actualizarCampoEdicion('expensas')}
+                    placeholder="Ej: 25000.00"
+                    aria-invalid={!!erroresEdicion.expensas}
+                    className={claseCampoPropiedad(!!erroresEdicion.expensas)}
+                  />
+                  {erroresEdicion.expensas && <p className="text-xs text-red-500 mt-1">{erroresEdicion.expensas}</p>}
+                </label>
+              </fieldset>
+            )}
             <label>
               Precio base
               <input

@@ -5,6 +5,7 @@ import { getInquilinos } from '../api/inquilinoService';
 import { getPropiedades } from '../api/propiedadService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import ModalAlerta from '../components/ModalAlerta.jsx';
+import { formatearDireccionCompleta } from '../utils/propiedades.js';
 
 const valoresIniciales = {
   propiedad_id: '',
@@ -108,6 +109,9 @@ export default function ContratosPage() {
   const [descartePendiente, setDescartePendiente] = useState(false);
   const [busquedaContrato, setBusquedaContrato] = useState('');
   const [filtroEstado, setFiltroEstado] = useState('todos');
+  // Indica si el monto actual proviene del autocompletado (precio base).
+  // Se apaga ante edición manual para respetar el valor del usuario.
+  const [montoSugerido, setMontoSugerido] = useState(false);
 
   const cargarDatos = async () => {
     try {
@@ -141,6 +145,27 @@ export default function ContratosPage() {
     let valor = evento.target.value;
     if (campo === 'monto_mensual' || campo === 'porcentaje_mora_diaria') valor = filtrarMontoPositivo(valor);
     if (campo === 'dia_pago') valor = filtrarDiaPago(valor);
+    // Autorrelleno reactivo: al elegir propiedad se sugiere su precio base
+    // como monto mensual; al deseleccionar se limpia al placeholder.
+    if (campo === 'propiedad_id') {
+      const propiedad = propiedadPorId[valor];
+      const precio = propiedad?.precio_base ?? propiedad?.precio;
+      const sugerencia = valor !== '' && precio !== null && precio !== undefined && String(precio) !== ''
+        ? String(precio)
+        : '';
+      setFormulario((previo) => ({ ...previo, propiedad_id: valor, monto_mensual: sugerencia }));
+      setMontoSugerido(sugerencia !== '');
+      setErrores((previo) => {
+        if (!previo.propiedad_id && !previo.monto_mensual) return previo;
+        const copia = { ...previo };
+        delete copia.propiedad_id;
+        delete copia.monto_mensual;
+        return copia;
+      });
+      return;
+    }
+    // Edición manual del monto: respetar el valor (apaga la sugerencia).
+    if (campo === 'monto_mensual') setMontoSugerido(false);
     setFormulario((previo) => ({ ...previo, [campo]: valor }));
     setErrores((previo) => {
       if (!previo[campo]) return previo;
@@ -155,6 +180,7 @@ export default function ContratosPage() {
     setFormulario(valoresIniciales);
     setErrorFormulario(null);
     setErrores({});
+    setMontoSugerido(false);
   };
 
   const hayCambiosCreacion =
@@ -302,7 +328,7 @@ export default function ContratosPage() {
 
   const direccionPropiedad = (contrato) => {
     const propiedad = propiedadPorId[contrato.propiedad_id];
-    return propiedad ? propiedad.direccion : `ID ${contrato.propiedad_id}`;
+    return propiedad ? formatearDireccionCompleta(propiedad) : `ID ${contrato.propiedad_id}`;
   };
 
   const dniInquilino = (contrato) => inquilinoPorId[contrato.inquilino_id]?.dni ?? '—';
@@ -322,6 +348,7 @@ export default function ContratosPage() {
         inquilino ? `${inquilino.nombre} ${inquilino.apellido}` : '',
         inquilino?.dni,
         propiedad?.direccion,
+        propiedad ? formatearDireccionCompleta(propiedad) : '',
         String(contrato.id),
       ];
       return campos.some((campo) => String(campo ?? '').toLowerCase().includes(texto));
@@ -413,7 +440,7 @@ export default function ContratosPage() {
               <option value="">Seleccionar...</option>
               {propiedadesDisponibles.map((propiedad) => (
                 <option key={propiedad.id} value={propiedad.id}>
-                  {propiedad.direccion} (${propiedad.precio_base})
+                  {formatearDireccionCompleta(propiedad)} (${propiedad.precio_base})
                 </option>
               ))}
             </select>
@@ -469,6 +496,11 @@ export default function ContratosPage() {
               aria-invalid={!!errores.monto_mensual}
               className={claseCampoContrato(!!errores.monto_mensual)}
             />
+            {montoSugerido && formulario.propiedad_id && !errores.monto_mensual && (
+              <p className="text-xs text-slate-500 mt-1 dark:text-slate-400">
+                Autocompletado desde el precio base de la propiedad. Podés editarlo por acuerdos o descuentos.
+              </p>
+            )}
             {errores.monto_mensual && <p className="text-xs text-red-500 mt-1">{errores.monto_mensual}</p>}
           </label>
           <div className="grid grid-cols-2 gap-3">

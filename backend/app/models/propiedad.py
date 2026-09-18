@@ -15,6 +15,11 @@ class Propiedad(db.Model):
     tipo = db.Column(db.String(50), nullable=True)
     precio_base = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     estado = db.Column(db.String(20), nullable=False, default="disponible")
+    # Datos específicos de unidad (solo aplican si tipo == 'departamento').
+    piso = db.Column(db.String(10), nullable=True)
+    numero_depto = db.Column(db.String(10), nullable=True)
+    torre = db.Column(db.String(50), nullable=True)
+    expensas = db.Column(db.Numeric(12, 2), nullable=True)
     fecha_creacion = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
     # Relación uno a muchos con contratos.
@@ -32,5 +37,9 @@ class Propiedad(db.Model):
             "tipo": self.tipo,
             "precio_base": float(self.precio_base) if self.precio_base is not None else None,
             "estado": self.estado,
+            "piso": self.piso,
+            "numero_depto": self.numero_depto,
+            "torre": self.torre,
+            "expensas": float(self.expensas) if self.expensas is not None else None,
             "fecha_creacion": self.fecha_creacion.isoformat() if self.fecha_creacion else None,
         }
