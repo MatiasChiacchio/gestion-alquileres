@@ -25,7 +25,9 @@ def _cuerpo_json():
 @pago_bp.route("/", methods=["GET"])
 @jwt_required
 def listar_pagos():
-    """Lista pagos con filtros opcionales ?contrato_id= y ?periodo= (YYYY-MM)."""
+    """Lista pagos con filtros opcionales ?contrato_id=, ?periodo= (YYYY-MM)
+    o ?mes= (1-12) combinado con ?anio= (YYYY). Si se envía periodo,
+    tiene prioridad sobre mes/anio."""
     contrato_id = request.args.get("contrato_id")
     if contrato_id is not None and contrato_id != "":
         try:
@@ -35,6 +37,18 @@ def listar_pagos():
     else:
         contrato_id = None
     periodo = request.args.get("periodo") or None
+    if periodo is None:
+        mes = request.args.get("mes")
+        anio = request.args.get("anio")
+        if mes is not None or anio is not None:
+            try:
+                mes_entero = int(mes)
+                anio_entero = int(anio)
+            except (TypeError, ValueError):
+                return jsonify({"error": "Los parámetros 'mes' (1-12) y 'anio' (YYYY) deben ser enteros."}), 400
+            if not 1 <= mes_entero <= 12 or not 2000 <= anio_entero <= 2100:
+                return jsonify({"error": "Los parámetros 'mes' (1-12) y 'anio' (2000-2100) están fuera de rango."}), 400
+            periodo = f"{anio_entero:04d}-{mes_entero:02d}"
     try:
         pagos = pago_service.listar_pagos(contrato_id=contrato_id, periodo=periodo)
         return jsonify({"data": [p.to_dict() for p in pagos]}), 200

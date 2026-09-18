@@ -1,8 +1,16 @@
 import api from './client';
 
-// Trae la lista de pagos desde Flask
-export const getPagos = async () => {
-  const response = await api.get('/pagos/');
+// Trae la lista de pagos desde Flask, con filtros opcionales del servidor:
+// { periodo: 'YYYY-MM' } o { mes: 1-12, anio: YYYY } y/o { contrato_id }.
+export const getPagos = async (filtros = {}) => {
+  const params = {};
+  if (filtros.periodo) params.periodo = filtros.periodo;
+  else {
+    if (filtros.mes) params.mes = filtros.mes;
+    if (filtros.anio) params.anio = filtros.anio;
+  }
+  if (filtros.contrato_id) params.contrato_id = filtros.contrato_id;
+  const response = await api.get('/pagos/', { params });
   return response.data.data;
 };
 

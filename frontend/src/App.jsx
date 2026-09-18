@@ -9,6 +9,7 @@ import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import InquilinosPage from './pages/InquilinosPage';
 import LoginPage from './pages/LoginPage';
 import NotFoundPage from './pages/NotFoundPage';
+import PagosHistorialPage from './pages/PagosHistorialPage';
 import PagosPage from './pages/PagosPage';
 import PropiedadesPage from './pages/PropiedadesPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
@@ -34,6 +35,7 @@ function App() {
             <Route path="/propiedades" element={<PropiedadesPage />} />
             <Route path="/inquilinos" element={<InquilinosPage />} />
             <Route path="/contratos" element={<ContratosPage />} />
+            <Route path="/pagos/historial" element={<PagosHistorialPage />} />
             <Route path="/pagos" element={<PagosPage />} />
             <Route
               path="/usuarios"
