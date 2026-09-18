@@ -413,25 +413,60 @@ export default function PagosPage() {
             <p className="m-0 text-sm text-slate-500 dark:text-slate-400">Consultando saldo del período...</p>
           )}
           {!cargandoSaldo && saldoVisible && Number(saldoVisible.saldo_restante) > 0 && (
-            <div className="rounded-lg border border-sky-800/60 bg-sky-950/40 p-3 text-sm text-slate-800 dark:text-slate-200">
-              <p className="m-0"><strong>Canon pactado:</strong> ${formatoMoneda(saldoVisible.canon_pactado)}</p>
-              <p className="m-0"><strong>Ya abonado:</strong> ${formatoMoneda(saldoVisible.total_abonado)}</p>
-              <p className="m-0"><strong>Saldo pendiente:</strong> ${formatoMoneda(saldoVisible.saldo_restante)}</p>
-            </div>
+            <section
+              aria-live="polite"
+              aria-label={`Resumen del período ${periodoLegible(saldoVisible.periodo)}`}
+              className="rounded-xl border border-slate-200 dark:border-slate-700/50 bg-slate-50 dark:bg-slate-950/60 p-3 text-sm text-slate-800 dark:text-slate-200"
+            >
+              <h3 className="m-0 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Resumen del Período · {periodoLegible(saldoVisible.periodo)}
+              </h3>
+              <dl className="m-0 mt-2 space-y-1.5">
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-slate-600 dark:text-slate-400">Alquiler mensual</dt>
+                  <dd className="m-0 font-medium tabular-nums">${formatoMoneda(saldoVisible.canon_pactado)}</dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-slate-600 dark:text-slate-400">Ya pagado</dt>
+                  <dd className="m-0 font-medium tabular-nums text-emerald-600 dark:text-emerald-400">
+                    −${formatoMoneda(saldoVisible.total_abonado)}
+                  </dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-2 border-t border-slate-200 dark:border-slate-700/50 pt-1.5">
+                  <dt className="font-semibold">Saldo pendiente</dt>
+                  <dd className="m-0 font-semibold tabular-nums">${formatoMoneda(saldoVisible.saldo_restante)}</dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-slate-600 dark:text-slate-400">Recargo por mora</dt>
+                  <dd className="m-0 tabular-nums">
+                    {Number(saldoVisible.dias_retraso) > 0 && Number(saldoVisible.interes_estimado) > 0 ? (
+                      <span className="font-medium text-rose-600 dark:text-rose-400">
+                        +${formatoMoneda(saldoVisible.interes_estimado)}{' '}
+                        <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+                          ({saldoVisible.dias_retraso} d · {saldoVisible.porcentaje_mora_diaria ?? 0}% diario)
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="font-medium text-emerald-600 dark:text-emerald-400">Sin recargos</span>
+                    )}
+                  </dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-2 border-t border-slate-200 dark:border-slate-700/50 pt-1.5">
+                  <dt className="font-bold">Total a liquidar hoy</dt>
+                  <dd className="m-0 text-lg font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                    ${formatoMoneda(saldoVisible.total_estimado)}
+                  </dd>
+                </div>
+              </dl>
+              <p className="m-0 mt-2 text-xs text-slate-500 dark:text-slate-400">
+                Vencimiento original: {formatearFecha(saldoVisible.fecha_vencimiento)}
+              </p>
+            </section>
           )}
           {!cargandoSaldo && saldoVisible && Number(saldoVisible.saldo_restante) <= 0 && (
             <p role="alert" className="m-0 text-sm text-rose-400">
               El período {saldoVisible.periodo} ya se encuentra totalmente saldado.
             </p>
-          )}
-          {!cargandoSaldo && saldoVisible && (
-            <div className={`rounded-lg border p-3 text-sm ${Number(saldoVisible.dias_retraso) > 0 ? 'border-amber-800/60 bg-amber-950/40 text-slate-800 dark:text-slate-200' : 'border-slate-200 dark:border-slate-800/80 bg-slate-100/80 dark:bg-slate-950/50 text-slate-800 dark:text-slate-200'}`}>
-              <p className="m-0"><strong>Monto alquiler (saldo):</strong> ${formatoMoneda(saldoVisible.saldo_restante)}</p>
-              <p className="m-0"><strong>Vencimiento:</strong> {formatearFecha(saldoVisible.fecha_vencimiento)} (día {saldoVisible.dia_pago ?? 10})</p>
-              <p className="m-0"><strong>Días de atraso:</strong> {saldoVisible.dias_retraso ?? 0}</p>
-              <p className="m-0"><strong>Recargo por mora ({saldoVisible.porcentaje_mora_diaria ?? 0}% diario):</strong> ${formatoMoneda(saldoVisible.interes_estimado)}</p>
-              <p className="m-0"><strong>Total a cobrar (estimado):</strong> ${formatoMoneda(saldoVisible.total_estimado)}</p>
-            </div>
           )}
           {errorFormulario && (
             <p role="alert" className="m-0 text-sm text-rose-400">{errorFormulario}</p>
