@@ -6,13 +6,22 @@ importaciones circulares: los blueprints importan desde aquí, nunca desde
 """
 import logging
 
+from flask import request
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 
 limiter = Limiter(
     key_func=get_remote_address,
-    default_limits=["200 per day", "50 per hour"],
+    # Cuotas holgadas para desarrollo local (StrictMode + pre-flights paralelos).
+    # Los endpoints sensibles conservan sus límites estrictos por ruta.
+    default_limits=["2000 per day", "500 per hour", "120 per minute"],
     storage_uri="memory://",
 )
+
+
+@limiter.request_filter
+def _ignorar_preflight_cors() -> bool:
+    """Los pre-flight CORS nunca consumen cuota ni son bloqueados."""
+    return request.method == "OPTIONS"
 
 security_logger = logging.getLogger("gestion_alquileres.security")
