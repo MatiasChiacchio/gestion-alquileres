@@ -84,12 +84,42 @@ def fecha_vencimiento_periodo(periodo: str, dia_pago) -> date:
     return date(anio, mes, min(max(dia, 1), monthrange(anio, mes)[1]))
 
 
+def _fecha_inicio_contrato(contrato) -> date | None:
+    """Normaliza la fecha_inicio del contrato a date (sin desfases de zona).
+
+    Acepta date, datetime o cadena YYYY-MM-DD; retorna None si no hay
+    un valor interpretable.
+    """
+    inicio = getattr(contrato, "fecha_inicio", None)
+    if inicio is None:
+        return None
+    if isinstance(inicio, datetime):
+        return inicio.date()
+    if isinstance(inicio, date):
+        return inicio
+    if isinstance(inicio, str):
+        try:
+            return datetime.strptime(inicio.strip(), "%Y-%m-%d").date()
+        except ValueError:
+            return None
+    return None
+
+
 def calcular_mora(contrato: Contrato, periodo: str, fecha_liquidacion: date) -> dict:
     """Días de atraso e interés punitorio del período a la fecha dada.
 
     interes = base * (tasa / 100) * días, con Decimal y redondeo bancario.
+
+    El vencimiento efectivo nunca es anterior a la fecha_inicio del
+    contrato: si el nominal (día de pago del mes) cae antes del inicio
+    —ej. alta el día 18 con día de pago 10—, se toma la fecha_inicio
+    como gracia del primer cobro y no se genera mora retroactiva. El
+    ciclo formal con día de pago rige desde el mes siguiente.
     """
     vencimiento = fecha_vencimiento_periodo(periodo, getattr(contrato, "dia_pago", None))
+    inicio = _fecha_inicio_contrato(contrato)
+    if inicio is not None and vencimiento < inicio:
+        vencimiento = inicio
     dias_retraso = max(0, (fecha_liquidacion - vencimiento).days)
     tasa = Decimal(str(getattr(contrato, "porcentaje_mora_diaria", 0) or 0))
     return {
@@ -211,6 +241,10 @@ def listar_cobros_pendientes(periodo: str | None = None) -> dict:
     )
     pendientes = []
     for contrato in contratos:
+        # El contrato aún no existía en el período evaluado: no genera cobro.
+        inicio = _fecha_inicio_contrato(contrato)
+        if inicio is not None and periodo_normalizado < inicio.strftime("%Y-%m"):
+            continue
         canon_base = Decimal(str(contrato.monto_mensual))
         pagos_base = _total_abonado_periodo(contrato.id, periodo_normalizado)
         saldo_pendiente = canon_base - pagos_base
