@@ -6,6 +6,7 @@ import { getContratos } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { getPagos } from '../api/pagoService';
 import { getPropiedades } from '../api/propiedadService';
+import { useAuth } from '../context/AuthContext.jsx';
 
 const mesActualLocal = () => {
   const ahora = new Date();
@@ -34,6 +35,7 @@ const claseInsigniaContrato = (estado) => {
 
 export default function DashboardPage() {
   const navigate = useNavigate();
+  const { isOperador } = useAuth();
   const [propiedades, setPropiedades] = useState([]);
   const [inquilinos, setInquilinos] = useState([]);
   const [contratos, setContratos] = useState([]);
@@ -188,8 +190,8 @@ export default function DashboardPage() {
   if (cargando) {
     return (
       <div className="w-full max-w-none px-4 py-6 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {[0, 1, 2, 3].map((i) => (
+        <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${isOperador ? 'lg:grid-cols-2' : 'lg:grid-cols-4'}`}>
+          {(isOperador ? [0, 1] : [0, 1, 2, 3]).map((i) => (
             <div key={i} className="animate-pulse rounded-xl bg-white dark:bg-slate-900 p-5 shadow">
               <div className="h-4 w-1/2 rounded bg-slate-200 dark:bg-slate-800" />
               <div className="mt-3 h-8 w-3/4 rounded bg-slate-200 dark:bg-slate-800" />
@@ -219,6 +221,8 @@ export default function DashboardPage() {
       fondoIcono: 'bg-emerald-100 dark:bg-emerald-500/15',
       textoIcono: 'text-emerald-700 dark:text-emerald-400',
       detalle: `${cobrosMes.length} cobros del mes`,
+      // Métrica macroeconómica: solo visible para ADMIN.
+      soloAdmin: true,
     },
     {
       titulo: 'Ocupación',
@@ -246,8 +250,14 @@ export default function DashboardPage() {
         estadoFinanciero.parcialesMes === 0
           ? 'Sin saldos parciales'
           : `Pendiente ${formatoMoneda(estadoFinanciero.pendienteMes)}`,
+      // Agregado monetario global: solo visible para ADMIN.
+      soloAdmin: true,
     },
   ];
+
+  // El operador es puramente operativo: ve gestión (ocupación, contratos,
+  // alertas, últimos cobros) pero no métricas de recaudación.
+  const tarjetasVisibles = isOperador ? tarjetas.filter((t) => !t.soloAdmin) : tarjetas;
 
   return (
     <div className="w-full max-w-none space-y-6 px-4 py-6 sm:px-6 lg:px-8">
@@ -256,8 +266,8 @@ export default function DashboardPage() {
         <p className="text-sm text-slate-500 dark:text-slate-400">Resumen general de gestión y métricas del período actual ({mesActual})</p>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-4">
-        {tarjetas.map(({ titulo, valor, icono: Icono, fondoIcono, textoIcono, detalle }) => (
+      <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 ${tarjetasVisibles.length > 2 ? 'lg:grid-cols-4' : 'lg:grid-cols-2'}`}>
+        {tarjetasVisibles.map(({ titulo, valor, icono: Icono, fondoIcono, textoIcono, detalle }) => (
           <div key={titulo} className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 p-5 shadow-sm">
             <div className="flex items-center gap-3">
               <span className={`rounded-lg p-2 ${fondoIcono}`}>
