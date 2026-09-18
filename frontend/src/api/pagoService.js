@@ -26,6 +26,19 @@ export const updatePago = async (id, data) => {
   return response.data.data;
 };
 
+// Bandeja operativa: cobros pendientes del período (contratos activos con saldo).
+// Acepta { periodo: 'YYYY-MM' } o { mes, anio }; sin filtros usa el mes corriente.
+export const getCobrosPendientes = async (filtros = {}) => {
+  const params = {};
+  if (filtros.periodo) params.periodo = filtros.periodo;
+  else {
+    if (filtros.mes) params.mes = filtros.mes;
+    if (filtros.anio) params.anio = filtros.anio;
+  }
+  const response = await api.get('/cobros/pendientes', { params });
+  return response.data.data;
+};
+
 // Elimina un registro de pago en Flask
 export const deletePago = async (id) => {
   const response = await api.delete(`/pagos/${id}`);

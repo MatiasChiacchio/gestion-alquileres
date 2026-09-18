@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Edit, Search, Trash2, X } from 'lucide-react';
 import { createPropiedad, deletePropiedad, getPropiedades, updatePropiedad } from '../api/propiedadService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
+import ModalAlerta from '../components/ModalAlerta.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
 const valoresIniciales = { direccion: '', tipo: '', precio_base: '' };
@@ -40,6 +41,7 @@ export default function PropiedadesPage() {
   const [propiedades, setPropiedades] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
+  const [alerta, setAlerta] = useState(null);
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
   const [formulario, setFormulario] = useState(valoresIniciales);
   const [guardando, setGuardando] = useState(false);
@@ -292,14 +294,17 @@ export default function PropiedadesPage() {
     if (!propiedadAEliminar) return;
     try {
       setEliminandoId(propiedadAEliminar.id);
-      setError(null);
       await deletePropiedad(propiedadAEliminar.id);
       setPropiedadAEliminar(null);
       await cargarPropiedades();
     } catch (err) {
       console.error('Error al eliminar propiedad:', err);
       const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
-      setError(mensajeBackend || 'No se pudo eliminar la propiedad. Intentá de nuevo.');
+      setPropiedadAEliminar(null);
+      setAlerta({
+        titulo: 'No se puede eliminar la propiedad',
+        mensaje: mensajeBackend || 'No se pudo eliminar la propiedad. Intentá de nuevo.',
+      });
     } finally {
       setEliminandoId(null);
     }
@@ -632,6 +637,13 @@ export default function PropiedadesPage() {
         loading={guardandoEdicion}
         onConfirm={ejecutarActualizacionEdicion}
         onClose={() => { if (!guardandoEdicion) setConfirmarGuardadoEdicion(false); }}
+      />
+
+      <ModalAlerta
+        isOpen={!!alerta}
+        titulo={alerta?.titulo}
+        mensaje={alerta?.mensaje}
+        onClose={() => setAlerta(null)}
       />
     </div>
   );

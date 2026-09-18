@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Edit, MessageCircle, Search, Trash2, X } from 'lucide-react';
 import { createInquilino, deleteInquilino, getInquilinos, updateInquilino } from '../api/inquilinoService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
+import ModalAlerta from '../components/ModalAlerta.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
 const valoresIniciales = { nombre: '', apellido: '', dni: '', email: '', telefono: '' };
@@ -39,6 +40,7 @@ export default function InquilinosPage() {
   const [inquilinos, setInquilinos] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
+  const [alerta, setAlerta] = useState(null);
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
   const [formulario, setFormulario] = useState(valoresIniciales);
   const [guardando, setGuardando] = useState(false);
@@ -291,14 +293,17 @@ export default function InquilinosPage() {
     if (!inquilinoAEliminar) return;
     try {
       setEliminandoId(inquilinoAEliminar.id);
-      setError(null);
       await deleteInquilino(inquilinoAEliminar.id);
       setInquilinoAEliminar(null);
       await cargarInquilinos();
     } catch (err) {
       console.error('Error al eliminar inquilino:', err);
       const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
-      setError(mensajeBackend || 'No se pudo eliminar el inquilino. Intentá de nuevo.');
+      setInquilinoAEliminar(null);
+      setAlerta({
+        titulo: 'No se puede eliminar el inquilino',
+        mensaje: mensajeBackend || 'No se pudo eliminar el inquilino. Intentá de nuevo.',
+      });
     } finally {
       setEliminandoId(null);
     }
@@ -622,6 +627,13 @@ export default function InquilinosPage() {
         loading={guardandoEdicion}
         onConfirm={ejecutarActualizacionEdicion}
         onClose={() => { if (!guardandoEdicion) setConfirmarGuardadoEdicion(false); }}
+      />
+
+      <ModalAlerta
+        isOpen={!!alerta}
+        titulo={alerta?.titulo}
+        mensaje={alerta?.mensaje}
+        onClose={() => setAlerta(null)}
       />
     </div>
   );

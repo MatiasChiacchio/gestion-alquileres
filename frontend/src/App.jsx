@@ -37,6 +37,7 @@ function App() {
             <Route path="/contratos" element={<ContratosPage />} />
             <Route path="/pagos/historial" element={<PagosHistorialPage />} />
             <Route path="/pagos" element={<PagosPage />} />
+            <Route path="/cobros" element={<PagosPage />} />
             <Route
               path="/usuarios"
               element={

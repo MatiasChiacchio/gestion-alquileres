@@ -190,6 +190,68 @@ def obtener_estado_saldo(contrato_id: int, periodo: str) -> dict:
     }
 
 
+def periodo_corriente() -> str:
+    """Retorna el período actual en formato YYYY-MM según la fecha del sistema."""
+    hoy = date.today()
+    return f"{hoy.year:04d}-{hoy.month:02d}"
+
+
+def listar_cobros_pendientes(periodo: str | None = None) -> dict:
+    """Bandeja operativa de cobranzas del período (contratos activos con saldo).
+
+    Para cada contrato activo calcula canon base, pagos base ya registrados,
+    saldo_pendiente = max(0, canon - pagos_base) y, si hay saldo, estima
+    días de mora e interés punitorio a la fecha actual. Solo retorna filas
+    con saldo_pendiente > 0. No persiste nada; reutiliza RF05 y mora Decimal.
+    """
+    periodo_normalizado = _validar_periodo(periodo) if periodo else periodo_corriente()
+    hoy = date.today()
+    contratos = (
+        Contrato.query.filter_by(estado="activo").order_by(Contrato.id.asc()).all()
+    )
+    pendientes = []
+    for contrato in contratos:
+        canon_base = Decimal(str(contrato.monto_mensual))
+        pagos_base = _total_abonado_periodo(contrato.id, periodo_normalizado)
+        saldo_pendiente = canon_base - pagos_base
+        if saldo_pendiente <= Decimal("0.00"):
+            continue
+        mora = calcular_mora(contrato, periodo_normalizado, hoy)
+        interes_estimado = _interes_mora(
+            saldo_pendiente, mora["tasa_mora_diaria"], mora["dias_retraso"]
+        )
+        inquilino = contrato.inquilino
+        propiedad = contrato.propiedad
+        nombre_inquilino = (
+            f"{inquilino.nombre} {inquilino.apellido}".strip()
+            if inquilino is not None
+            else f"Inquilino {contrato.inquilino_id}"
+        )
+        pendientes.append(
+            {
+                "contrato_id": contrato.id,
+                "periodo": periodo_normalizado,
+                "inquilino_id": contrato.inquilino_id,
+                "inquilino_nombre": nombre_inquilino,
+                "inquilino_telefono": inquilino.telefono if inquilino is not None else None,
+                "propiedad_id": contrato.propiedad_id,
+                "propiedad_direccion": propiedad.direccion
+                if propiedad is not None
+                else f"Propiedad {contrato.propiedad_id}",
+                "dia_pago": int(contrato.dia_pago or 10),
+                "fecha_vencimiento": mora["fecha_vencimiento"].isoformat(),
+                "canon_base": float(canon_base),
+                "total_abonado_base": float(pagos_base),
+                "saldo_pendiente": float(saldo_pendiente),
+                "dias_retraso": mora["dias_retraso"],
+                "porcentaje_mora_diaria": float(mora["tasa_mora_diaria"]),
+                "interes_mora_estimado": float(interes_estimado),
+                "total_estimado": float(saldo_pendiente + interes_estimado),
+            }
+        )
+    return {"periodo": periodo_normalizado, "pendientes": pendientes}
+
+
 def obtener_pago_por_id(pago_id: int) -> Pago:
     """Obtiene un pago por id o lanza ValueError si no existe."""
     pago = db.session.get(Pago, pago_id)

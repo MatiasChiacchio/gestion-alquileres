@@ -10,7 +10,7 @@ const enlaces = [
   { ruta: '/propiedades', etiqueta: 'Propiedades', icono: Building2 },
   { ruta: '/inquilinos', etiqueta: 'Inquilinos', icono: Users },
   { ruta: '/contratos', etiqueta: 'Contratos', icono: FileText },
-  { ruta: '/pagos', etiqueta: 'Pagos', icono: Banknote },
+  { ruta: '/pagos', etiqueta: 'Cobros', icono: Banknote },
 ];
 
 const claseEnlace = ({ isActive }) =>

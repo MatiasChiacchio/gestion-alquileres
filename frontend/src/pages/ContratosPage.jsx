@@ -4,6 +4,7 @@ import { cambiarEstadoContrato, createContrato, getContratos, renovarContrato } 
 import { getInquilinos } from '../api/inquilinoService';
 import { getPropiedades } from '../api/propiedadService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
+import ModalAlerta from '../components/ModalAlerta.jsx';
 
 const valoresIniciales = {
   propiedad_id: '',
@@ -85,6 +86,7 @@ export default function ContratosPage() {
   const [inquilinos, setInquilinos] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
+  const [alerta, setAlerta] = useState(null);
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
   const [formulario, setFormulario] = useState(valoresIniciales);
   const [guardando, setGuardando] = useState(false);
@@ -277,14 +279,17 @@ export default function ContratosPage() {
     const accion = nuevoEstado === 'finalizado' ? 'Finalizar' : 'Rescindir';
     try {
       setAccionandoId(contrato.id);
-      setError(null);
       await cambiarEstadoContrato(contrato.id, nuevoEstado);
       setContratoPendiente(null);
       await cargarDatos();
     } catch (err) {
       console.error(`Error al ${accion.toLowerCase()} contrato:`, err);
       const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
-      setError(mensajeBackend || `No se pudo ${accion.toLowerCase()} el contrato. Intentá de nuevo.`);
+      setContratoPendiente(null);
+      setAlerta({
+        titulo: `No se puede ${accion.toLowerCase()} el contrato`,
+        mensaje: mensajeBackend || `No se pudo ${accion.toLowerCase()} el contrato. Intentá de nuevo.`,
+      });
     } finally {
       setAccionandoId(null);
     }
@@ -765,6 +770,13 @@ export default function ContratosPage() {
         variant="warning"
         onConfirm={() => { cerrarFormulario(); setDescartePendiente(false); }}
         onClose={() => setDescartePendiente(false)}
+      />
+
+      <ModalAlerta
+        isOpen={!!alerta}
+        titulo={alerta?.titulo}
+        mensaje={alerta?.mensaje}
+        onClose={() => setAlerta(null)}
       />
     </div>
   );

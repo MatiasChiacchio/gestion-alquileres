@@ -8,6 +8,7 @@ import {
   validarPago,
 } from '../utils/pagos.js';
 import ConfirmModal from './ConfirmModal.jsx';
+import ModalAlerta from './ModalAlerta.jsx';
 
 // Modal de edición de pago compartido (mes en curso e historial).
 // Props: pago (registro a editar), onClose, onGuardado (refrescar listas).
@@ -19,7 +20,7 @@ export default function ModalEditarPago({ pago, onClose, onGuardado }) {
     medio_pago: pago.medio_pago ?? '',
   });
   const [errores, setErrores] = useState({});
-  const [error, setError] = useState(null);
+  const [alerta, setAlerta] = useState(null);
   const [guardando, setGuardando] = useState(false);
   const [confirmarGuardado, setConfirmarGuardado] = useState(false);
   const [descartePendiente, setDescartePendiente] = useState(false);
@@ -49,7 +50,7 @@ export default function ModalEditarPago({ pago, onClose, onGuardado }) {
 
   const manejarEnvio = (evento) => {
     evento.preventDefault();
-    setError(null);
+    setAlerta(null);
     const fallos = validarPago({ ...formulario, contrato_id: pago.contrato_id ?? 'edicion' });
     if (fallos.contrato_id) delete fallos.contrato_id;
     setErrores(fallos);
@@ -58,7 +59,7 @@ export default function ModalEditarPago({ pago, onClose, onGuardado }) {
   };
 
   const ejecutarActualizacion = async () => {
-    setError(null);
+    setAlerta(null);
     try {
       setGuardando(true);
       await updatePago(pago.id, {
@@ -71,7 +72,10 @@ export default function ModalEditarPago({ pago, onClose, onGuardado }) {
     } catch (err) {
       console.error('Error al actualizar pago:', err);
       const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
-      setError(mensajeBackend || 'No se pudo actualizar el pago. Intentá de nuevo.');
+      setAlerta({
+        titulo: 'No se puede actualizar el pago',
+        mensaje: mensajeBackend || 'No se pudo actualizar el pago. Intentá de nuevo.',
+      });
       setConfirmarGuardado(false);
     } finally {
       setGuardando(false);
@@ -141,9 +145,6 @@ export default function ModalEditarPago({ pago, onClose, onGuardado }) {
             </select>
             {errores.medio_pago && <p className="text-xs text-red-500 mt-1">{errores.medio_pago}</p>}
           </label>
-          {error && (
-            <p role="alert" className="m-0 text-sm text-rose-400">{error}</p>
-          )}
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -185,6 +186,13 @@ export default function ModalEditarPago({ pago, onClose, onGuardado }) {
         variant="warning"
         onConfirm={onClose}
         onClose={() => setDescartePendiente(false)}
+      />
+
+      <ModalAlerta
+        isOpen={!!alerta}
+        titulo={alerta?.titulo}
+        mensaje={alerta?.mensaje}
+        onClose={() => setAlerta(null)}
       />
     </>
   );

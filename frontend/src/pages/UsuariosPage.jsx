@@ -8,6 +8,7 @@ import {
   resetearClaveUsuario,
 } from '../api/usuarioService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
+import ModalAlerta from '../components/ModalAlerta.jsx';
 import PasswordInput from '../components/PasswordInput.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
@@ -49,6 +50,7 @@ export default function UsuariosPage() {
   const [usuarios, setUsuarios] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
+  const [alerta, setAlerta] = useState(null);
   const [busqueda, setBusqueda] = useState('');
 
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
@@ -177,7 +179,11 @@ export default function UsuariosPage() {
       setUsuarioCambioRol(null);
       await cargarUsuarios();
     } catch (err) {
-      alert(err?.response?.data?.error ?? 'No se pudo cambiar el rol.');
+      setUsuarioCambioRol(null);
+      setAlerta({
+        titulo: 'No se puede cambiar el rol',
+        mensaje: err?.response?.data?.error ?? 'No se pudo cambiar el rol.',
+      });
     } finally {
       setProcesandoUsuario(false);
     }
@@ -191,7 +197,11 @@ export default function UsuariosPage() {
       setObjetivoEstado(null);
       await cargarUsuarios();
     } catch (err) {
-      alert(err?.response?.data?.error ?? 'No se pudo cambiar el estado.');
+      setObjetivoEstado(null);
+      setAlerta({
+        titulo: 'No se puede cambiar el estado',
+        mensaje: err?.response?.data?.error ?? 'No se pudo cambiar el estado.',
+      });
     } finally {
       setProcesandoUsuario(false);
     }
@@ -516,6 +526,13 @@ export default function UsuariosPage() {
         variant="warning"
         onConfirm={confirmarDescarte}
         onClose={() => setDescartePendiente(null)}
+      />
+
+      <ModalAlerta
+        isOpen={!!alerta}
+        titulo={alerta?.titulo}
+        mensaje={alerta?.mensaje}
+        onClose={() => setAlerta(null)}
       />
     </div>
   );

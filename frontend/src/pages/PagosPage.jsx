@@ -3,11 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import { CalendarDays, History, Search, X } from 'lucide-react';
 import { getContratos, getEstadoSaldo } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
-import { createPago, deletePago, getPagos } from '../api/pagoService';
+import { createPago, deletePago, getCobrosPendientes, getPagos } from '../api/pagoService';
 import { getPropiedades } from '../api/propiedadService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
+import ModalAlerta from '../components/ModalAlerta.jsx';
 import ModalComprobante from '../components/ModalComprobante.jsx';
 import ModalEditarPago from '../components/ModalEditarPago.jsx';
+import TablaCobrosPendientes from '../components/TablaCobrosPendientes.jsx';
 import TablaPagos from '../components/TablaPagos.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import {
@@ -43,6 +45,7 @@ export default function PagosPage() {
   const [propiedades, setPropiedades] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
+  const [alerta, setAlerta] = useState(null);
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
   const [formulario, setFormulario] = useState(valoresIniciales);
   const [guardando, setGuardando] = useState(false);
@@ -54,6 +57,13 @@ export default function PagosPage() {
   const [filtroEstadoPago, setFiltroEstadoPago] = useState('todos');
   // Vista operativa del mes en curso (filtrado en el servidor).
   const [periodoActual] = useState(periodoMesCorriente);
+  // Bandeja de cobranzas: pendientes (proactivos) vs cobrados (recibos emitidos).
+  const [vista, setVista] = useState('pendientes');
+  const [pendientes, setPendientes] = useState([]);
+  const [cargandoPendientes, setCargandoPendientes] = useState(true);
+  const [errorPendientes, setErrorPendientes] = useState(null);
+  const [busquedaPendiente, setBusquedaPendiente] = useState('');
+  const [cobrandoContratoId, setCobrandoContratoId] = useState(null);
 
   const [pagoEnEdicion, setPagoEnEdicion] = useState(null);
   const [eliminandoId, setEliminandoId] = useState(null);
@@ -64,22 +74,29 @@ export default function PagosPage() {
   const cargarDatos = async () => {
     try {
       setCargando(true);
+      setCargandoPendientes(true);
       setError(null);
-      const [datosPagos, datosContratos, datosInquilinos, datosPropiedades] = await Promise.all([
+      setErrorPendientes(null);
+      const [datosPagos, datosContratos, datosInquilinos, datosPropiedades, datosCobros] = await Promise.all([
         getPagos({ periodo: periodoActual }),
         getContratos(),
         getInquilinos(),
         getPropiedades(),
+        getCobrosPendientes({ periodo: periodoActual }),
       ]);
       setPagos(Array.isArray(datosPagos) ? datosPagos : []);
       setContratos(Array.isArray(datosContratos) ? datosContratos : []);
       setInquilinos(Array.isArray(datosInquilinos) ? datosInquilinos : []);
       setPropiedades(Array.isArray(datosPropiedades) ? datosPropiedades : []);
+      const listaPendientes = Array.isArray(datosCobros?.pendientes) ? datosCobros.pendientes : [];
+      setPendientes(listaPendientes);
     } catch (err) {
       console.error('Error al traer pagos:', err);
       setError('No se pudieron cargar los pagos. Verificá que el backend esté corriendo en http://127.0.0.1:5000.');
+      setErrorPendientes('No se pudieron cargar los cobros pendientes del mes.');
     } finally {
       setCargando(false);
+      setCargandoPendientes(false);
     }
   };
 
@@ -156,6 +173,16 @@ export default function PagosPage() {
     setFiltroEstadoPago('todos');
   };
 
+  // Búsqueda local sobre la bandeja de pendientes (nombre, teléfono, dirección).
+  const pendientesFiltrados = useMemo(() => {
+    const termino = busquedaPendiente.trim().toLowerCase();
+    if (!termino) return pendientes;
+    return pendientes.filter((item) =>
+      [item.inquilino_nombre, item.inquilino_telefono, item.propiedad_direccion, String(item.contrato_id)]
+        .some((campo) => String(campo ?? '').toLowerCase().includes(termino))
+    );
+  }, [pendientes, busquedaPendiente]);
+
   const actualizarCampo = (campo) => (evento) => {
     let valor = evento.target.value;
     if (campo === 'monto') valor = filtrarMontoPositivo(valor);
@@ -202,6 +229,25 @@ export default function PagosPage() {
     else setDescartePendiente(true);
   };
 
+  // Acción "Cobrar": precarga contrato/inquilino/montos del período y abre
+  // el registro con el cálculo exacto RF05 (canon, saldo, mora estimada).
+  const iniciarCobro = (item) => {
+    setCobrandoContratoId(item.contrato_id);
+    setFormulario({
+      contrato_id: String(item.contrato_id),
+      monto: String(item.saldo_pendiente ?? ''),
+      fecha_pago: fechaHoy(),
+      medio_pago: '',
+      periodo: periodoActual,
+    });
+    setErrores({});
+    setErrorFormulario(null);
+    consultarSaldo(item.contrato_id, periodoActual);
+    setMostrarFormulario(true);
+    setCobrandoContratoId(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const manejarEnvio = async (evento) => {
     evento.preventDefault();
     setErrorFormulario(null);
@@ -212,15 +258,27 @@ export default function PagosPage() {
 
     try {
       setGuardando(true);
-      await createPago({
+      const nuevoPago = await createPago({
         contrato_id: Number(formulario.contrato_id),
         monto: formulario.monto,
         fecha_pago: formulario.fecha_pago,
         periodo: formulario.periodo.trim(),
         medio_pago: formulario.medio_pago,
       });
+      const contratoCobrado = contratoPorId[formulario.contrato_id];
+      const inquilinoCobrado = contratoCobrado ? inquilinoPorId[contratoCobrado.inquilino_id] : null;
+      const propiedadCobrada = contratoCobrado ? propiedadPorId[contratoCobrado.propiedad_id] : null;
       cerrarFormulario();
       await cargarDatos();
+      // La fila sale de pendientes (o descuenta el parcial) y se emite el recibo PDF.
+      if (nuevoPago?.id) {
+        setComprobante({
+          pago: nuevoPago,
+          contrato: contratoCobrado ?? null,
+          inquilino: inquilinoCobrado ?? null,
+          propiedad: propiedadCobrada ?? null,
+        });
+      }
     } catch (err) {
       console.error('Error al registrar pago:', err);
       const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
@@ -234,14 +292,17 @@ export default function PagosPage() {
     if (!pagoAEliminar) return;
     try {
       setEliminandoId(pagoAEliminar.id);
-      setError(null);
       await deletePago(pagoAEliminar.id);
       setPagoAEliminar(null);
       await cargarDatos();
     } catch (err) {
       console.error('Error al eliminar pago:', err);
       const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
-      setError(mensajeBackend || 'No se pudo eliminar el pago. Intentá de nuevo.');
+      setPagoAEliminar(null);
+      setAlerta({
+        titulo: 'No se puede eliminar el pago',
+        mensaje: mensajeBackend || 'No se pudo eliminar el pago. Intentá de nuevo.',
+      });
     } finally {
       setEliminandoId(null);
     }
@@ -251,10 +312,10 @@ export default function PagosPage() {
     <div className="w-full max-w-none px-4 py-6 sm:px-6 lg:px-8" style={{ fontFamily: 'sans-serif' }}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Pagos</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Gestión de Cobranzas - {periodoLegible(periodoActual)}</h1>
           <p className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-300">
             <CalendarDays size={14} />
-            Mostrando pagos de {periodoLegible(periodoActual)}
+            Bandeja operativa del mes corriente · {periodoLegible(periodoActual)}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -386,66 +447,141 @@ export default function PagosPage() {
       )}
 
       <div className="mt-5">
-        {cargando && <p>Cargando pagos...</p>}
+        {/* Conmutador operativo: pendientes proactivos vs recibos ya cobrados. */}
+        <div role="tablist" aria-label="Bandeja de cobranzas del mes" className="mb-4 inline-flex rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 p-1 shadow-sm">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={vista === 'pendientes'}
+            onClick={() => setVista('pendientes')}
+            className={`rounded-md px-4 py-2 text-sm font-medium transition-colors ${vista === 'pendientes' ? 'bg-emerald-600 text-white shadow-sm' : 'text-gray-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/40'}`}
+          >
+            Pendientes de Cobro ({pendientes.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={vista === 'cobrados'}
+            onClick={() => setVista('cobrados')}
+            className={`rounded-md px-4 py-2 text-sm font-medium transition-colors ${vista === 'cobrados' ? 'bg-emerald-600 text-white shadow-sm' : 'text-gray-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/40'}`}
+          >
+            Cobrados del Mes ({pagos.length})
+          </button>
+        </div>
 
-        {!cargando && error && (
-          <p role="alert" className="text-sm text-rose-400">{error}</p>
+        {vista === 'pendientes' && (
+          <>
+            {cargandoPendientes && <p>Cargando cobros pendientes...</p>}
+            {!cargandoPendientes && errorPendientes && (
+              <p role="alert" className="text-sm text-rose-400">{errorPendientes}</p>
+            )}
+            {!cargandoPendientes && !errorPendientes && (
+              <>
+                <div className="mb-3 flex flex-wrap items-center gap-3">
+                  <div className="relative min-w-52 flex-1">
+                    <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-slate-500" />
+                    <input
+                      type="text"
+                      value={busquedaPendiente}
+                      onChange={(e) => setBusquedaPendiente(e.target.value)}
+                      placeholder="Buscar por inquilino, teléfono o dirección..."
+                      aria-label="Buscar cobros pendientes"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 py-2 pl-10 pr-4 text-sm shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
+                    />
+                  </div>
+                  {busquedaPendiente.trim() !== '' && (
+                    <button
+                      type="button"
+                      onClick={() => setBusquedaPendiente('')}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-medium text-gray-700 dark:text-slate-300 shadow-sm hover:bg-slate-100 dark:hover:bg-slate-800/40 transition-colors"
+                    >
+                      <X size={16} /> Limpiar búsqueda
+                    </button>
+                  )}
+                </div>
+
+                <p className="mb-3 text-sm text-gray-500 dark:text-slate-400">
+                  {pendientesFiltrados.length} cobro(s) pendiente(s) en {periodoLegible(periodoActual)}
+                </p>
+
+                {pendientesFiltrados.length === 0 ? (
+                  <p>{busquedaPendiente.trim() !== '' ? 'No se encontraron cobros con la búsqueda aplicada.' : `Sin saldos pendientes en ${periodoLegible(periodoActual)}. Todos los contratos activos están al día.`}</p>
+                ) : (
+                  <TablaCobrosPendientes
+                    lista={pendientesFiltrados}
+                    onCobrar={iniciarCobro}
+                    cobrandoContratoId={cobrandoContratoId}
+                  />
+                )}
+              </>
+            )}
+          </>
         )}
 
-        {!cargando && !error && (
+        {vista === 'cobrados' && (
           <>
-            <div className="mb-3 flex flex-wrap items-center gap-3">
-              <div className="relative min-w-52 flex-1">
-                <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-slate-500" />
-                <input
-                  type="text"
-                  value={busquedaPago}
-                  onChange={(e) => setBusquedaPago(e.target.value)}
-                  placeholder="Buscar por inquilino, DNI, dirección o #recibo..."
-                  aria-label="Buscar pagos"
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 py-2 pl-10 pr-4 text-sm shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
-                />
-              </div>
-              <select
-                value={filtroEstadoPago}
-                onChange={(e) => setFiltroEstadoPago(e.target.value)}
-                aria-label="Filtrar por estado financiero"
-                className="rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
-              >
-                <option value="todos">Todos los estados</option>
-                <option value="total">Cancelación total</option>
-                <option value="cuenta">Pago a cuenta (con deuda)</option>
-              </select>
-              {filtrosPagosActivos && (
-                <button
-                  type="button"
-                  onClick={limpiarFiltrosPagos}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-medium text-gray-700 dark:text-slate-300 shadow-sm hover:bg-slate-100 dark:hover:bg-slate-800/40 transition-colors"
-                >
-                  <X size={16} /> Limpiar filtros
-                </button>
-              )}
-            </div>
+            {cargando && <p>Cargando pagos...</p>}
 
-            <p className="mb-3 text-sm text-gray-500 dark:text-slate-400">
-              Mostrando {pagosFiltrados.length} de {pagos.length} pagos de {periodoLegible(periodoActual)}
-            </p>
+            {!cargando && error && (
+              <p role="alert" className="text-sm text-rose-400">{error}</p>
+            )}
 
-            {pagosFiltrados.length === 0 ? (
-              <p>{filtrosPagosActivos ? 'No se encontraron pagos con los filtros aplicados.' : `No hay pagos registrados en ${periodoLegible(periodoActual)}.`}</p>
-            ) : (
-              <TablaPagos
-                lista={pagosFiltrados}
-                contratoPorId={contratoPorId}
-                inquilinoPorId={inquilinoPorId}
-                propiedadPorId={propiedadPorId}
-                estadoPagoPorId={estadoPagoPorId}
-                isAdmin={isAdmin}
-                eliminandoId={eliminandoId}
-                onComprobante={setComprobante}
-                onEditar={setPagoEnEdicion}
-                onEliminar={setPagoAEliminar}
-              />
+            {!cargando && !error && (
+              <>
+                <div className="mb-3 flex flex-wrap items-center gap-3">
+                  <div className="relative min-w-52 flex-1">
+                    <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-slate-500" />
+                    <input
+                      type="text"
+                      value={busquedaPago}
+                      onChange={(e) => setBusquedaPago(e.target.value)}
+                      placeholder="Buscar por inquilino, DNI, dirección o #recibo..."
+                      aria-label="Buscar pagos"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 py-2 pl-10 pr-4 text-sm shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
+                    />
+                  </div>
+                  <select
+                    value={filtroEstadoPago}
+                    onChange={(e) => setFiltroEstadoPago(e.target.value)}
+                    aria-label="Filtrar por estado financiero"
+                    className="rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
+                  >
+                    <option value="todos">Todos los estados</option>
+                    <option value="total">Cancelación total</option>
+                    <option value="cuenta">Pago a cuenta (con deuda)</option>
+                  </select>
+                  {filtrosPagosActivos && (
+                    <button
+                      type="button"
+                      onClick={limpiarFiltrosPagos}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-medium text-gray-700 dark:text-slate-300 shadow-sm hover:bg-slate-100 dark:hover:bg-slate-800/40 transition-colors"
+                    >
+                      <X size={16} /> Limpiar filtros
+                    </button>
+                  )}
+                </div>
+
+                <p className="mb-3 text-sm text-gray-500 dark:text-slate-400">
+                  Mostrando {pagosFiltrados.length} de {pagos.length} recibos de {periodoLegible(periodoActual)}
+                </p>
+
+                {pagosFiltrados.length === 0 ? (
+                  <p>{filtrosPagosActivos ? 'No se encontraron pagos con los filtros aplicados.' : `No hay recibos emitidos en ${periodoLegible(periodoActual)}.`}</p>
+                ) : (
+                  <TablaPagos
+                    lista={pagosFiltrados}
+                    contratoPorId={contratoPorId}
+                    inquilinoPorId={inquilinoPorId}
+                    propiedadPorId={propiedadPorId}
+                    estadoPagoPorId={estadoPagoPorId}
+                    isAdmin={isAdmin}
+                    eliminandoId={eliminandoId}
+                    onComprobante={setComprobante}
+                    onEditar={setPagoEnEdicion}
+                    onEliminar={setPagoAEliminar}
+                  />
+                )}
+              </>
             )}
           </>
         )}
@@ -489,6 +625,13 @@ export default function PagosPage() {
         variant="warning"
         onConfirm={() => { cerrarFormulario(); setDescartePendiente(false); }}
         onClose={() => setDescartePendiente(false)}
+      />
+
+      <ModalAlerta
+        isOpen={!!alerta}
+        titulo={alerta?.titulo}
+        mensaje={alerta?.mensaje}
+        onClose={() => setAlerta(null)}
       />
     </div>
   );

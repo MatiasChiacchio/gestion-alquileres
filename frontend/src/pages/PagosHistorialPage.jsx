@@ -6,6 +6,7 @@ import { getInquilinos } from '../api/inquilinoService';
 import { deletePago, getPagos } from '../api/pagoService';
 import { getPropiedades } from '../api/propiedadService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
+import ModalAlerta from '../components/ModalAlerta.jsx';
 import ModalComprobante from '../components/ModalComprobante.jsx';
 import ModalEditarPago from '../components/ModalEditarPago.jsx';
 import TablaPagos from '../components/TablaPagos.jsx';
@@ -26,6 +27,7 @@ export default function PagosHistorialPage() {
   const [propiedades, setPropiedades] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
+  const [alerta, setAlerta] = useState(null);
 
   const [mes, setMes] = useState('');
   const [filtroEstado, setFiltroEstado] = useState('todos');
@@ -94,14 +96,17 @@ export default function PagosHistorialPage() {
     if (!pagoAEliminar) return;
     try {
       setEliminandoId(pagoAEliminar.id);
-      setError(null);
       await deletePago(pagoAEliminar.id);
       setPagoAEliminar(null);
       await cargarHistorial(mes);
     } catch (err) {
       console.error('Error al eliminar pago:', err);
       const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
-      setError(mensajeBackend || 'No se pudo eliminar el pago. Intentá de nuevo.');
+      setPagoAEliminar(null);
+      setAlerta({
+        titulo: 'No se puede eliminar el pago',
+        mensaje: mensajeBackend || 'No se pudo eliminar el pago. Intentá de nuevo.',
+      });
     } finally {
       setEliminandoId(null);
     }
@@ -122,7 +127,7 @@ export default function PagosHistorialPage() {
           to="/pagos"
           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-4 py-2 text-sm font-medium text-gray-700 dark:text-slate-300 shadow-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800/40"
         >
-          <ArrowLeft size={16} /> Volver a Pagos del Mes
+          <ArrowLeft size={16} /> Volver a Cobros del Mes
         </Link>
       </div>
 
@@ -231,6 +236,13 @@ export default function PagosHistorialPage() {
         loading={pagoAEliminar ? eliminandoId === pagoAEliminar.id : false}
         onConfirm={confirmarEliminar}
         onClose={() => { if (!eliminandoId) setPagoAEliminar(null); }}
+      />
+
+      <ModalAlerta
+        isOpen={!!alerta}
+        titulo={alerta?.titulo}
+        mensaje={alerta?.mensaje}
+        onClose={() => setAlerta(null)}
       />
     </div>
   );
