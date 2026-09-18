@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { CircleAlert, CircleCheck, Wallet } from 'lucide-react';
 import { restablecerClave } from '../api/authService';
+import PasswordInput from '../components/PasswordInput.jsx';
 
 const entradaClase =
   'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none ' +
@@ -80,28 +81,28 @@ export default function ResetPasswordPage() {
             <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300" htmlFor="nueva-clave">
               Nueva contraseña
             </label>
-            <input
+            <PasswordInput
               id="nueva-clave"
-              type="password"
               autoComplete="new-password"
               value={nueva}
               onChange={(e) => setNueva(e.target.value)}
               required
               minLength={6}
-              className={`${entradaClase} mb-3`}
+              className={entradaClase}
+              wrapperClassName="mb-3"
             />
             <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300" htmlFor="confirmar-clave">
               Confirmar contraseña
             </label>
-            <input
+            <PasswordInput
               id="confirmar-clave"
-              type="password"
               autoComplete="new-password"
               value={confirmacion}
               onChange={(e) => setConfirmacion(e.target.value)}
               required
               minLength={6}
-              className={`${entradaClase} mb-4`}
+              className={entradaClase}
+              wrapperClassName="mb-4"
             />
             <button
               type="submit"

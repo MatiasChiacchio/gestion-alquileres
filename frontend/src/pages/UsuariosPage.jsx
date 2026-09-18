@@ -8,6 +8,7 @@ import {
   resetearClaveUsuario,
 } from '../api/usuarioService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
+import PasswordInput from '../components/PasswordInput.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
 const valoresIniciales = { nombre: '', email: '', username: '', password: '', rol: 'OPERADOR' };
@@ -405,7 +406,7 @@ export default function UsuariosPage() {
             <label className={etiquetaClase} htmlFor="nuevo-usuario">Nombre de usuario</label>
             <input id="nuevo-usuario" type="text" value={formulario.username} onChange={actualizarCampo('username')} required className={`${entradaClase} mb-3`} />
             <label className={etiquetaClase} htmlFor="nueva-clave-emp">Contraseña inicial</label>
-            <input id="nueva-clave-emp" type="password" autoComplete="new-password" value={formulario.password} onChange={actualizarCampo('password')} required minLength={6} className={`${entradaClase} mb-3`} />
+            <PasswordInput id="nueva-clave-emp" autoComplete="new-password" value={formulario.password} onChange={actualizarCampo('password')} required minLength={6} className={entradaClase} wrapperClassName="mb-3" />
             <label className={etiquetaClase} htmlFor="nuevo-rol">Rol</label>
             <select id="nuevo-rol" value={formulario.rol} onChange={actualizarCampo('rol')} className={`${entradaClase} mb-4`}>
               <option value="OPERADOR">OPERADOR</option>
@@ -476,15 +477,15 @@ export default function UsuariosPage() {
               </p>
             )}
             <label className={etiquetaClase} htmlFor="clave-asistida">Nueva contraseña</label>
-            <input
+            <PasswordInput
               id="clave-asistida"
-              type="password"
               autoComplete="new-password"
               value={nuevaClave}
               onChange={(e) => setNuevaClave(e.target.value)}
               required
               minLength={6}
-              className={`${entradaClase} mb-4`}
+              className={entradaClase}
+              wrapperClassName="mb-4"
             />
             <div className="flex justify-end gap-2">
               <button
