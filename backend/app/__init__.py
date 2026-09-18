@@ -6,9 +6,9 @@ from flask import Flask, jsonify, request
 from flask_sqlalchemy import SQLAlchemy
 from flask_cors import CORS
 from sqlalchemy import text
-from werkzeug.exceptions import HTTPException
 from app.config import Config
 from app.extensions import limiter, security_logger
+from app.middlewares import registrar_manejadores_errores
 from app.utils.sanitizacion import texto_seguro_log
 
 db = SQLAlchemy()
@@ -54,6 +54,7 @@ def create_app(config_class=Config):
     from app.routes import registrar_rutas
 
     registrar_rutas(app)
+    registrar_manejadores_errores(app)
 
     with app.app_context():
         try:
@@ -84,33 +85,6 @@ def create_app(config_class=Config):
             "database": "conectada",
             "message": "Servidor Flask y MariaDB conectados exitosamente"
         }), 200
-
-    @app.errorhandler(404)
-    def recurso_no_encontrado(error):
-        return jsonify({"error": "Recurso no encontrado."}), 404
-
-    @app.errorhandler(429)
-    def limite_tasa_excedido(error):
-        # Captura RateLimitExceeded de Flask-Limiter: cuerpo genérico, sin detalles.
-        return jsonify({"error": "Demasiadas solicitudes. Por favor, intenta de nuevo más tarde."}), 429
-
-    @app.errorhandler(500)
-    def error_interno(error):
-        # Traza completa solo en logs del servidor; al cliente, mensaje genérico.
-        app.logger.exception("Error interno del servidor: %s", error)
-        return jsonify({"error": "Ocurrió un error interno en el servidor"}), 500
-
-    @app.errorhandler(Exception)
-    def excepcion_no_controlada(error):
-        # Las HTTPException con código propio conservan su estado, sin fugas internas.
-        if isinstance(error, HTTPException):
-            codigo = error.code or 500
-            if codigo >= 500:
-                app.logger.exception("Excepción HTTP %s no controlada: %s", codigo, error)
-                return jsonify({"error": "Ocurrió un error interno en el servidor"}), codigo
-            return jsonify({"error": error.name}), codigo
-        app.logger.exception("Excepción no controlada: %s", error)
-        return jsonify({"error": "Ocurrió un error interno en el servidor"}), 500
 
     @app.after_request
     def registrar_eventos_seguridad(respuesta):

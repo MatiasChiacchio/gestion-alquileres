@@ -115,7 +115,7 @@ export default function PagosHistorialPage() {
             <History size={22} /> Historial de pagos
           </h1>
           <p className="mt-1 text-sm text-gray-500 dark:text-slate-400">
-            Auditoría de pagos: filtrá por período o contrato, con comprobante PDF, edición y baja.
+            Auditoría de pagos: filtrá por período o estado, con comprobante PDF, edición y baja.
           </p>
         </div>
         <Link
