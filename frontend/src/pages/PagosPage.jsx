@@ -731,6 +731,15 @@ export default function PagosPage() {
               El período {saldoVisible.periodo} ya se encuentra totalmente saldado.
             </p>
           )}
+          {!cargandoSaldo && saldoVisible && (
+            <div className={`rounded-lg border p-3 text-sm ${Number(saldoVisible.dias_retraso) > 0 ? 'border-amber-800/60 bg-amber-950/40 text-slate-800 dark:text-slate-200' : 'border-slate-200 dark:border-slate-800/80 bg-slate-100/80 dark:bg-slate-950/50 text-slate-800 dark:text-slate-200'}`}>
+              <p className="m-0"><strong>Monto alquiler (saldo):</strong> ${formatoMoneda(saldoVisible.saldo_restante)}</p>
+              <p className="m-0"><strong>Vencimiento:</strong> {formatearFecha(saldoVisible.fecha_vencimiento)} (día {saldoVisible.dia_pago ?? 10})</p>
+              <p className="m-0"><strong>Días de atraso:</strong> {saldoVisible.dias_retraso ?? 0}</p>
+              <p className="m-0"><strong>Recargo por mora ({saldoVisible.porcentaje_mora_diaria ?? 0}% diario):</strong> ${formatoMoneda(saldoVisible.interes_estimado)}</p>
+              <p className="m-0"><strong>Total a cobrar (estimado):</strong> ${formatoMoneda(saldoVisible.total_estimado)}</p>
+            </div>
+          )}
           {errorFormulario && (
             <p role="alert" className="m-0 text-sm text-rose-400">{errorFormulario}</p>
           )}

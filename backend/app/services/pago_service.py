@@ -5,8 +5,9 @@ con validación de período YYYY-MM y medio de pago. Única capa con
 commit() y rollback().
 """
 import re
+from calendar import monthrange
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
@@ -73,6 +74,40 @@ def _exigir_contrato_activo(contrato_id: int) -> Contrato:
     return contrato
 
 
+def fecha_vencimiento_periodo(periodo: str, dia_pago) -> date:
+    """Vencimiento año-mes-día_pago (recortado al último día del mes)."""
+    anio, mes = int(periodo[:4]), int(periodo[5:7])
+    try:
+        dia = int(dia_pago or 10)
+    except (TypeError, ValueError):
+        dia = 10
+    return date(anio, mes, min(max(dia, 1), monthrange(anio, mes)[1]))
+
+
+def calcular_mora(contrato: Contrato, periodo: str, fecha_liquidacion: date) -> dict:
+    """Días de atraso e interés punitorio del período a la fecha dada.
+
+    interes = base * (tasa / 100) * días, con Decimal y redondeo bancario.
+    """
+    vencimiento = fecha_vencimiento_periodo(periodo, getattr(contrato, "dia_pago", None))
+    dias_retraso = max(0, (fecha_liquidacion - vencimiento).days)
+    tasa = Decimal(str(getattr(contrato, "porcentaje_mora_diaria", 0) or 0))
+    return {
+        "fecha_vencimiento": vencimiento,
+        "dias_retraso": dias_retraso,
+        "tasa_mora_diaria": tasa,
+    }
+
+
+def _interes_mora(monto_base: Decimal, tasa_diaria: Decimal, dias: int) -> Decimal:
+    """Aplica la fórmula de punitorios con precisión Decimal(12, 2)."""
+    if dias <= 0 or tasa_diaria <= Decimal("0"):
+        return Decimal("0.00")
+    return (monto_base * tasa_diaria / Decimal("100") * dias).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+
+
 def listar_pagos(
     contrato_id: int | None = None, periodo: str | None = None
 ) -> list[Pago]:
@@ -88,12 +123,14 @@ def listar_pagos(
 def _total_abonado_periodo(
     contrato_id: int, periodo: str, excluir_pago_id: int | None = None
 ) -> Decimal:
-    """Suma los montos registrados para contrato+período.
+    """Suma las bases (monto menos interés) registradas para contrato+período.
 
-    No existe soft-delete: la anulación es física, por lo que se suma
-    todo lo persistido (opcionalmente excluyendo un pago en edición).
+    El canon se cubre con bases; el interés por mora es un extra que no
+    integra el saldo del alquiler.
     """
-    consulta = db.session.query(func.coalesce(func.sum(Pago.monto), 0)).filter(
+    consulta = db.session.query(
+        func.coalesce(func.sum(Pago.monto - func.coalesce(Pago.interes_mora, 0)), 0)
+    ).filter(
         Pago.contrato_id == contrato_id,
         Pago.periodo == periodo,
     )
@@ -125,7 +162,7 @@ def _validar_saldo_disponible(
 
 
 def obtener_estado_saldo(contrato_id: int, periodo: str) -> dict:
-    """Retorna canon, acumulado, saldo y estado del período (RF05)."""
+    """Retorna canon, acumulado, saldo, vencimiento y mora estimada (RF05)."""
     contrato = db.session.get(Contrato, contrato_id)
     if contrato is None:
         raise ValueError(f"Contrato con id {contrato_id} no encontrado.")
@@ -135,6 +172,8 @@ def obtener_estado_saldo(contrato_id: int, periodo: str) -> dict:
     saldo_restante = canon_pactado - total_abonado
     if saldo_restante < Decimal("0.00"):
         saldo_restante = Decimal("0.00")
+    mora = calcular_mora(contrato, periodo_normalizado, date.today())
+    interes_estimado = _interes_mora(saldo_restante, mora["tasa_mora_diaria"], mora["dias_retraso"])
     return {
         "contrato_id": contrato.id,
         "periodo": periodo_normalizado,
@@ -142,6 +181,12 @@ def obtener_estado_saldo(contrato_id: int, periodo: str) -> dict:
         "total_abonado": float(total_abonado),
         "saldo_restante": float(saldo_restante),
         "estado_periodo": "completo" if saldo_restante == Decimal("0.00") else "parcial",
+        "dia_pago": int(contrato.dia_pago or 10),
+        "porcentaje_mora_diaria": float(contrato.porcentaje_mora_diaria or 0),
+        "fecha_vencimiento": mora["fecha_vencimiento"].isoformat(),
+        "dias_retraso": mora["dias_retraso"],
+        "interes_estimado": float(interes_estimado),
+        "total_estimado": float(saldo_restante + interes_estimado),
     }
 
 
@@ -160,20 +205,28 @@ def registrar_pago(
     periodo: str,
     medio_pago: str,
 ) -> Pago:
-    """Registra un pago a cuenta o total validando el saldo del período (RF05)."""
+    """Registra un pago calculando mora por día de vencimiento (RF05 + mora).
+
+    El monto ingresado es la base del alquiler; el interés punitorio se suma
+    al total y se persiste con los días de atraso para trazabilidad.
+    """
     contrato = _exigir_contrato_activo(contrato_id)
-    monto_decimal = _convertir_monto(monto)
+    base = _convertir_monto(monto)
     fecha = _convertir_fecha_pago(fecha_pago)
     periodo_normalizado = _validar_periodo(periodo)
     _validar_medio_pago(medio_pago)
-    _validar_saldo_disponible(contrato, periodo_normalizado, monto_decimal)
+    _validar_saldo_disponible(contrato, periodo_normalizado, base)
+    mora = calcular_mora(contrato, periodo_normalizado, fecha)
+    interes = _interes_mora(base, mora["tasa_mora_diaria"], mora["dias_retraso"])
 
     pago = Pago(
         contrato_id=contrato_id,
-        monto=monto_decimal,
+        monto=base + interes,
         fecha_pago=fecha,
         periodo=periodo_normalizado,
         medio_pago=medio_pago,
+        dias_retraso=mora["dias_retraso"],
+        interes_mora=interes,
     )
     try:
         db.session.add(pago)
@@ -188,14 +241,17 @@ def registrar_pago(
 
 
 def actualizar_pago(pago_id: int, datos: dict) -> Pago:
-    """Actualiza monto, fecha_pago, periodo y medio_pago con validaciones."""
+    """Actualiza el pago recalculando la mora si cambian base/fecha/período."""
     if not isinstance(datos, dict):
         raise ValueError("Los datos del pago deben ser un diccionario.")
     pago = obtener_pago_por_id(pago_id)
     normalizados = {}
 
+    base_actual = Decimal(str(pago.monto or 0)) - Decimal(str(pago.interes_mora or 0))
     if "monto" in datos:
-        normalizados["monto"] = _convertir_monto(datos.get("monto"))
+        base_final = _convertir_monto(datos.get("monto"))
+    else:
+        base_final = base_actual
     if "fecha_pago" in datos:
         normalizados["fecha_pago"] = _convertir_fecha_pago(datos.get("fecha_pago"))
     if "periodo" in datos:
@@ -203,19 +259,24 @@ def actualizar_pago(pago_id: int, datos: dict) -> Pago:
     if "medio_pago" in datos:
         normalizados["medio_pago"] = _validar_medio_pago(datos.get("medio_pago"))
 
-    if not normalizados:
+    if "monto" not in datos and not normalizados:
         raise ValueError("No hay campos válidos para actualizar.")
 
     periodo_final = normalizados.get("periodo", pago.periodo)
-    monto_final = normalizados.get("monto", pago.monto)
+    fecha_final = normalizados.get("fecha_pago", pago.fecha_pago)
     contrato = pago.contrato or db.session.get(Contrato, pago.contrato_id)
     _validar_saldo_disponible(
         contrato,
         periodo_final,
-        Decimal(str(monto_final)),
+        base_final,
         excluir_pago_id=pago.id,
     )
+    mora = calcular_mora(contrato, periodo_final, fecha_final)
+    interes = _interes_mora(base_final, mora["tasa_mora_diaria"], mora["dias_retraso"])
 
+    pago.monto = base_final + interes
+    pago.dias_retraso = mora["dias_retraso"]
+    pago.interes_mora = interes
     for campo, valor in normalizados.items():
         setattr(pago, campo, valor)
     try:
@@ -227,6 +288,27 @@ def actualizar_pago(pago_id: int, datos: dict) -> Pago:
         db.session.rollback()
         raise
     return pago
+
+
+def asegurar_esquema_pagos() -> None:
+    """Migración defensiva: agrega mora contable si falta en 'pagos'."""
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(db.engine)
+    existentes = [c["name"] for c in inspector.get_columns("pagos")]
+    es_sqlite = db.engine.dialect.name == "sqlite"
+    agregados = {
+        "dias_retraso": "ADD COLUMN dias_retraso INTEGER DEFAULT 0"
+        if es_sqlite
+        else "ADD COLUMN dias_retraso INT NOT NULL DEFAULT 0",
+        "interes_mora": "ADD COLUMN interes_mora NUMERIC(12, 2) DEFAULT 0"
+        if es_sqlite
+        else "ADD COLUMN interes_mora DECIMAL(12, 2) NOT NULL DEFAULT 0.00",
+    }
+    for columna, clausula in agregados.items():
+        if columna not in existentes:
+            db.session.execute(text(f"ALTER TABLE pagos {clausula}"))
+    db.session.commit()
 
 
 def eliminar_pago(pago_id: int) -> None:

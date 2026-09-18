@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Banknote, DollarSign, FileText, Home, PlusCircle } from 'lucide-react';
+import { AlertTriangle, Banknote, Bell, DollarSign, FileText, Home, PlusCircle } from 'lucide-react';
+import { getAlertas } from '../api/alertaService';
 import { getContratos } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { getPagos } from '../api/pagoService';
@@ -37,6 +38,7 @@ export default function DashboardPage() {
   const [inquilinos, setInquilinos] = useState([]);
   const [contratos, setContratos] = useState([]);
   const [pagos, setPagos] = useState([]);
+  const [alertas, setAlertas] = useState({ contratos: [], pagos: [], resumen: { rojas: 0 } });
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
   const mesActual = useMemo(() => mesActualLocal(), []);
@@ -56,6 +58,16 @@ export default function DashboardPage() {
         setInquilinos(Array.isArray(datosInquilinos) ? datosInquilinos : []);
         setContratos(Array.isArray(datosContratos) ? datosContratos : []);
         setPagos(Array.isArray(datosPagos) ? datosPagos : []);
+        try {
+          const datosAlertas = await getAlertas();
+          setAlertas({
+            contratos: Array.isArray(datosAlertas?.contratos) ? datosAlertas.contratos : [],
+            pagos: Array.isArray(datosAlertas?.pagos) ? datosAlertas.pagos : [],
+            resumen: datosAlertas?.resumen ?? { rojas: 0 },
+          });
+        } catch (errAlertas) {
+          console.error('Error al traer alertas:', errAlertas);
+        }
       } catch (err) {
         console.error('Error al cargar el dashboard:', err);
         setError('No se pudo cargar el panel. Verificá que el backend esté corriendo en http://127.0.0.1:5000.');
@@ -150,6 +162,26 @@ export default function DashboardPage() {
     const inquilino = inquilinoPorId[contrato.inquilino_id];
     return inquilino ? `${inquilino.nombre} ${inquilino.apellido}` : `ID ${contrato.inquilino_id}`;
   };
+
+  const claseInsigniaSeveridad = (severidad) => {
+    const base = 'inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium';
+    if (severidad === 'roja') return `${base} border border-rose-300 bg-rose-100 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/60 dark:text-rose-400`;
+    return `${base} border border-amber-300 bg-amber-100 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-400`;
+  };
+
+  const descripcionAlertaContrato = (alerta) =>
+    alerta.dias_restantes < 0
+      ? `Vencido hace ${Math.abs(alerta.dias_restantes)} días`
+      : alerta.dias_restantes === 0
+        ? 'Vence hoy'
+        : `Vence en ${alerta.dias_restantes} días`;
+
+  const descripcionAlertaPago = (alerta) =>
+    alerta.dias_atraso > 0
+      ? `Vencido hace ${alerta.dias_atraso} días · recargo est. ${formatoMoneda(alerta.interes_estimado)}`
+      : 'Próximo a vencer';
+
+  const totalAlertas = alertas.contratos.length + alertas.pagos.length;
 
   const direccionContrato = (contrato) => propiedadPorId[contrato.propiedad_id]?.direccion ?? `ID ${contrato.propiedad_id}`;
 
@@ -254,6 +286,47 @@ export default function DashboardPage() {
         >
           <PlusCircle size={18} /> Nuevo contrato
         </button>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <section className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 shadow-sm lg:col-span-2">
+          <div className="flex items-center justify-between gap-2 px-5 pt-4">
+            <h2 className="inline-flex items-center gap-2 text-lg font-semibold text-slate-900 dark:text-slate-100">
+              <Bell size={18} /> Centro de alertas
+              {totalAlertas > 0 && (
+                <span className="rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-bold tabular-nums text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                  {totalAlertas}
+                </span>
+              )}
+            </h2>
+          </div>
+          {totalAlertas === 0 ? (
+            <p className="px-5 pb-5 pt-3 text-sm text-slate-500 dark:text-slate-400">Sin alertas operativas: contratos al día y mes cobrado.</p>
+          ) : (
+            <ul className="space-y-2 px-5 pb-5 pt-3">
+              {alertas.contratos.map((alerta) => (
+                <li key={`c-${alerta.contrato_id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800/60 px-3 py-2 text-sm">
+                  <span className="text-slate-800 dark:text-slate-200">
+                    Contrato #{alerta.contrato_id} · {direccionContrato({ propiedad_id: alerta.propiedad_id })} · {nombreInquilinoContrato({ inquilino_id: alerta.inquilino_id })} — {descripcionAlertaContrato(alerta)} ({formatearFecha(alerta.fecha_fin)})
+                  </span>
+                  <span className={claseInsigniaSeveridad(alerta.severidad)}>
+                    <AlertTriangle size={14} /> {alerta.severidad === 'roja' ? 'Vencido' : 'Por vencer'}
+                  </span>
+                </li>
+              ))}
+              {alertas.pagos.map((alerta) => (
+                <li key={`p-${alerta.contrato_id}-${alerta.periodo}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800/60 px-3 py-2 text-sm">
+                  <span className="text-slate-800 dark:text-slate-200">
+                    Contrato #{alerta.contrato_id} · {direccionContrato({ propiedad_id: alerta.propiedad_id })} · {nombreInquilinoContrato({ inquilino_id: alerta.inquilino_id })} — {descripcionAlertaPago(alerta)} (saldo {formatoMoneda(alerta.saldo_pendiente)}, total est. {formatoMoneda(alerta.total_estimado)})
+                  </span>
+                  <span className={claseInsigniaSeveridad(alerta.severidad)}>
+                    <AlertTriangle size={14} /> {alerta.severidad === 'roja' ? 'En mora' : 'Próximo'}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">

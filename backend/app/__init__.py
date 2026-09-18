@@ -62,6 +62,10 @@ def create_app(config_class=Config):
 
             auth_service.asegurar_esquema_usuarios()
             auth_service.asegurar_usuario_inicial()
+            from app.services import contrato_service, pago_service
+
+            contrato_service.asegurar_esquema_contratos()
+            pago_service.asegurar_esquema_pagos()
         except Exception as exc:
             print(f"Aviso: no se pudo inicializar la base de datos: {exc}")
 

@@ -3,6 +3,7 @@
 Construye el documento en memoria con reportlab a partir de la
 instancia del modelo Pago (con relaciones contrato/inquilino/propiedad).
 """
+import hashlib
 import io
 import re
 from datetime import date, datetime
@@ -83,12 +84,12 @@ def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
     tipo = _texto_plano(getattr(propiedad, "tipo", None), "Sin categoría")
     medio = _texto_plano(_MEDIOS_LEGIBLES.get(pago.medio_pago, str(pago.medio_pago or "-")))
 
-    # Acumulado del período hasta esta transacción (RF05: total vs. a cuenta).
+    # Acumulado del período hasta esta transacción (RF05: bases sin interés).
     canon = Decimal(str(getattr(contrato, "monto_mensual", 0) or 0))
-    total_acumulado = Decimal(str(pago.monto or 0))
+    total_acumulado = Decimal(str(pago.monto or 0)) - Decimal(str(pago.interes_mora or 0))
     if getattr(pago, "contrato_id", None) and pago.periodo and getattr(pago, "id", None):
         suma = (
-            db.session.query(func.coalesce(func.sum(Pago.monto), 0))
+            db.session.query(func.coalesce(func.sum(Pago.monto - func.coalesce(Pago.interes_mora, 0)), 0))
             .filter(
                 Pago.contrato_id == pago.contrato_id,
                 Pago.periodo == pago.periodo,
@@ -101,12 +102,15 @@ def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
     if saldo_restante < Decimal("0.00"):
         saldo_restante = Decimal("0.00")
     periodo_txt = _texto_plano(_periodo_legible(pago.periodo))
+    dias_retraso = int(getattr(pago, "dias_retraso", 0) or 0)
+    interes_mora = Decimal(str(getattr(pago, "interes_mora", 0) or 0))
     if canon > Decimal("0.00") and total_acumulado >= canon:
         concepto = f"Concepto: Cancelación total de canon locativo - Período {periodo_txt}"
         leyenda = (
             "Recibimos la suma antes indicada en concepto de "
             "cancelación total del período descripto."
         )
+        estado_comprobante = "Cancelación total del período"
     else:
         concepto = (
             f"Concepto: Pago a cuenta de canon locativo - Período {periodo_txt} "
@@ -116,6 +120,12 @@ def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
             "Recibimos la suma antes indicada como pago parcial; "
             "resta cancelar el saldo remanente del período descripto."
         )
+        estado_comprobante = "Pago a cuenta del período"
+    base_validacion = f"{pago.id}|{pago.monto}|{pago.fecha_pago}|{pago.periodo}"
+    codigo_validacion = (
+        f"REC-{str(pago.id).zfill(6)}-"
+        f"{hashlib.sha256(base_validacion.encode('utf-8')).hexdigest()[:8].upper()}"
+    )
 
     buffer = io.BytesIO()
     documento = SimpleDocTemplate(
@@ -135,6 +145,15 @@ def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
     importe = ParagraphStyle("ImporteRecibo", parent=estilos["Normal"], fontSize=16, leading=20)
     pie = ParagraphStyle("PieRecibo", parent=estilos["Normal"], fontSize=9, leading=12, textColor="#6b7280")
 
+    desglose_mora = (
+        [
+            Paragraph(f"Días de atraso: {dias_retraso}", normal),
+            Paragraph(f"Recargo por mora aplicado: {_formato_moneda(interes_mora)}", normal),
+        ]
+        if interes_mora > Decimal("0.00")
+        else []
+    )
+
     elementos = [
         Paragraph("RECIBO DE PAGO DE ALQUILER", titulo),
         Spacer(1, 4 * mm),
@@ -153,9 +172,10 @@ def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
         Paragraph(f"<b>Importe abonado: {_formato_moneda(pago.monto)}</b>", importe),
         Spacer(1, 2 * mm),
         Paragraph(leyenda, normal),
-        Spacer(1, 18 * mm),
-        Paragraph("______________________________", normal),
-        Paragraph("Firma y aclaración - Administración", normal),
+        *desglose_mora,
+        Spacer(1, 8 * mm),
+        Paragraph(f"Estado del comprobante: {estado_comprobante}", normal),
+        Paragraph(f"Código de validación: {codigo_validacion}", normal),
         Spacer(1, 8 * mm),
         Paragraph("Emitido digitalmente por Sistema de Gestión de Alquileres", pie),
     ]

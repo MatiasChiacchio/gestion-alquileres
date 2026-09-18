@@ -16,6 +16,7 @@ from app.models.inquilino import Inquilino
 from app.models.propiedad import Propiedad
 
 ESTADOS_CONTRATO = ("activo", "finalizado", "rescindido")
+DIA_PAGO_POR_DEFECTO = 10
 _FORMATO_FECHA = "YYYY-MM-DD"
 
 
@@ -44,6 +45,32 @@ def _convertir_fecha(valor, nombre_campo: str) -> date:
         except ValueError:
             raise ValueError(f"{nombre_campo} debe tener formato {_FORMATO_FECHA}.")
     raise ValueError(f"{nombre_campo} debe ser una fecha con formato {_FORMATO_FECHA}.")
+
+
+def _validar_dia_pago(valor) -> int:
+    """Valida el día límite de pago mensual (1-31, 10 por defecto)."""
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
+        return DIA_PAGO_POR_DEFECTO
+    try:
+        dia = int(valor)
+    except (TypeError, ValueError):
+        raise ValueError("El día de pago debe ser un entero entre 1 y 31.")
+    if dia < 1 or dia > 31:
+        raise ValueError("El día de pago debe estar entre 1 y 31.")
+    return dia
+
+
+def _validar_porcentaje_mora(valor) -> Decimal:
+    """Valida el % diario de mora (0-100, 0.00 por defecto) sin usar float."""
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
+        return Decimal("0.00")
+    try:
+        porcentaje = Decimal(str(valor)).quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError, TypeError, AttributeError):
+        raise ValueError("El porcentaje de mora diaria debe ser un número válido.")
+    if porcentaje < Decimal("0.00") or porcentaje > Decimal("100.00"):
+        raise ValueError("El porcentaje de mora diaria debe estar entre 0 y 100.")
+    return porcentaje
 
 
 def listar_contratos(
@@ -78,6 +105,8 @@ def crear_contrato(
     fecha_inicio,
     fecha_fin,
     monto_mensual,
+    dia_pago=None,
+    porcentaje_mora_diaria=None,
 ) -> Contrato:
     """Crea un contrato activo y marca la propiedad como alquilada (atómico)."""
     propiedad = db.session.get(Propiedad, propiedad_id)
@@ -108,6 +137,8 @@ def crear_contrato(
         fecha_inicio=inicio,
         fecha_fin=fin,
         monto_mensual=monto,
+        dia_pago=_validar_dia_pago(dia_pago),
+        porcentaje_mora_diaria=_validar_porcentaje_mora(porcentaje_mora_diaria),
         estado="activo",
     )
     try:
@@ -201,3 +232,79 @@ def eliminar_contrato(contrato_id: int) -> None:
     except Exception:
         db.session.rollback()
         raise
+
+
+def renovar_contrato(
+    contrato_id: int,
+    fecha_inicio,
+    fecha_fin,
+    monto_mensual,
+    dia_pago=None,
+    porcentaje_mora_diaria=None,
+) -> dict:
+    """Finaliza el contrato activo y crea su renovación (atómico).
+
+    El previo pasa a 'finalizado' sin liberar la propiedad; el nuevo hereda
+    propiedad e inquilino y toma día de pago / mora nuevos o los vigentes.
+    Retorna {"anterior": ..., "nuevo": ...}.
+    """
+    previo = obtener_contrato_por_id(contrato_id)
+    if previo.estado != "activo":
+        raise ValueError(
+            f"Solo se puede renovar un contrato activo (estado actual: {previo.estado})."
+        )
+    inicio = _convertir_fecha(fecha_inicio, "La fecha de inicio")
+    fin = _convertir_fecha(fecha_fin, "La fecha de fin")
+    if inicio >= fin:
+        raise ValueError("La fecha de inicio debe ser anterior a la fecha de fin.")
+    monto = _convertir_monto(monto_mensual)
+    dia = _validar_dia_pago(
+        previo.dia_pago if dia_pago is None or dia_pago == "" else dia_pago
+    )
+    porcentaje = _validar_porcentaje_mora(
+        previo.porcentaje_mora_diaria
+        if porcentaje_mora_diaria is None or porcentaje_mora_diaria == ""
+        else porcentaje_mora_diaria
+    )
+    nuevo = Contrato(
+        propiedad_id=previo.propiedad_id,
+        inquilino_id=previo.inquilino_id,
+        fecha_inicio=inicio,
+        fecha_fin=fin,
+        monto_mensual=monto,
+        dia_pago=dia,
+        porcentaje_mora_diaria=porcentaje,
+        estado="activo",
+    )
+    try:
+        previo.estado = "finalizado"
+        db.session.add(nuevo)
+        db.session.commit()
+    except IntegrityError as exc:
+        db.session.rollback()
+        raise ValueError(f"No se pudo renovar el contrato: {exc.orig}")
+    except Exception:
+        db.session.rollback()
+        raise
+    return {"anterior": previo, "nuevo": nuevo}
+
+
+def asegurar_esquema_contratos() -> None:
+    """Migración defensiva: agrega día de pago y mora si faltan en 'contratos'."""
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(db.engine)
+    existentes = [c["name"] for c in inspector.get_columns("contratos")]
+    es_sqlite = db.engine.dialect.name == "sqlite"
+    agregados = {
+        "dia_pago": "ADD COLUMN dia_pago SMALLINT DEFAULT 10"
+        if es_sqlite
+        else "ADD COLUMN dia_pago SMALLINT NOT NULL DEFAULT 10",
+        "porcentaje_mora_diaria": "ADD COLUMN porcentaje_mora_diaria NUMERIC(5, 2) DEFAULT 0"
+        if es_sqlite
+        else "ADD COLUMN porcentaje_mora_diaria DECIMAL(5, 2) NOT NULL DEFAULT 0.00",
+    }
+    for columna, clausula in agregados.items():
+        if columna not in existentes:
+            db.session.execute(text(f"ALTER TABLE contratos {clausula}"))
+    db.session.commit()

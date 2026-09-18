@@ -24,6 +24,12 @@ export const getEstadoSaldo = async (contratoId, periodo) => {
   return response.data.data;
 };
 
+// Renueva un contrato activo (previo -> finalizado, crea el siguiente período)
+export const renovarContrato = async (id, data) => {
+  const response = await api.post(`/contratos/${id}/renovar`, data);
+  return response.data.data;
+};
+
 // Elimina un contrato no activo sin pagos (409 si tiene historial financiero)
 export const deleteContrato = async (id) => {
   const response = await api.delete(`/contratos/${id}`);

@@ -73,6 +73,8 @@ def crear_contrato():
             fecha_inicio=datos.get("fecha_inicio"),
             fecha_fin=datos.get("fecha_fin"),
             monto_mensual=datos.get("monto_mensual"),
+            dia_pago=datos.get("dia_pago"),
+            porcentaje_mora_diaria=datos.get("porcentaje_mora_diaria"),
         )
         return jsonify({"data": contrato.to_dict()}), 201
     except ValueError as exc:
@@ -125,6 +127,32 @@ def actualizar_estado_contrato(contrato_id: int):
     try:
         contrato = contrato_service.actualizar_estado_contrato(contrato_id, estado)
         return jsonify({"data": contrato.to_dict()}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@contrato_bp.route("/<int:contrato_id>/renovar", methods=["POST"])
+@jwt_required
+def renovar_contrato(contrato_id: int):
+    """Finaliza el contrato activo y crea su renovación con nuevos valores."""
+    datos = _cuerpo_json()
+    if datos is None:
+        return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    try:
+        resultado = contrato_service.renovar_contrato(
+            contrato_id,
+            fecha_inicio=datos.get("fecha_inicio"),
+            fecha_fin=datos.get("fecha_fin"),
+            monto_mensual=datos.get("monto_mensual"),
+            dia_pago=datos.get("dia_pago"),
+            porcentaje_mora_diaria=datos.get("porcentaje_mora_diaria"),
+        )
+        return jsonify({
+            "data": {
+                "anterior": resultado["anterior"].to_dict(),
+                "nuevo": resultado["nuevo"].to_dict(),
+            }
+        }), 201
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
 

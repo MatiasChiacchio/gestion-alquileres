@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CheckCircle, Search, X, XCircle } from 'lucide-react';
-import { cambiarEstadoContrato, createContrato, getContratos } from '../api/contratoService';
+import { CheckCircle, RefreshCw, Search, X, XCircle } from 'lucide-react';
+import { cambiarEstadoContrato, createContrato, getContratos, renovarContrato } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { getPropiedades } from '../api/propiedadService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
@@ -11,6 +11,8 @@ const valoresIniciales = {
   fecha_inicio: '',
   fecha_fin: '',
   monto_mensual: '',
+  dia_pago: '10',
+  porcentaje_mora_diaria: '0',
 };
 
 const filtrarMontoPositivo = (valor) => {
@@ -21,6 +23,8 @@ const filtrarMontoPositivo = (valor) => {
   const decimales = texto.slice(indicePunto + 1).replace(/\./g, '').slice(0, 2);
   return `${entero}${decimales}`;
 };
+
+const filtrarDiaPago = (valor) => String(valor ?? '').replace(/\D/g, '').slice(0, 2);
 
 const validarContrato = (datos) => {
   const fallos = {};
@@ -35,6 +39,14 @@ const validarContrato = (datos) => {
   if (monto === '') fallos.monto_mensual = 'El monto mensual es obligatorio.';
   else if (Number.isNaN(Number(monto)) || Number(monto) <= 0) {
     fallos.monto_mensual = 'El monto mensual debe ser mayor a 0.';
+  }
+  const dia = String(datos.dia_pago ?? '').trim();
+  if (dia !== '' && (!/^\d+$/.test(dia) || Number(dia) < 1 || Number(dia) > 31)) {
+    fallos.dia_pago = 'El día de pago debe estar entre 1 y 31.';
+  }
+  const mora = String(datos.porcentaje_mora_diaria ?? '').trim();
+  if (mora !== '' && (Number.isNaN(Number(mora)) || Number(mora) < 0 || Number(mora) > 100)) {
+    fallos.porcentaje_mora_diaria = 'El % de mora debe estar entre 0 y 100.';
   }
   return fallos;
 };
@@ -80,6 +92,17 @@ export default function ContratosPage() {
   const [errores, setErrores] = useState({});
   const [accionandoId, setAccionandoId] = useState(null);
   const [contratoPendiente, setContratoPendiente] = useState(null);
+  const [contratoARenovar, setContratoARenovar] = useState(null);
+  const [formRenovacion, setFormRenovacion] = useState({
+    fecha_inicio: '',
+    fecha_fin: '',
+    monto_mensual: '',
+    dia_pago: '10',
+    porcentaje_mora_diaria: '0',
+  });
+  const [guardandoRenovacion, setGuardandoRenovacion] = useState(false);
+  const [errorRenovacion, setErrorRenovacion] = useState(null);
+  const [erroresRenovacion, setErroresRenovacion] = useState({});
   const [descartePendiente, setDescartePendiente] = useState(false);
   const [busquedaContrato, setBusquedaContrato] = useState('');
   const [filtroEstado, setFiltroEstado] = useState('todos');
@@ -114,7 +137,8 @@ export default function ContratosPage() {
 
   const actualizarCampo = (campo) => (evento) => {
     let valor = evento.target.value;
-    if (campo === 'monto_mensual') valor = filtrarMontoPositivo(valor);
+    if (campo === 'monto_mensual' || campo === 'porcentaje_mora_diaria') valor = filtrarMontoPositivo(valor);
+    if (campo === 'dia_pago') valor = filtrarDiaPago(valor);
     setFormulario((previo) => ({ ...previo, [campo]: valor }));
     setErrores((previo) => {
       if (!previo[campo]) return previo;
@@ -136,7 +160,9 @@ export default function ContratosPage() {
     formulario.inquilino_id !== '' ||
     formulario.fecha_inicio !== '' ||
     formulario.fecha_fin !== '' ||
-    String(formulario.monto_mensual) !== '';
+    String(formulario.monto_mensual) !== '' ||
+    String(formulario.dia_pago) !== '10' ||
+    String(formulario.porcentaje_mora_diaria) !== '0';
 
   const solicitarCerrarCreacion = () => {
     if (!hayCambiosCreacion) cerrarFormulario();
@@ -159,6 +185,8 @@ export default function ContratosPage() {
         fecha_inicio: formulario.fecha_inicio,
         fecha_fin: formulario.fecha_fin,
         monto_mensual: formulario.monto_mensual,
+        dia_pago: formulario.dia_pago,
+        porcentaje_mora_diaria: formulario.porcentaje_mora_diaria,
       });
       cerrarFormulario();
       await cargarDatos();
@@ -173,6 +201,74 @@ export default function ContratosPage() {
 
   const solicitarCambioEstado = (contrato, nuevoEstado) => {
     setContratoPendiente({ contrato, nuevoEstado });
+  };
+
+  const abrirRenovacion = (contrato) => {
+    setContratoARenovar(contrato);
+    setFormRenovacion({
+      fecha_inicio: '',
+      fecha_fin: '',
+      monto_mensual: contrato.monto_mensual ?? '',
+      dia_pago: String(contrato.dia_pago ?? 10),
+      porcentaje_mora_diaria: String(contrato.porcentaje_mora_diaria ?? 0),
+    });
+    setErrorRenovacion(null);
+    setErroresRenovacion({});
+  };
+
+  const cerrarRenovacion = () => {
+    setContratoARenovar(null);
+    setErrorRenovacion(null);
+    setErroresRenovacion({});
+    setGuardandoRenovacion(false);
+  };
+
+  const actualizarCampoRenovacion = (campo) => (evento) => {
+    let valor = evento.target.value;
+    if (campo === 'monto_mensual' || campo === 'porcentaje_mora_diaria') valor = filtrarMontoPositivo(valor);
+    if (campo === 'dia_pago') valor = filtrarDiaPago(valor);
+    setFormRenovacion((previo) => ({ ...previo, [campo]: valor }));
+    setErroresRenovacion((previo) => {
+      if (!previo[campo]) return previo;
+      const copia = { ...previo };
+      delete copia[campo];
+      return copia;
+    });
+  };
+
+  const manejarRenovacion = async (evento) => {
+    evento.preventDefault();
+    if (!contratoARenovar) return;
+    setErrorRenovacion(null);
+    const fallos = validarContrato({
+      propiedad_id: contratoARenovar.propiedad_id,
+      inquilino_id: contratoARenovar.inquilino_id,
+      ...formRenovacion,
+    });
+    delete fallos.propiedad_id;
+    delete fallos.inquilino_id;
+    setErroresRenovacion(fallos);
+    if (Object.keys(fallos).length > 0) return;
+    try {
+      setGuardandoRenovacion(true);
+      setAccionandoId(contratoARenovar.id);
+      await renovarContrato(contratoARenovar.id, {
+        fecha_inicio: formRenovacion.fecha_inicio,
+        fecha_fin: formRenovacion.fecha_fin,
+        monto_mensual: formRenovacion.monto_mensual,
+        dia_pago: formRenovacion.dia_pago,
+        porcentaje_mora_diaria: formRenovacion.porcentaje_mora_diaria,
+      });
+      cerrarRenovacion();
+      await cargarDatos();
+    } catch (err) {
+      console.error('Error al renovar contrato:', err);
+      const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
+      setErrorRenovacion(mensajeBackend || 'No se pudo renovar el contrato. Intentá de nuevo.');
+    } finally {
+      setGuardandoRenovacion(false);
+      setAccionandoId(null);
+    }
   };
 
   const confirmarCambioEstado = async () => {
@@ -246,6 +342,17 @@ export default function ContratosPage() {
     const deshabilitado = accionandoId === contrato.id;
     return (
       <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => abrirRenovacion(contrato)}
+          disabled={deshabilitado}
+          title="Renovar"
+          aria-label={`Renovar contrato ${contrato.id}`}
+          className={`${claseBase} text-sky-700 dark:text-sky-400`}
+        >
+          <RefreshCw size={16} />
+          {tamano !== 'compacto' && 'Renovar'}
+        </button>
         <button
           type="button"
           onClick={() => solicitarCambioEstado(contrato, 'finalizado')}
@@ -359,6 +466,34 @@ export default function ContratosPage() {
             />
             {errores.monto_mensual && <p className="text-xs text-red-500 mt-1">{errores.monto_mensual}</p>}
           </label>
+          <div className="grid grid-cols-2 gap-3">
+            <label>
+              Día de pago
+              <input
+                type="text"
+                inputMode="numeric"
+                value={formulario.dia_pago}
+                onChange={actualizarCampo('dia_pago')}
+                placeholder="10"
+                aria-invalid={!!errores.dia_pago}
+                className={claseCampoContrato(!!errores.dia_pago)}
+              />
+              {errores.dia_pago && <p className="text-xs text-red-500 mt-1">{errores.dia_pago}</p>}
+            </label>
+            <label>
+              % mora diaria
+              <input
+                type="text"
+                inputMode="decimal"
+                value={formulario.porcentaje_mora_diaria}
+                onChange={actualizarCampo('porcentaje_mora_diaria')}
+                placeholder="0"
+                aria-invalid={!!errores.porcentaje_mora_diaria}
+                className={claseCampoContrato(!!errores.porcentaje_mora_diaria)}
+              />
+              {errores.porcentaje_mora_diaria && <p className="text-xs text-red-500 mt-1">{errores.porcentaje_mora_diaria}</p>}
+            </label>
+          </div>
           {errorFormulario && (
             <p role="alert" className="m-0 text-sm text-rose-600 dark:text-rose-400">{errorFormulario}</p>
           )}
@@ -459,6 +594,9 @@ export default function ContratosPage() {
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-gray-900 dark:text-slate-100">
                             ${formatoMoneda(contrato.monto_mensual)}
+                            <p className="text-xs font-normal text-gray-500 dark:text-slate-400">
+                              Día {contrato.dia_pago ?? 10} · Mora {contrato.porcentaje_mora_diaria ?? 0}%/día
+                            </p>
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 text-center">
                             <span className={claseInsignia(contrato.estado)}>{contrato.estado}</span>
@@ -491,6 +629,9 @@ export default function ContratosPage() {
                             {formatearFecha(contrato.fecha_inicio)} al {formatearFecha(contrato.fecha_fin)}
                           </p>
                           <p className="font-bold tabular-nums text-gray-900 dark:text-slate-100">${formatoMoneda(contrato.monto_mensual)}</p>
+                          <p className="text-xs text-gray-500 dark:text-slate-400">
+                            Día {contrato.dia_pago ?? 10} · Mora {contrato.porcentaje_mora_diaria ?? 0}%/día
+                          </p>
                         </div>
                         {accionesContrato(contrato, 'compacto')}
                       </div>
@@ -502,6 +643,102 @@ export default function ContratosPage() {
           </>
         )}
       </div>
+
+      {contratoARenovar && (
+        <div role="dialog" aria-modal="true" aria-label={`Renovar contrato ${contratoARenovar.id}`} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={manejarRenovacion}
+            className="grid w-full max-w-md gap-3 rounded-xl border border-slate-200 bg-white dark:bg-slate-900 p-4 text-sm text-slate-800 shadow-sm dark:border-slate-800/80 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+              Renovar contrato #{contratoARenovar.id}
+            </h2>
+            <p className="m-0 text-xs text-slate-500 dark:text-slate-400">
+              {direccionPropiedad(contratoARenovar)} · {nombreInquilino(contratoARenovar)} (fijos de la renovación)
+            </p>
+            <label>
+              Nueva fecha inicio
+              <input
+                type="date"
+                value={formRenovacion.fecha_inicio}
+                onChange={actualizarCampoRenovacion('fecha_inicio')}
+                aria-invalid={!!erroresRenovacion.fecha_inicio}
+                className={claseCampoContrato(!!erroresRenovacion.fecha_inicio)}
+              />
+              {erroresRenovacion.fecha_inicio && <p className="text-xs text-red-500 mt-1">{erroresRenovacion.fecha_inicio}</p>}
+            </label>
+            <label>
+              Nueva fecha fin
+              <input
+                type="date"
+                value={formRenovacion.fecha_fin}
+                onChange={actualizarCampoRenovacion('fecha_fin')}
+                aria-invalid={!!erroresRenovacion.fecha_fin}
+                className={claseCampoContrato(!!erroresRenovacion.fecha_fin)}
+              />
+              {erroresRenovacion.fecha_fin && <p className="text-xs text-red-500 mt-1">{erroresRenovacion.fecha_fin}</p>}
+            </label>
+            <label>
+              Nuevo monto mensual
+              <input
+                type="text"
+                inputMode="decimal"
+                value={formRenovacion.monto_mensual}
+                onChange={actualizarCampoRenovacion('monto_mensual')}
+                aria-invalid={!!erroresRenovacion.monto_mensual}
+                className={claseCampoContrato(!!erroresRenovacion.monto_mensual)}
+              />
+              {erroresRenovacion.monto_mensual && <p className="text-xs text-red-500 mt-1">{erroresRenovacion.monto_mensual}</p>}
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <label>
+                Día de pago
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={formRenovacion.dia_pago}
+                  onChange={actualizarCampoRenovacion('dia_pago')}
+                  aria-invalid={!!erroresRenovacion.dia_pago}
+                  className={claseCampoContrato(!!erroresRenovacion.dia_pago)}
+                />
+                {erroresRenovacion.dia_pago && <p className="text-xs text-red-500 mt-1">{erroresRenovacion.dia_pago}</p>}
+              </label>
+              <label>
+                % mora diaria
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={formRenovacion.porcentaje_mora_diaria}
+                  onChange={actualizarCampoRenovacion('porcentaje_mora_diaria')}
+                  aria-invalid={!!erroresRenovacion.porcentaje_mora_diaria}
+                  className={claseCampoContrato(!!erroresRenovacion.porcentaje_mora_diaria)}
+                />
+                {erroresRenovacion.porcentaje_mora_diaria && <p className="text-xs text-red-500 mt-1">{erroresRenovacion.porcentaje_mora_diaria}</p>}
+              </label>
+            </div>
+            {errorRenovacion && (
+              <p role="alert" className="m-0 text-sm text-rose-600 dark:text-rose-400">{errorRenovacion}</p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={cerrarRenovacion}
+                disabled={guardandoRenovacion}
+                className="rounded-lg border border-slate-300 dark:border-slate-700/80 px-4 py-2 text-sm font-medium text-gray-700 dark:text-slate-300 disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={guardandoRenovacion}
+                className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-sky-500 disabled:cursor-wait disabled:opacity-50"
+              >
+                {guardandoRenovacion ? 'Renovando...' : 'Confirmar renovación'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       <ConfirmModal
         isOpen={!!contratoPendiente}

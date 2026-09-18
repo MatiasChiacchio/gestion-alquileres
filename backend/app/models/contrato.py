@@ -15,6 +15,9 @@ class Contrato(db.Model):
     fecha_inicio = db.Column(db.Date, nullable=False)
     fecha_fin = db.Column(db.Date, nullable=False)
     monto_mensual = db.Column(db.Numeric(12, 2), nullable=False)
+    # Día límite de pago mensual (1-31) y % diario de punitorio por mora.
+    dia_pago = db.Column(db.SmallInteger, nullable=False, default=10)
+    porcentaje_mora_diaria = db.Column(db.Numeric(5, 2), nullable=False, default=0)
     estado = db.Column(db.String(20), nullable=False, default="activo")
     fecha_creacion = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
@@ -42,6 +45,8 @@ class Contrato(db.Model):
             "fecha_inicio": self.fecha_inicio.isoformat() if self.fecha_inicio else None,
             "fecha_fin": self.fecha_fin.isoformat() if self.fecha_fin else None,
             "monto_mensual": float(self.monto_mensual) if self.monto_mensual is not None else None,
+            "dia_pago": int(self.dia_pago) if self.dia_pago is not None else 10,
+            "porcentaje_mora_diaria": float(self.porcentaje_mora_diaria) if self.porcentaje_mora_diaria is not None else 0.0,
             "estado": self.estado,
             "fecha_creacion": self.fecha_creacion.isoformat() if self.fecha_creacion else None,
         }
