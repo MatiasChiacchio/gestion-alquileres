@@ -61,6 +61,27 @@ def _validar_medio_pago(medio_pago) -> str:
     return medio_pago
 
 
+def _normalizar_incluir_mora(valor) -> bool:
+    """Normaliza el flag opt-in del recargo por mora (default True).
+
+    Acepta bool, enteros 0/1 y cadenas true/false/si/no/1/0; ausente o
+    None conserva el comportamiento histórico (mora incluida).
+    """
+    if valor is None:
+        return True
+    if isinstance(valor, bool):
+        return valor
+    if isinstance(valor, int) and valor in (0, 1):
+        return valor == 1
+    if isinstance(valor, str):
+        texto = valor.strip().lower()
+        if texto in ("true", "1", "si", "sí", "yes"):
+            return True
+        if texto in ("false", "0", "no"):
+            return False
+    raise ValueError("El campo 'incluir_mora' debe ser verdadero o falso.")
+
+
 def _exigir_contrato_activo(contrato_id: int) -> Contrato:
     """Retorna el contrato si existe y está activo, sino lanza ValueError."""
     contrato = db.session.get(Contrato, contrato_id)
@@ -339,20 +360,28 @@ def registrar_pago(
     fecha_pago,
     periodo: str,
     medio_pago: str,
+    incluir_mora=True,
 ) -> Pago:
     """Registra un pago calculando mora por día de vencimiento (RF05 + mora).
 
-    El monto ingresado es la base del alquiler; el interés punitorio se suma
-    al total y se persiste con los días de atraso para trazabilidad.
+    El monto ingresado es la base del alquiler. El interés punitorio solo
+    se suma al total si `incluir_mora` es verdadero (opt-in del operador
+    para bonificar o diferir la mora); los días de atraso siempre se
+    persisten como trazabilidad fáctica del pago tardío.
     """
     contrato = _exigir_contrato_activo(contrato_id)
     base = _convertir_monto(monto)
     fecha = _convertir_fecha_pago(fecha_pago)
     periodo_normalizado = _validar_periodo(periodo)
     _validar_medio_pago(medio_pago)
+    con_mora = _normalizar_incluir_mora(incluir_mora)
     _validar_saldo_disponible(contrato, periodo_normalizado, base)
     mora = calcular_mora(contrato, periodo_normalizado, fecha)
-    interes = _interes_mora(base, mora["tasa_mora_diaria"], mora["dias_retraso"])
+    interes = (
+        _interes_mora(base, mora["tasa_mora_diaria"], mora["dias_retraso"])
+        if con_mora
+        else Decimal("0.00")
+    )
 
     pago = Pago(
         contrato_id=contrato_id,

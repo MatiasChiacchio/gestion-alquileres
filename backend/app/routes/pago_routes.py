@@ -70,7 +70,11 @@ def obtener_pago(pago_id: int):
 @pago_bp.route("/", methods=["POST"])
 @jwt_required
 def registrar_pago():
-    """Registra un pago asociado a un contrato activo."""
+    """Registra un pago asociado a un contrato activo.
+
+    Acepta `incluir_mora` booleano opcional (default True): en False el
+    interés punitorio se bonifica (0) aunque haya días de atraso.
+    """
     datos = _cuerpo_json()
     if datos is None:
         return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
@@ -81,6 +85,7 @@ def registrar_pago():
             fecha_pago=datos.get("fecha_pago"),
             periodo=datos.get("periodo"),
             medio_pago=datos.get("medio_pago"),
+            incluir_mora=datos.get("incluir_mora", True),
         )
         return jsonify({"data": pago.to_dict()}), 201
     except ValueError as exc:

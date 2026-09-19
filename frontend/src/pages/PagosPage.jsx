@@ -58,6 +58,9 @@ export default function PagosPage() {
   const [guardando, setGuardando] = useState(false);
   const [errorFormulario, setErrorFormulario] = useState(null);
   const [errores, setErrores] = useState({});
+  // Opt-in del recargo por mora: el monto precarga siempre el canon base;
+  // solo se suma el interés si el operador lo tilda explícitamente.
+  const [incluirMora, setIncluirMora] = useState(false);
   const [estadoSaldo, setEstadoSaldo] = useState(null);
   const [cargandoSaldo, setCargandoSaldo] = useState(false);
   const [busquedaPago, setBusquedaPago] = useState('');
@@ -216,6 +219,8 @@ export default function PagosPage() {
   const actualizarCampo = (campo) => (evento) => {
     let valor = evento.target.value;
     if (campo === 'monto') valor = filtrarMontoPositivo(valor);
+    // Cambiar contrato/período invalida el opt-in de mora: se recotiza base.
+    if (campo === 'contrato_id' || campo === 'periodo') setIncluirMora(false);
     setErrores((previo) => {
       if (!previo[campo]) return previo;
       const copia = { ...previo };
@@ -244,6 +249,7 @@ export default function PagosPage() {
     setFormulario({ ...valoresIniciales, fecha_pago: fechaHoy() });
     setErrorFormulario(null);
     setErrores({});
+    setIncluirMora(false);
     setEstadoSaldo(null);
     setCargandoSaldo(false);
   };
@@ -275,6 +281,7 @@ export default function PagosPage() {
     });
     setErrores({});
     setErrorFormulario(null);
+    setIncluirMora(false);
     consultarSaldo(item.contrato_id, periodoCobro);
     setMostrarFormulario(true);
     setPulsoScrollCobro((n) => n + 1);
@@ -312,6 +319,30 @@ export default function PagosPage() {
     }
   };
 
+  // Opt-in de mora aditivo: tildar suma el recargo al valor actual del
+  // input (o al saldo base si está vacío/inválido); destildar lo resta
+  // sin bajar de 0. La edición manual nunca se pisa fuera del toggle.
+  // Céntimos enteros para evitar polvo flotante ($150.000 + $30.000 = $180.000).
+  const alternarInclusionMora = (evento) => {
+    const incluir = evento.target.checked;
+    setIncluirMora(incluir);
+    if (!saldoVisible) return;
+    const recargoCentavos = Math.round((Number(saldoVisible.interes_estimado) || 0) * 100);
+    setFormulario((previo) => {
+      const textoActual = String(previo.monto ?? '').trim();
+      let actualCentavos = textoActual !== '' && Number.isFinite(Number(textoActual))
+        ? Math.round(Number(textoActual) * 100)
+        : NaN;
+      if (!Number.isFinite(actualCentavos)) {
+        actualCentavos = Math.round((Number(saldoVisible.saldo_restante) || 0) * 100);
+      }
+      const resultado = incluir
+        ? actualCentavos + recargoCentavos
+        : Math.max(0, actualCentavos - recargoCentavos);
+      return { ...previo, monto: String(resultado / 100) };
+    });
+  };
+
   const manejarEnvio = async (evento) => {
     evento.preventDefault();
     setErrorFormulario(null);
@@ -328,6 +359,7 @@ export default function PagosPage() {
         fecha_pago: formulario.fecha_pago,
         periodo: formulario.periodo.trim(),
         medio_pago: formulario.medio_pago,
+        incluir_mora: incluirMora,
       });
       const contratoCobrado = contratoPorId[formulario.contrato_id];
       const inquilinoCobrado = contratoCobrado ? inquilinoPorId[contratoCobrado.inquilino_id] : null;
@@ -467,6 +499,23 @@ export default function PagosPage() {
             </select>
             {errores.medio_pago && <p className="text-xs text-red-500 mt-1">{errores.medio_pago}</p>}
           </label>
+          {!cargandoSaldo && saldoVisible && Number(saldoVisible.dias_retraso) > 0 && Number(saldoVisible.interes_estimado) > 0 && (
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 dark:border-amber-800/60 dark:bg-amber-950/30">
+              <input
+                type="checkbox"
+                checked={incluirMora}
+                onChange={alternarInclusionMora}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-600"
+              />
+              <span className="text-sm font-medium text-slate-800 dark:text-slate-200">
+                Incluir recargo por mora
+                <span className="block text-xs font-normal text-slate-500 dark:text-slate-400">
+                  +{formatCurrency(saldoVisible.interes_estimado)} ({saldoVisible.dias_retraso} d · {saldoVisible.porcentaje_mora_diaria ?? 0}% diario).
+                  Sin tildar, solo se cobra el canon base y la mora queda bonificada.
+                </span>
+              </span>
+            </label>
+          )}
           {cargandoSaldo && (
             <p className="m-0 text-sm text-slate-500 dark:text-slate-400">Consultando saldo del período...</p>
           )}
