@@ -5,7 +5,7 @@ db/session en esta capa. Serializa con .to_dict().
 """
 from flask import Blueprint, jsonify, request, send_file
 
-from app.services import pago_service, pdf_service
+from app.services import email_service, pago_service, pdf_service
 from app.utils.auth import jwt_required, roles_required
 
 pago_bp = Blueprint("pagos", __name__, url_prefix="/api/pagos")
@@ -85,6 +85,26 @@ def registrar_pago():
         return jsonify({"data": pago.to_dict()}), 201
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@pago_bp.route("/recordatorio/<int:contrato_id>", methods=["POST"])
+@jwt_required
+def enviar_recordatorio(contrato_id: int):
+    """Envía por email el recordatorio de vencimiento del período.
+
+    Acepta {"periodo": "YYYY-MM"} opcional en el cuerpo (default: mes
+    corriente). No persiste ni altera saldos; solo lectura + envío SMTP.
+    """
+    datos = _cuerpo_json() or {}
+    try:
+        email = email_service.enviar_recordatorio_vencimiento(
+            contrato_id, datos.get("periodo")
+        )
+        return jsonify({"success": True, "message": f"Recordatorio enviado a {email}"}), 200
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), _codigo_error(exc)
+    except RuntimeError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 502
 
 
 @pago_bp.route("/<int:pago_id>/recibo", methods=["GET"])

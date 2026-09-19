@@ -306,6 +306,7 @@ def listar_cobros_pendientes(periodo: str | None = None) -> dict:
                 "inquilino_id": contrato.inquilino_id,
                 "inquilino_nombre": nombre_inquilino,
                 "inquilino_telefono": inquilino.telefono if inquilino is not None else None,
+                "inquilino_email": (inquilino.email or "").strip() if inquilino is not None else "",
                 "propiedad_id": contrato.propiedad_id,
                 "propiedad_direccion": propiedad.direccion
                 if propiedad is not None
