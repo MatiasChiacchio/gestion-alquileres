@@ -4,8 +4,9 @@ import { AlertTriangle, Banknote, Bell, DollarSign, FileText, Home, PlusCircle }
 import { getAlertas } from '../api/alertaService';
 import { getContratos } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
-import { getPagos } from '../api/pagoService';
+import { getCobrosPendientes, getPagos } from '../api/pagoService';
 import { getPropiedades } from '../api/propiedadService';
+import { periodoLegible } from '../utils/pagos.js';
 import { useAuth } from '../context/AuthContext.jsx';
 
 const mesActualLocal = () => {
@@ -26,13 +27,6 @@ const formatearFecha = (fechaISO) => {
   return `${dia}/${mes}/${anio}`;
 };
 
-const claseInsigniaContrato = (estado) => {
-  const base = 'inline-block whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold';
-  if (estado === 'activo') return `${base} border border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-400`;
-  if (estado === 'finalizado') return `${base} border border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300`;
-  return `${base} border border-rose-300 bg-rose-100 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/60 dark:text-rose-400`;
-};
-
 export default function DashboardPage() {
   const navigate = useNavigate();
   const { isOperador } = useAuth();
@@ -40,6 +34,7 @@ export default function DashboardPage() {
   const [inquilinos, setInquilinos] = useState([]);
   const [contratos, setContratos] = useState([]);
   const [pagos, setPagos] = useState([]);
+  const [cobrosPendientes, setCobrosPendientes] = useState([]);
   const [alertas, setAlertas] = useState({ contratos: [], pagos: [], resumen: { rojas: 0 } });
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
@@ -50,16 +45,18 @@ export default function DashboardPage() {
       try {
         setCargando(true);
         setError(null);
-        const [datosPropiedades, datosInquilinos, datosContratos, datosPagos] = await Promise.all([
+        const [datosPropiedades, datosInquilinos, datosContratos, datosPagos, datosCobros] = await Promise.all([
           getPropiedades(),
           getInquilinos(),
           getContratos(),
           getPagos(),
+          getCobrosPendientes({ periodo: mesActual }),
         ]);
         setPropiedades(Array.isArray(datosPropiedades) ? datosPropiedades : []);
         setInquilinos(Array.isArray(datosInquilinos) ? datosInquilinos : []);
         setContratos(Array.isArray(datosContratos) ? datosContratos : []);
         setPagos(Array.isArray(datosPagos) ? datosPagos : []);
+        setCobrosPendientes(Array.isArray(datosCobros?.pendientes) ? datosCobros.pendientes : []);
         try {
           const datosAlertas = await getAlertas();
           setAlertas({
@@ -78,7 +75,7 @@ export default function DashboardPage() {
       }
     };
     cargar();
-  }, []);
+  }, [mesActual]);
 
   const ingresosMes = useMemo(
     () =>
@@ -173,17 +170,56 @@ export default function DashboardPage() {
 
   const descripcionAlertaContrato = (alerta) =>
     alerta.dias_restantes < 0
-      ? `Vencido hace ${Math.abs(alerta.dias_restantes)} días`
+      ? `El contrato finalizó hace ${Math.abs(alerta.dias_restantes)} días`
       : alerta.dias_restantes === 0
-        ? 'Vence hoy'
-        : `Vence en ${alerta.dias_restantes} días`;
+        ? 'El contrato finaliza hoy'
+        : `El contrato finaliza en ${alerta.dias_restantes} días`;
 
   const descripcionAlertaPago = (alerta) =>
     alerta.dias_atraso > 0
-      ? `Vencido hace ${alerta.dias_atraso} días · recargo est. ${formatoMoneda(alerta.interes_estimado)}`
+      ? `Cobro del alquiler vencido hace ${alerta.dias_atraso} días · recargo est. ${formatoMoneda(alerta.interes_estimado)}`
       : 'Próximo a vencer';
 
-  const totalAlertas = alertas.contratos.length + alertas.pagos.length;
+  // Centro de alertas: solo excepciones críticas.
+  // - Mora efectiva del mes (saldo pendiente con días de atraso). Los cobros
+  //   solo "próximos a vencer" se excluyen: ya tienen su agenda abajo.
+  // - Fin de vigencia del contrato (requiere gestión de renovación).
+  const alertasMora = useMemo(
+    () => (alertas.pagos ?? []).filter((alerta) => Number(alerta.dias_atraso) > 0),
+    [alertas]
+  );
+  const alertasVencimiento = useMemo(() => {
+    const vistos = new Set();
+    return (alertas.contratos ?? []).filter((alerta) => {
+      if (vistos.has(alerta.contrato_id)) return false;
+      vistos.add(alerta.contrato_id);
+      return true;
+    });
+  }, [alertas]);
+  const totalAlertas = alertasMora.length + alertasVencimiento.length;
+
+  // Agenda operativa de cobros habituales: pendientes del mes aún no
+  // vencidos, ordenados por fecha de vencimiento (top 5). Los cobros en
+  // mora viven en el Centro de alertas, no aquí.
+  const proximosCobros = useMemo(() => {
+    const hoy = new Date();
+    hoy.setHours(0, 0, 0, 0);
+    return cobrosPendientes
+      .filter((cobro) => Number(cobro.dias_retraso) === 0 && cobro.fecha_vencimiento)
+      .map((cobro) => {
+        const [anio, mes, dia] = String(cobro.fecha_vencimiento).split('-').map(Number);
+        const venc = new Date(anio || 0, (mes || 1) - 1, dia || 1);
+        venc.setHours(0, 0, 0, 0);
+        return { ...cobro, diasRestantes: Math.max(0, Math.round((venc - hoy) / 86400000)) };
+      })
+      .sort((a, b) => a.diasRestantes - b.diasRestantes)
+      .slice(0, 5);
+  }, [cobrosPendientes]);
+
+  const etiquetaDiasRestantes = (dias) => {
+    if (dias <= 0) return 'Vence hoy';
+    return dias === 1 ? 'Vence en 1 día' : `Vence en ${dias} días`;
+  };
 
   const direccionContrato = (contrato) => propiedadPorId[contrato.propiedad_id]?.direccion ?? `ID ${contrato.propiedad_id}`;
 
@@ -238,7 +274,7 @@ export default function DashboardPage() {
       icono: FileText,
       fondoIcono: 'bg-amber-100 dark:bg-amber-500/15',
       textoIcono: 'text-amber-700 dark:text-amber-400',
-      detalle: `${vencimientosProximos.length} por vencer (30 días)`,
+      detalle: `${vencimientosProximos.length} por finalizar (30 días)`,
     },
     {
       titulo: 'A cuenta del mes',
@@ -311,20 +347,20 @@ export default function DashboardPage() {
             </h2>
           </div>
           {totalAlertas === 0 ? (
-            <p className="px-5 pb-5 pt-3 text-sm text-slate-500 dark:text-slate-400">Sin alertas operativas: contratos al día y mes cobrado.</p>
+            <p className="px-5 pb-5 pt-3 text-sm text-slate-500 dark:text-slate-400">Sin alertas críticas pendientes.</p>
           ) : (
             <ul className="space-y-2 px-5 pb-5 pt-3">
-              {alertas.contratos.map((alerta) => (
+              {alertasVencimiento.map((alerta) => (
                 <li key={`c-${alerta.contrato_id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800/60 px-3 py-2 text-sm">
                   <span className="text-slate-800 dark:text-slate-200">
-                    Contrato #{alerta.contrato_id} · {direccionContrato({ propiedad_id: alerta.propiedad_id })} · {nombreInquilinoContrato({ inquilino_id: alerta.inquilino_id })} — {descripcionAlertaContrato(alerta)} ({formatearFecha(alerta.fecha_fin)})
+                    Contrato #{alerta.contrato_id} · {direccionContrato({ propiedad_id: alerta.propiedad_id })} · {nombreInquilinoContrato({ inquilino_id: alerta.inquilino_id })} — {descripcionAlertaContrato(alerta)} (fin de vigencia {formatearFecha(alerta.fecha_fin)})
                   </span>
                   <span className={claseInsigniaSeveridad(alerta.severidad)}>
-                    <AlertTriangle size={14} /> {alerta.severidad === 'roja' ? 'Vencido' : 'Por vencer'}
+                    <AlertTriangle size={14} /> {alerta.severidad === 'roja' ? 'Finalizado' : 'Por finalizar'}
                   </span>
                 </li>
               ))}
-              {alertas.pagos.map((alerta) => (
+              {alertasMora.map((alerta) => (
                 <li key={`p-${alerta.contrato_id}-${alerta.periodo}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800/60 px-3 py-2 text-sm">
                   <span className="text-slate-800 dark:text-slate-200">
                     Contrato #{alerta.contrato_id} · {direccionContrato({ propiedad_id: alerta.propiedad_id })} · {nombreInquilinoContrato({ inquilino_id: alerta.inquilino_id })} — {descripcionAlertaPago(alerta)} (saldo {formatoMoneda(alerta.saldo_pendiente)}, total est. {formatoMoneda(alerta.total_estimado)})
@@ -396,18 +432,23 @@ export default function DashboardPage() {
         </section>
 
         <section className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 shadow-sm">
-          <div className="flex items-center justify-between gap-2 px-5 pt-4">
-            <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Próximos vencimientos</h2>
-            <button
-              type="button"
-              onClick={() => navigate('/contratos')}
-              className="whitespace-nowrap text-sm font-medium text-emerald-400 hover:underline"
-            >
-              Ver todos
-            </button>
+          <div className="px-5 pt-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Próximos vencimientos de alquileres</h2>
+              <button
+                type="button"
+                onClick={() => navigate('/pagos')}
+                className="whitespace-nowrap text-sm font-medium text-emerald-400 hover:underline"
+              >
+                Ver todos
+              </button>
+            </div>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Cobros de {periodoLegible(mesActual)} · fecha límite del pago mensual del alquiler
+            </p>
           </div>
-          {vencimientosProximos.length === 0 ? (
-            <p className="px-5 pb-5 pt-3 text-sm text-slate-500 dark:text-slate-400">Sin contratos por vencer en los próximos 30 días.</p>
+          {proximosCobros.length === 0 ? (
+            <p className="px-5 pb-5 pt-3 text-sm text-slate-500 dark:text-slate-400">Sin cobros de alquiler próximos a vencer en el mes.</p>
           ) : (
             <div className="mt-3 overflow-x-auto">
               <table className="w-full divide-y divide-slate-200 dark:divide-slate-800/60 text-sm">
@@ -415,20 +456,22 @@ export default function DashboardPage() {
                   <tr>
                     <th scope="col" className="px-5 py-2 text-left text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Inmueble</th>
                     <th scope="col" className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Inquilino</th>
-                    <th scope="col" className="w-28 px-3 py-2 text-right text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Vence</th>
+                    <th scope="col" className="w-28 px-3 py-2 text-right text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Vence el alquiler</th>
                     <th scope="col" className="w-32 px-5 py-2 text-center text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Estado</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
-                  {vencimientosProximos.slice(0, 5).map((contrato) => (
-                    <tr key={contrato.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                      <td className="px-5 py-2 font-semibold text-slate-900 dark:text-slate-100">{direccionContrato(contrato)}</td>
-                      <td className="px-3 py-2 text-slate-800 dark:text-slate-200">{nombreInquilinoContrato(contrato)}</td>
+                  {proximosCobros.map((cobro) => (
+                    <tr key={cobro.contrato_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
+                      <td className="px-5 py-2 font-semibold text-slate-900 dark:text-slate-100">{cobro.propiedad_direccion}</td>
+                      <td className="px-3 py-2 text-slate-800 dark:text-slate-200">{cobro.inquilino_nombre}</td>
                       <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-700 dark:text-slate-300">
-                        {formatearFecha(contrato.fecha_fin)}
+                        {formatearFecha(cobro.fecha_vencimiento)}
                       </td>
                       <td className="whitespace-nowrap px-5 py-2 text-center">
-                        <span className={claseInsigniaContrato(contrato.estado)}>{contrato.estado}</span>
+                        <span className="inline-block whitespace-nowrap rounded-full border border-sky-300 bg-sky-100 px-2.5 py-1 text-xs font-medium text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/60 dark:text-sky-400">
+                          {etiquetaDiasRestantes(cobro.diasRestantes)}
+                        </span>
                       </td>
                     </tr>
                   ))}
