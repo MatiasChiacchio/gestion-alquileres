@@ -91,7 +91,7 @@ def listar_contratos(
         consulta = consulta.filter_by(propiedad_id=propiedad_id)
     if inquilino_id is not None:
         consulta = consulta.filter_by(inquilino_id=inquilino_id)
-    return consulta.order_by(Contrato.id.asc()).all()
+    return consulta.order_by(Contrato.id.desc()).all()
 
 
 def obtener_contrato_por_id(contrato_id: int) -> Contrato:

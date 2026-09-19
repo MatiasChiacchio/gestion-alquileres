@@ -185,7 +185,7 @@ def listar_pagos(
         consulta = consulta.filter_by(contrato_id=contrato_id)
     if periodo is not None:
         consulta = consulta.filter_by(periodo=_validar_periodo(periodo))
-    return consulta.order_by(Pago.id.asc()).all()
+    return consulta.order_by(Pago.fecha_pago.desc(), Pago.id.desc()).all()
 
 
 def _total_abonado_periodo(

@@ -89,7 +89,7 @@ def _exigir_dni_unico(dni: str, excluir_id: int | None = None) -> None:
 
 def listar_inquilinos() -> list[Inquilino]:
     """Lista todos los inquilinos ordenados por id."""
-    return Inquilino.query.order_by(Inquilino.id.asc()).all()
+    return Inquilino.query.order_by(Inquilino.id.desc()).all()
 
 
 def obtener_inquilino_por_id(inquilino_id: int) -> Inquilino:

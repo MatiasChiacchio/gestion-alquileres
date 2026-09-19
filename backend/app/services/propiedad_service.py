@@ -129,7 +129,7 @@ def listar_propiedades(estado: str | None = None) -> list[Propiedad]:
         if estado not in ESTADOS_PROPIEDAD:
             raise ValueError(f"Estado inválido. Permitidos: {', '.join(ESTADOS_PROPIEDAD)}.")
         consulta = consulta.filter_by(estado=estado)
-    return consulta.order_by(Propiedad.id.asc()).all()
+    return consulta.order_by(Propiedad.id.desc()).all()
 
 
 def obtener_propiedad_por_id(propiedad_id: int) -> Propiedad:
