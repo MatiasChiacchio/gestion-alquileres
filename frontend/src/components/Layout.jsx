@@ -13,10 +13,10 @@ const enlaces = [
 ];
 
 const claseEnlace = ({ isActive }) =>
-  `flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors ${
+  `flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition-all ${
     isActive
-      ? 'bg-slate-200 font-medium text-emerald-700 shadow-[inset_2px_0_0_0_#059669] dark:bg-slate-800 dark:text-emerald-400 dark:shadow-[inset_2px_0_0_0_#34d399]'
-      : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-900 dark:hover:text-slate-200'
+      ? 'border border-emerald-500/20 bg-emerald-500/10 font-medium text-emerald-400'
+      : 'text-slate-400 hover:bg-slate-800/40 hover:text-slate-100'
   }`;
 
 export default function Layout() {
@@ -30,16 +30,16 @@ export default function Layout() {
     navigate('/login', { replace: true });
   };
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100" style={{ fontFamily: 'sans-serif', textAlign: 'left' }}>
+    <div className="flex h-screen w-full overflow-hidden bg-slate-950 text-slate-100" style={{ fontFamily: 'sans-serif', textAlign: 'left' }}>
       <nav
-        className="flex h-full w-56 flex-shrink-0 flex-col overflow-y-auto border-r border-slate-200 bg-white p-5 dark:border-slate-800/80 dark:bg-slate-950"
+        className="flex h-full w-56 flex-shrink-0 flex-col overflow-y-auto border-r border-slate-800/80 bg-slate-900/60 p-5 backdrop-blur-xl"
       >
         <div className="mb-6 flex items-center gap-2.5">
-          <span className="rounded-lg bg-emerald-500/15 p-2">
-            <Wallet size={20} className="text-emerald-600 dark:text-emerald-400" />
+          <span className="rounded-xl border border-emerald-500/30 bg-emerald-600/20 p-2">
+            <Wallet size={20} className="text-emerald-400" />
           </span>
           <div>
-            <p className="m-0 text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">Alquileres</p>
+            <p className="m-0 text-sm font-semibold tracking-tight text-slate-100">Alquileres</p>
             <p className="text-xs text-slate-500">Gestión · MVP</p>
           </div>
         </div>
@@ -57,7 +57,7 @@ export default function Layout() {
             </NavLink>
           )}
         </div>
-        <div className="mt-auto flex flex-col gap-1 border-t border-slate-200 pt-3 dark:border-slate-800/80">
+        <div className="mt-auto flex flex-col gap-1 border-t border-slate-800/80 pt-4">
           <p className="truncate px-3 text-xs text-slate-500" title={usuario?.nombre ?? ''}>
             {usuario?.nombre ?? 'Sesión iniciada'}
           </p>
@@ -65,14 +65,14 @@ export default function Layout() {
             type="button"
             onClick={() => setMostrarConfirmarSalida(true)}
             title="Cerrar sesión"
-            className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-900 dark:hover:text-slate-200"
+            className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-slate-400 transition-all hover:bg-slate-800/40 hover:text-slate-100"
           >
             <LogOut size={18} />
             Cerrar Sesión
           </button>
         </div>
       </nav>
-      <main className="h-full min-w-0 flex-1 overflow-y-auto bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <main className="h-full min-w-0 flex-1 overflow-y-auto bg-slate-950 text-slate-100">
         <Outlet />
       </main>
       <ConfirmModal

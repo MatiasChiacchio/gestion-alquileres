@@ -224,13 +224,13 @@ export default function DashboardPage() {
       <div className="w-full max-w-none px-4 py-6 sm:px-6 lg:px-8">
         <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${isOperador ? 'lg:grid-cols-2' : 'lg:grid-cols-4'}`}>
           {(isOperador ? [0, 1] : [0, 1, 2, 3]).map((i) => (
-            <div key={i} className="animate-pulse rounded-xl bg-white dark:bg-slate-900 p-5 shadow">
-              <div className="h-4 w-1/2 rounded bg-slate-200 dark:bg-slate-800" />
-              <div className="mt-3 h-8 w-3/4 rounded bg-slate-200 dark:bg-slate-800" />
+            <div key={i} className="animate-pulse rounded-2xl border border-slate-800/80 bg-slate-900/50 p-6">
+              <div className="h-4 w-1/2 rounded bg-slate-800" />
+              <div className="mt-3 h-8 w-3/4 rounded bg-slate-800" />
             </div>
           ))}
         </div>
-        <p className="mt-4 text-slate-500 dark:text-slate-400">Cargando panel...</p>
+        <p className="mt-4 text-slate-400">Cargando panel...</p>
       </div>
     );
   }
@@ -238,7 +238,7 @@ export default function DashboardPage() {
   if (error) {
     return (
       <div className="w-full max-w-none px-4 py-6 sm:px-6 lg:px-8">
-        <p role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-4 text-rose-700 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-300">
+        <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-300">
           {error}
         </p>
       </div>
@@ -250,8 +250,8 @@ export default function DashboardPage() {
       titulo: `Recaudado ${mesActual}`,
       valor: formatCurrency(ingresosMes),
       icono: DollarSign,
-      fondoIcono: 'bg-emerald-100 dark:bg-emerald-500/15',
-      textoIcono: 'text-emerald-700 dark:text-emerald-400',
+      fondoIcono: 'bg-emerald-500/10',
+      textoIcono: 'text-emerald-400',
       detalle: `${cobrosMes.length} cobros del mes`,
       // Métrica macroeconómica: solo visible para ADMIN.
       soloAdmin: true,
@@ -260,24 +260,24 @@ export default function DashboardPage() {
       titulo: 'Ocupación',
       valor: `${porcentajeOcupacion}%`,
       icono: Home,
-      fondoIcono: 'bg-sky-100 dark:bg-sky-500/15',
-      textoIcono: 'text-emerald-700 dark:text-emerald-400',
+      fondoIcono: 'bg-sky-500/10',
+      textoIcono: 'text-sky-400',
       detalle: `${alquiladas} ocupadas · ${disponibles} disponibles`,
     },
     {
       titulo: 'Contratos activos',
       valor: String(contratosActivos),
       icono: FileText,
-      fondoIcono: 'bg-amber-100 dark:bg-amber-500/15',
-      textoIcono: 'text-amber-700 dark:text-amber-400',
+      fondoIcono: 'bg-amber-500/10',
+      textoIcono: 'text-amber-400',
       detalle: `${vencimientosProximos.length} por finalizar (30 días)`,
     },
     {
       titulo: 'A cuenta del mes',
       valor: String(estadoFinanciero.parcialesMes),
       icono: Banknote,
-      fondoIcono: 'bg-violet-100 dark:bg-violet-500/15',
-      textoIcono: 'text-violet-700 dark:text-violet-400',
+      fondoIcono: 'bg-violet-500/10',
+      textoIcono: 'text-violet-400',
       detalle:
         estadoFinanciero.parcialesMes === 0
           ? 'Sin saldos parciales'
@@ -294,21 +294,21 @@ export default function DashboardPage() {
   return (
     <div className="w-full max-w-none space-y-6 px-4 py-6 sm:px-6 lg:px-8">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Panel de Control</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">Resumen general de gestión y métricas del período actual ({mesActual})</p>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-100">Panel de Control</h1>
+        <p className="text-sm text-slate-400">Resumen general de gestión y métricas del período actual ({mesActual})</p>
       </div>
 
       <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 ${tarjetasVisibles.length > 2 ? 'lg:grid-cols-4' : 'lg:grid-cols-2'}`}>
         {tarjetasVisibles.map(({ titulo, valor, icono: Icono, fondoIcono, textoIcono, detalle }) => (
-          <div key={titulo} className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 p-5 shadow-sm">
+          <div key={titulo} className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-6 shadow-lg backdrop-blur-md transition-all hover:border-slate-700/80">
             <div className="flex items-center gap-3">
-              <span className={`rounded-lg p-2 ${fondoIcono}`}>
+              <span className={`rounded-xl p-2.5 ${fondoIcono}`}>
                 <Icono size={20} className={textoIcono} />
               </span>
-              <p className="text-sm font-medium text-slate-500 dark:text-slate-400">{titulo}</p>
+              <p className="text-sm font-medium text-slate-400">{titulo}</p>
             </div>
-            <p className="mt-3 text-3xl font-bold tabular-nums text-slate-900 dark:text-slate-100">{valor}</p>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{detalle}</p>
+            <p className="mt-3 text-3xl font-bold tabular-nums tracking-tight text-slate-100">{valor}</p>
+            <p className="mt-1 text-xs text-slate-500">{detalle}</p>
           </div>
         ))}
       </div>
@@ -317,38 +317,38 @@ export default function DashboardPage() {
         <button
           type="button"
           onClick={() => navigate('/pagos')}
-          className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white shadow-sm transition-all hover:bg-emerald-500"
+          className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 font-semibold text-white shadow-lg shadow-emerald-600/25 transition-all hover:bg-emerald-500"
         >
           <Banknote size={18} /> Registrar cobro
         </button>
         <button
           type="button"
           onClick={() => navigate('/contratos')}
-          className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 font-semibold text-slate-700 shadow-sm transition-all hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          className="inline-flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-2 font-semibold text-slate-200 transition-all hover:bg-slate-800/60 hover:text-white"
         >
           <PlusCircle size={18} /> Nuevo contrato
         </button>
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <section className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 shadow-sm lg:col-span-2">
+        <section className="overflow-hidden rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md lg:col-span-2">
           <div className="flex items-center justify-between gap-2 px-5 pt-4">
-            <h2 className="inline-flex items-center gap-2 text-lg font-semibold text-slate-900 dark:text-slate-100">
+            <h2 className="inline-flex items-center gap-2 text-lg font-semibold tracking-tight text-slate-100">
               <Bell size={18} /> Centro de alertas
               {totalAlertas > 0 && (
-                <span className="rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-bold tabular-nums text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                <span className="rounded-full border border-slate-700/60 bg-slate-800/60 px-2.5 py-0.5 text-xs font-bold tabular-nums text-slate-300">
                   {totalAlertas}
                 </span>
               )}
             </h2>
           </div>
           {totalAlertas === 0 ? (
-            <p className="px-5 pb-5 pt-3 text-sm text-slate-500 dark:text-slate-400">Sin alertas críticas pendientes.</p>
+            <p className="px-5 pb-5 pt-3 text-sm text-slate-400">Sin alertas críticas pendientes.</p>
           ) : (
             <ul className="space-y-2 px-5 pb-5 pt-3">
               {alertasVencimiento.map((alerta) => (
-                <li key={`c-${alerta.contrato_id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800/60 px-3 py-2 text-sm">
-                  <span className="text-slate-800 dark:text-slate-200">
+                <li key={`c-${alerta.contrato_id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/60 bg-slate-950/50 px-4 py-2.5 text-sm">
+                  <span className="text-slate-200">
                     Contrato #{alerta.contrato_id} · {direccionContrato({ propiedad_id: alerta.propiedad_id })} · {nombreInquilinoContrato({ inquilino_id: alerta.inquilino_id })} — {descripcionAlertaContrato(alerta)} (fin de vigencia {formatearFecha(alerta.fecha_fin)})
                   </span>
                   <span className={claseInsigniaSeveridad(alerta.severidad)}>
@@ -357,8 +357,8 @@ export default function DashboardPage() {
                 </li>
               ))}
               {alertasMora.map((alerta) => (
-                <li key={`p-${alerta.contrato_id}-${alerta.periodo}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800/60 px-3 py-2 text-sm">
-                  <span className="text-slate-800 dark:text-slate-200">
+                <li key={`p-${alerta.contrato_id}-${alerta.periodo}`} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/60 bg-slate-950/50 px-4 py-2.5 text-sm">
+                  <span className="text-slate-200">
                     Contrato #{alerta.contrato_id} · {direccionContrato({ propiedad_id: alerta.propiedad_id })} · {nombreInquilinoContrato({ inquilino_id: alerta.inquilino_id })} — {descripcionAlertaPago(alerta)} (saldo {formatCurrency(alerta.saldo_pendiente)}, total est. {formatCurrency(alerta.total_estimado)})
                   </span>
                   <span className={claseInsigniaSeveridad(alerta.severidad)}>
@@ -372,37 +372,37 @@ export default function DashboardPage() {
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <section className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 shadow-sm">
+        <section className="overflow-hidden rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md">
           <div className="flex items-center justify-between gap-2 px-5 pt-4">
-            <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Últimos cobros registrados</h2>
+            <h2 className="text-lg font-semibold tracking-tight text-slate-100">Últimos cobros registrados</h2>
             <button
               type="button"
               onClick={() => navigate('/pagos')}
-              className="whitespace-nowrap text-sm font-medium text-emerald-400 hover:underline"
+              className="whitespace-nowrap text-sm font-medium text-emerald-400 transition-colors hover:text-emerald-300 hover:underline"
             >
               Ver todos
             </button>
           </div>
           {ultimosPagos.length === 0 ? (
-            <p className="px-5 pb-5 pt-3 text-sm text-slate-500 dark:text-slate-400">Aún no hay pagos registrados.</p>
+            <p className="px-5 pb-5 pt-3 text-sm text-slate-400">Aún no hay pagos registrados.</p>
           ) : (
             <div className="mt-3 overflow-x-auto">
-              <table className="w-full divide-y divide-slate-200 dark:divide-slate-800/60 text-sm">
-                <thead className=" bg-slate-100/80 dark:bg-slate-950/50">
+              <table className="w-full divide-y divide-slate-800/60 text-sm">
+                <thead className=" bg-slate-950/60">
                   <tr>
-                    <th scope="col" className="w-20 px-5 py-2 text-left text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400"># Recibo</th>
-                    <th scope="col" className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Inquilino</th>
-                    <th scope="col" className="w-28 px-3 py-2 text-right text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Monto</th>
-                    <th scope="col" className="w-28 px-3 py-2 text-center text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Estado</th>
-                    <th scope="col" className="w-28 px-5 py-2 text-right text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Fecha</th>
+                    <th scope="col" className="w-20 px-5 py-2 text-left text-xs font-medium uppercase tracking-wider text-slate-400"># Recibo</th>
+                    <th scope="col" className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wider text-slate-400">Inquilino</th>
+                    <th scope="col" className="w-28 px-3 py-2 text-right text-xs font-medium uppercase tracking-wider text-slate-400">Monto</th>
+                    <th scope="col" className="w-28 px-3 py-2 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Estado</th>
+                    <th scope="col" className="w-28 px-5 py-2 text-right text-xs font-medium uppercase tracking-wider text-slate-400">Fecha</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
+                <tbody className="divide-y divide-slate-800/60">
                   {ultimosPagos.map((pago) => (
-                    <tr key={pago.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                      <td className="whitespace-nowrap px-5 py-2 font-bold text-slate-900 dark:text-slate-100">#{pago.id}</td>
-                      <td className="px-3 py-2 text-slate-800 dark:text-slate-200">{nombreLocatario(pago)}</td>
-                      <td className="whitespace-nowrap px-3 py-2 text-right font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                    <tr key={pago.id} className="transition-colors hover:bg-slate-800/40">
+                      <td className="whitespace-nowrap px-5 py-2 font-bold text-slate-100">#{pago.id}</td>
+                      <td className="px-3 py-2 text-slate-200">{nombreLocatario(pago)}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right font-bold tabular-nums text-slate-100">
                         {formatCurrency(pago.monto)}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 text-center">
@@ -416,7 +416,7 @@ export default function DashboardPage() {
                           </span>
                         )}
                       </td>
-                      <td className="whitespace-nowrap px-5 py-2 text-right text-slate-500 dark:text-slate-400">
+                      <td className="whitespace-nowrap px-5 py-2 text-right text-slate-400">
                         {formatearFecha(pago.fecha_pago)}
                       </td>
                     </tr>
@@ -427,41 +427,41 @@ export default function DashboardPage() {
           )}
         </section>
 
-        <section className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 shadow-sm">
+        <section className="overflow-hidden rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md">
           <div className="px-5 pt-4">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Próximos vencimientos de alquileres</h2>
+              <h2 className="text-lg font-semibold tracking-tight text-slate-100">Próximos vencimientos de alquileres</h2>
               <button
                 type="button"
                 onClick={() => navigate('/pagos')}
-                className="whitespace-nowrap text-sm font-medium text-emerald-400 hover:underline"
+                className="whitespace-nowrap text-sm font-medium text-emerald-400 transition-colors hover:text-emerald-300 hover:underline"
               >
                 Ver todos
               </button>
             </div>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            <p className="mt-1 text-xs text-slate-400">
               Cobros de {periodoLegible(mesActual)} · fecha límite del pago mensual del alquiler
             </p>
           </div>
           {proximosCobros.length === 0 ? (
-            <p className="px-5 pb-5 pt-3 text-sm text-slate-500 dark:text-slate-400">Sin cobros de alquiler próximos a vencer en el mes.</p>
+            <p className="px-5 pb-5 pt-3 text-sm text-slate-400">Sin cobros de alquiler próximos a vencer en el mes.</p>
           ) : (
             <div className="mt-3 overflow-x-auto">
-              <table className="w-full divide-y divide-slate-200 dark:divide-slate-800/60 text-sm">
-                <thead className=" bg-slate-100/80 dark:bg-slate-950/50">
+              <table className="w-full divide-y divide-slate-800/60 text-sm">
+                <thead className=" bg-slate-950/60">
                   <tr>
-                    <th scope="col" className="px-5 py-2 text-left text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Inmueble</th>
-                    <th scope="col" className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Inquilino</th>
-                    <th scope="col" className="w-28 px-3 py-2 text-right text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Vence el alquiler</th>
-                    <th scope="col" className="w-32 px-5 py-2 text-center text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Estado</th>
+                    <th scope="col" className="px-5 py-2 text-left text-xs font-medium uppercase tracking-wider text-slate-400">Inmueble</th>
+                    <th scope="col" className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wider text-slate-400">Inquilino</th>
+                    <th scope="col" className="w-28 px-3 py-2 text-right text-xs font-medium uppercase tracking-wider text-slate-400">Vence el alquiler</th>
+                    <th scope="col" className="w-32 px-5 py-2 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Estado</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
+                <tbody className="divide-y divide-slate-800/60">
                   {proximosCobros.map((cobro) => (
-                    <tr key={cobro.contrato_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                      <td className="px-5 py-2 font-semibold text-slate-900 dark:text-slate-100">{cobro.propiedad_direccion}</td>
-                      <td className="px-3 py-2 text-slate-800 dark:text-slate-200">{cobro.inquilino_nombre}</td>
-                      <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-700 dark:text-slate-300">
+                    <tr key={cobro.contrato_id} className="transition-colors hover:bg-slate-800/40">
+                      <td className="px-5 py-2 font-semibold text-slate-100">{cobro.propiedad_direccion}</td>
+                      <td className="px-3 py-2 text-slate-200">{cobro.inquilino_nombre}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-300">
                         {formatearFecha(cobro.fecha_vencimiento)}
                       </td>
                       <td className="whitespace-nowrap px-5 py-2 text-center">
