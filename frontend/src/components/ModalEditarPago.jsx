@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { updatePago } from '../api/pagoService';
+import { formatCurrency } from '../utils/formatters.js';
 import {
   MEDIOS_PAGO,
   claseCampoPago,
@@ -12,13 +13,20 @@ import ModalAlerta from './ModalAlerta.jsx';
 
 // Modal de edición de pago compartido (mes en curso e historial).
 // Props: pago (registro a editar), onClose, onGuardado (refrescar listas).
+// El checkbox de mora refleja el comprobante original (tildado si se cobró
+// recargo, destildado si estaba bonificado) y viaja como `incluir_mora`;
+// solo alterna el flag, nunca reescribe el monto tipeado.
 export default function ModalEditarPago({ pago, onClose, onGuardado }) {
+  const diasAtraso = Number(pago.dias_retraso) || 0;
+  const moraRegistrada = Number(pago.interes_mora) || 0;
   const [formulario, setFormulario] = useState({
     monto: pago.monto ?? '',
     fecha_pago: pago.fecha_pago ?? fechaHoy(),
     periodo: pago.periodo ?? '',
     medio_pago: pago.medio_pago ?? '',
   });
+  const [incluirMora, setIncluirMora] = useState(moraRegistrada > 0);
+  const incluirMoraInicial = moraRegistrada > 0;
   const [errores, setErrores] = useState({});
   const [alerta, setAlerta] = useState(null);
   const [guardando, setGuardando] = useState(false);
@@ -41,7 +49,8 @@ export default function ModalEditarPago({ pago, onClose, onGuardado }) {
     String(formulario.monto ?? '') !== String(pago.monto ?? '') ||
     (formulario.fecha_pago ?? '') !== (pago.fecha_pago ?? '') ||
     String(formulario.periodo ?? '').trim() !== String(pago.periodo ?? '').trim() ||
-    (formulario.medio_pago ?? '') !== (pago.medio_pago ?? '');
+    (formulario.medio_pago ?? '') !== (pago.medio_pago ?? '') ||
+    incluirMora !== incluirMoraInicial;
 
   const solicitarCerrar = () => {
     if (!hayCambios) onClose();
@@ -67,6 +76,7 @@ export default function ModalEditarPago({ pago, onClose, onGuardado }) {
         fecha_pago: formulario.fecha_pago,
         periodo: String(formulario.periodo).trim(),
         medio_pago: formulario.medio_pago,
+        incluir_mora: incluirMora,
       });
       onGuardado();
     } catch (err) {
@@ -145,6 +155,23 @@ export default function ModalEditarPago({ pago, onClose, onGuardado }) {
             </select>
             {errores.medio_pago && <p className="text-xs text-red-500 mt-1">{errores.medio_pago}</p>}
           </label>
+          {diasAtraso > 0 && (
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 dark:border-amber-800/60 dark:bg-amber-950/30">
+              <input
+                type="checkbox"
+                checked={incluirMora}
+                onChange={(e) => setIncluirMora(e.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-600"
+              />
+              <span className="text-sm font-medium text-slate-800 dark:text-slate-200">
+                Incluir recargo por mora
+                <span className="block text-xs font-normal text-slate-500 dark:text-slate-400">
+                  {diasAtraso} d de atraso · registrado +{formatCurrency(moraRegistrada)}.
+                  Al guardar se recalcula; sin tildar, el interés se bonifica.
+                </span>
+              </span>
+            </label>
+          )}
           <div className="flex justify-end gap-2">
             <button
               type="button"

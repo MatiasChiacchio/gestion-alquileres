@@ -12,9 +12,10 @@ export const createContrato = async (data) => {
   return response.data.data;
 };
 
-// Cambia activo -> finalizado/rescindido y libera la propiedad (atómico)
-export const cambiarEstadoContrato = async (id, nuevoEstado) => {
-  const response = await api.put(`/contratos/${id}/estado`, { estado: nuevoEstado });
+// Cambia activo -> finalizado/rescindido y libera la propiedad (atómico).
+// En rescisión acepta extras { fecha_rescision, motivo_rescision }.
+export const cambiarEstadoContrato = async (id, nuevoEstado, extras = {}) => {
+  const response = await api.put(`/contratos/${id}/estado`, { estado: nuevoEstado, ...extras });
   return response.data.data;
 };
 

@@ -405,7 +405,12 @@ def registrar_pago(
 
 
 def actualizar_pago(pago_id: int, datos: dict) -> Pago:
-    """Actualiza el pago recalculando la mora si cambian base/fecha/período."""
+    """Actualiza el pago recalculando la mora si cambian base/fecha/período.
+
+    Acepta `incluir_mora` opcional (default True): en False el interés
+    punitorio se bonifica (0) aunque haya días de atraso; los días siempre
+    se persisten como trazabilidad fáctica del pago tardío.
+    """
     if not isinstance(datos, dict):
         raise ValueError("Los datos del pago deben ser un diccionario.")
     pago = obtener_pago_por_id(pago_id)
@@ -422,8 +427,13 @@ def actualizar_pago(pago_id: int, datos: dict) -> Pago:
         normalizados["periodo"] = _validar_periodo(datos.get("periodo"))
     if "medio_pago" in datos:
         normalizados["medio_pago"] = _validar_medio_pago(datos.get("medio_pago"))
+    con_mora = (
+        _normalizar_incluir_mora(datos.get("incluir_mora"))
+        if "incluir_mora" in datos
+        else True
+    )
 
-    if "monto" not in datos and not normalizados:
+    if "monto" not in datos and "incluir_mora" not in datos and not normalizados:
         raise ValueError("No hay campos válidos para actualizar.")
 
     periodo_final = normalizados.get("periodo", pago.periodo)
@@ -436,7 +446,11 @@ def actualizar_pago(pago_id: int, datos: dict) -> Pago:
         excluir_pago_id=pago.id,
     )
     mora = calcular_mora(contrato, periodo_final, fecha_final)
-    interes = _interes_mora(base_final, mora["tasa_mora_diaria"], mora["dias_retraso"])
+    interes = (
+        _interes_mora(base_final, mora["tasa_mora_diaria"], mora["dias_retraso"])
+        if con_mora
+        else Decimal("0.00")
+    )
 
     pago.monto = base_final + interes
     pago.dias_retraso = mora["dias_retraso"]

@@ -20,6 +20,9 @@ class Contrato(db.Model):
     porcentaje_mora_diaria = db.Column(db.Numeric(5, 2), nullable=False, default=0)
     estado = db.Column(db.String(20), nullable=False, default="activo")
     fecha_creacion = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    # Trazabilidad de rescisión: solo se cargan al pasar a 'rescindido'.
+    fecha_rescision = db.Column(db.Date, nullable=True)
+    motivo_rescision = db.Column(db.String(255), nullable=True)
     # Idempotencia de avisos: True una vez notificado el vencimiento a 30 días.
     notificado_vencimiento_30d = db.Column(db.Boolean, default=False, nullable=False)
 
@@ -51,5 +54,7 @@ class Contrato(db.Model):
             "porcentaje_mora_diaria": float(self.porcentaje_mora_diaria) if self.porcentaje_mora_diaria is not None else 0.0,
             "estado": self.estado,
             "fecha_creacion": self.fecha_creacion.isoformat() if self.fecha_creacion else None,
+            "fecha_rescision": self.fecha_rescision.isoformat() if self.fecha_rescision else None,
+            "motivo_rescision": self.motivo_rescision,
             "notificado_vencimiento_30d": bool(self.notificado_vencimiento_30d),
         }

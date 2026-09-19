@@ -157,14 +157,43 @@ def crear_contrato(
     return contrato
 
 
-def _liberar_propiedad(contrato: Contrato, nuevo_estado: str) -> Contrato:
-    """Cambia el estado del contrato y libera su propiedad (atómico)."""
+def _normalizar_motivo_rescision(valor):
+    """Normaliza el motivo de rescisión: opcional, texto de hasta 255 (vacío -> None)."""
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
+        return None
+    if not isinstance(valor, str):
+        raise ValueError("El motivo de rescisión debe ser texto.")
+    motivo = valor.strip()
+    if len(motivo) > 255:
+        raise ValueError("El motivo de rescisión no puede superar 255 caracteres.")
+    return motivo
+
+
+def _liberar_propiedad(
+    contrato: Contrato,
+    nuevo_estado: str,
+    fecha_rescision=None,
+    motivo_rescision=None,
+) -> Contrato:
+    """Cambia el estado del contrato y libera su propiedad (atómico).
+
+    En rescisión registra fecha (hoy por defecto) y motivo opcional como
+    trazabilidad; la propiedad asociada siempre vuelve a 'disponible'.
+    """
     if contrato.estado != "activo":
         raise ValueError(
             f"Solo se puede cambiar un contrato activo (estado actual: {contrato.estado})."
         )
     if nuevo_estado not in ("finalizado", "rescindido"):
         raise ValueError("El nuevo estado debe ser 'finalizado' o 'rescindido'.")
+    if nuevo_estado == "rescindido":
+        contrato.fecha_rescision = (
+            _convertir_fecha(fecha_rescision, "La fecha de rescisión")
+            if fecha_rescision is not None
+            and not (isinstance(fecha_rescision, str) and not fecha_rescision.strip())
+            else date.today()
+        )
+        contrato.motivo_rescision = _normalizar_motivo_rescision(motivo_rescision)
     try:
         contrato.estado = nuevo_estado
         if contrato.propiedad is not None:
@@ -186,13 +215,19 @@ def finalizar_contrato(contrato_id: int) -> Contrato:
     return _liberar_propiedad(contrato, "finalizado")
 
 
-def rescindir_contrato(contrato_id: int) -> Contrato:
-    """Rescinde un contrato activo y libera la propiedad a 'disponible'."""
+def rescindir_contrato(
+    contrato_id: int, fecha_rescision=None, motivo_rescision=None
+) -> Contrato:
+    """Rescinde un contrato activo registrando fecha/motivo y liberando la propiedad."""
     contrato = obtener_contrato_por_id(contrato_id)
-    return _liberar_propiedad(contrato, "rescindido")
+    return _liberar_propiedad(
+        contrato, "rescindido", fecha_rescision, motivo_rescision
+    )
 
 
-def actualizar_estado_contrato(contrato_id: int, nuevo_estado: str) -> Contrato:
+def actualizar_estado_contrato(
+    contrato_id: int, nuevo_estado: str, fecha_rescision=None, motivo_rescision=None
+) -> Contrato:
     """Actualiza activo -> finalizado/rescindido liberando propiedad (atómico)."""
     contrato = obtener_contrato_por_id(contrato_id)
     if not isinstance(nuevo_estado, str) or not nuevo_estado.strip():
@@ -200,7 +235,7 @@ def actualizar_estado_contrato(contrato_id: int, nuevo_estado: str) -> Contrato:
     normalizado = nuevo_estado.strip().lower()
     if normalizado not in ("finalizado", "rescindido"):
         raise ValueError("Estado inválido. Permitidos: finalizado, rescindido.")
-    return _liberar_propiedad(contrato, normalizado)
+    return _liberar_propiedad(contrato, normalizado, fecha_rescision, motivo_rescision)
 
 
 def eliminar_contrato(contrato_id: int) -> None:
@@ -293,7 +328,7 @@ def renovar_contrato(
 
 
 def asegurar_esquema_contratos() -> None:
-    """Migración defensiva: agrega día de pago, mora y flag de aviso si faltan."""
+    """Migración defensiva: agrega día de pago, mora, aviso y rescisión si faltan."""
     from sqlalchemy import inspect, text
 
     inspector = inspect(db.engine)
@@ -309,6 +344,12 @@ def asegurar_esquema_contratos() -> None:
         "notificado_vencimiento_30d": "ADD COLUMN notificado_vencimiento_30d BOOLEAN DEFAULT 0"
         if es_sqlite
         else "ADD COLUMN notificado_vencimiento_30d TINYINT(1) NOT NULL DEFAULT 0",
+        "fecha_rescision": "ADD COLUMN fecha_rescision DATE"
+        if es_sqlite
+        else "ADD COLUMN fecha_rescision DATE NULL",
+        "motivo_rescision": "ADD COLUMN motivo_rescision VARCHAR(255)"
+        if es_sqlite
+        else "ADD COLUMN motivo_rescision VARCHAR(255) NULL",
     }
     for columna, clausula in agregados.items():
         if columna not in existentes:

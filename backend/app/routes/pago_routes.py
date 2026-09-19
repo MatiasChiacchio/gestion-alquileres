@@ -132,7 +132,11 @@ def descargar_recibo(pago_id: int):
 @pago_bp.route("/<int:pago_id>", methods=["PUT"])
 @jwt_required
 def actualizar_pago(pago_id: int):
-    """Actualiza monto, fecha_pago, periodo y medio_pago de un pago existente."""
+    """Actualiza monto, fecha_pago, periodo y medio_pago de un pago existente.
+
+    Acepta además "incluir_mora" opcional (default True): en False bonifica
+    el interés punitorio al recalcular, conservando los días de atraso.
+    """
     datos = _cuerpo_json()
     if datos is None:
         return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400

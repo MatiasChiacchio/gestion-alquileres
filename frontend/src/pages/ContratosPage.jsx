@@ -6,6 +6,7 @@ import { getPropiedades } from '../api/propiedadService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import ModalAlerta from '../components/ModalAlerta.jsx';
 import { formatearDireccionCompleta } from '../utils/propiedades.js';
+import { fechaHoy } from '../utils/pagos.js';
 import { formatCurrency } from '../utils/formatters.js';
 
 const valoresIniciales = {
@@ -90,6 +91,11 @@ export default function ContratosPage() {
   const [errores, setErrores] = useState({});
   const [accionandoId, setAccionandoId] = useState(null);
   const [contratoPendiente, setContratoPendiente] = useState(null);
+  // Rescisión formal: modal propio con fecha (hoy por defecto) y motivo opcional.
+  const [rescisionPendiente, setRescisionPendiente] = useState(null);
+  const [formRescision, setFormRescision] = useState({ fecha_rescision: '', motivo_rescision: '' });
+  const [guardandoRescision, setGuardandoRescision] = useState(false);
+  const [errorRescision, setErrorRescision] = useState(null);
   const [contratoARenovar, setContratoARenovar] = useState(null);
   const [formRenovacion, setFormRenovacion] = useState({
     fecha_inicio: '',
@@ -227,7 +233,63 @@ export default function ContratosPage() {
   };
 
   const solicitarCambioEstado = (contrato, nuevoEstado) => {
+    // La rescisión pide fecha y motivo en su propio modal formal.
+    if (nuevoEstado === 'rescindido') {
+      abrirRescision(contrato);
+      return;
+    }
     setContratoPendiente({ contrato, nuevoEstado });
+  };
+
+  const abrirRescision = (contrato) => {
+    setContratoPendiente(null);
+    setRescisionPendiente(contrato);
+    setFormRescision({ fecha_rescision: fechaHoy(), motivo_rescision: '' });
+    setErrorRescision(null);
+  };
+
+  const cerrarRescision = () => {
+    if (guardandoRescision) return;
+    setRescisionPendiente(null);
+    setErrorRescision(null);
+    setGuardandoRescision(false);
+  };
+
+  const actualizarCampoRescision = (campo) => (evento) => {
+    const valor = campo === 'motivo_rescision'
+      ? String(evento.target.value ?? '').slice(0, 255)
+      : evento.target.value;
+    setFormRescision((previo) => ({ ...previo, [campo]: valor }));
+    if (errorRescision) setErrorRescision(null);
+  };
+
+  const confirmarRescision = async () => {
+    if (!rescisionPendiente || guardandoRescision) return;
+    if (!formRescision.fecha_rescision) {
+      setErrorRescision('La fecha de rescisión es obligatoria.');
+      return;
+    }
+    try {
+      setGuardandoRescision(true);
+      setAccionandoId(rescisionPendiente.id);
+      await cambiarEstadoContrato(rescisionPendiente.id, 'rescindido', {
+        fecha_rescision: formRescision.fecha_rescision,
+        motivo_rescision: String(formRescision.motivo_rescision ?? '').trim(),
+      });
+      setRescisionPendiente(null);
+      await cargarDatos();
+    } catch (err) {
+      console.error('Error al rescindir contrato:', err);
+      const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
+      setRescisionPendiente(null);
+      setAlerta({
+        titulo: 'No se puede rescindir el contrato',
+        mensaje: mensajeBackend || 'No se pudo rescindir el contrato. Intentá de nuevo.',
+      });
+    } finally {
+      setGuardandoRescision(false);
+      setAccionandoId(null);
+    }
   };
 
   const abrirRenovacion = (contrato) => {
@@ -331,6 +393,26 @@ export default function ContratosPage() {
   };
 
   const dniInquilino = (contrato) => inquilinoPorId[contrato.inquilino_id]?.dni ?? '—';
+
+  // Historial: en rescindidos muestra fecha/motivo de rescisión en lugar
+  // de la fecha de fin pactada; en finalizados conserva el fin pactado.
+  const lineaHistorial = (contrato) => {
+    if (pestanaContratos !== 'historial') return null;
+    const clase = 'mt-1 text-xs text-gray-500 dark:text-slate-400';
+    if (contrato.estado === 'rescindido') {
+      return (
+        <>
+          <p className={clase}>
+            Rescindido: {formatearFecha(contrato.fecha_rescision ?? contrato.fecha_fin)}
+          </p>
+          <p className={clase}>
+            Motivo: {String(contrato.motivo_rescision ?? '').trim() || '—'}
+          </p>
+        </>
+      );
+    }
+    return <p className={clase}>Fin: {formatearFecha(contrato.fecha_fin)}</p>;
+  };
 
   const tipoPropiedad = (contrato) => propiedadPorId[contrato.propiedad_id]?.tipo ?? null;
 
@@ -752,19 +834,8 @@ export default function ContratosPage() {
                             </p>
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 text-center">
-                        <div className="flex shrink-0 flex-col items-end gap-1">
-                          <span className={claseInsignia(contrato.estado)}>{contrato.estado}</span>
-                          {pestanaContratos === 'historial' && (
-                            <span className="text-xs text-gray-500 dark:text-slate-400">
-                              Fin: {formatearFecha(contrato.fecha_fin)}
-                            </span>
-                          )}
-                        </div>
-                            {pestanaContratos === 'historial' && (
-                              <p className="mt-1 text-xs text-gray-500 dark:text-slate-400">
-                                Fin: {formatearFecha(contrato.fecha_fin)}
-                              </p>
-                            )}
+                            <span className={claseInsignia(contrato.estado)}>{contrato.estado}</span>
+                            {lineaHistorial(contrato)}
                           </td>
                           <td className="whitespace-nowrap px-4 py-3">
                             <div className="flex justify-end">{accionesContrato(contrato, 'compacto')}</div>
@@ -786,7 +857,10 @@ export default function ContratosPage() {
                             {nombreInquilino(contrato)} · DNI {dniInquilino(contrato)}
                           </p>
                         </div>
-                        <span className={claseInsignia(contrato.estado)}>{contrato.estado}</span>
+                        <div className="flex shrink-0 flex-col items-end gap-1">
+                          <span className={claseInsignia(contrato.estado)}>{contrato.estado}</span>
+                          {lineaHistorial(contrato)}
+                        </div>
                       </div>
                       <div className="mt-2 flex items-center justify-between gap-2">
                         <div>
@@ -904,6 +978,60 @@ export default function ContratosPage() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {rescisionPendiente && (
+        <div role="dialog" aria-modal="true" aria-label={`Rescindir contrato ${rescisionPendiente.id}`} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className="grid w-full max-w-md gap-3 rounded-xl border border-slate-200 bg-white dark:bg-slate-900 p-5 text-sm text-slate-800 shadow-xl dark:border-slate-800/80 dark:bg-slate-900 dark:text-slate-200">
+            <h2 className="m-0 text-lg font-semibold text-slate-900 dark:text-slate-100">
+              Rescindir contrato #{rescisionPendiente.id}
+            </h2>
+            <p className="m-0 text-xs text-slate-500 dark:text-slate-400">
+              Se registra la fecha y el motivo como trazabilidad y la propiedad vuelve a estar disponible. Esta acción no se puede deshacer.
+            </p>
+            <label>
+              Fecha de rescisión
+              <input
+                type="date"
+                value={formRescision.fecha_rescision}
+                onChange={actualizarCampoRescision('fecha_rescision')}
+                className={claseCampoContrato(!formRescision.fecha_rescision && !!errorRescision)}
+              />
+            </label>
+            <label>
+              Motivo (opcional)
+              <input
+                type="text"
+                value={formRescision.motivo_rescision}
+                onChange={actualizarCampoRescision('motivo_rescision')}
+                placeholder="Ej: Mudanza laboral, incumplimiento"
+                maxLength={255}
+                className={claseCampoContrato(false)}
+              />
+            </label>
+            {errorRescision && (
+              <p role="alert" className="m-0 text-sm text-rose-600 dark:text-rose-400">{errorRescision}</p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={cerrarRescision}
+                disabled={guardandoRescision}
+                className="rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-4 py-2 text-sm font-medium text-slate-700 transition-all hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={confirmarRescision}
+                disabled={guardandoRescision}
+                className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-rose-500 disabled:cursor-wait disabled:opacity-50"
+              >
+                {guardandoRescision ? 'Rescindiendo...' : 'Confirmar rescisión'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

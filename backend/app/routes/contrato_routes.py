@@ -120,9 +120,18 @@ def finalizar_contrato(contrato_id: int):
 @contrato_bp.route("/<int:contrato_id>/rescindir", methods=["POST"])
 @jwt_required
 def rescindir_contrato(contrato_id: int):
-    """Rescinde un contrato activo y libera la propiedad a 'disponible'."""
+    """Rescinde un contrato activo, registra fecha/motivo y libera la propiedad.
+
+    Cuerpo JSON opcional: {"fecha_rescision": "YYYY-MM-DD" (hoy por defecto),
+    "motivo_rescision": "texto libre opcional hasta 255 caracteres"}.
+    """
+    datos = _cuerpo_json() or {}
     try:
-        contrato = contrato_service.rescindir_contrato(contrato_id)
+        contrato = contrato_service.rescindir_contrato(
+            contrato_id,
+            fecha_rescision=datos.get("fecha_rescision"),
+            motivo_rescision=datos.get("motivo_rescision"),
+        )
         return jsonify({"data": contrato.to_dict()}), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
@@ -131,7 +140,11 @@ def rescindir_contrato(contrato_id: int):
 @contrato_bp.route("/<int:contrato_id>/estado", methods=["PUT"])
 @jwt_required
 def actualizar_estado_contrato(contrato_id: int):
-    """Cambia activo -> finalizado/rescindido y libera la propiedad (atómico)."""
+    """Cambia activo -> finalizado/rescindido y libera la propiedad (atómico).
+
+    Para rescisión acepta además "fecha_rescision" (hoy por defecto) y
+    "motivo_rescision" (opcional, hasta 255 caracteres).
+    """
     datos = _cuerpo_json()
     if datos is None:
         return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
@@ -139,7 +152,12 @@ def actualizar_estado_contrato(contrato_id: int):
     if estado not in ("finalizado", "rescindido"):
         return jsonify({"error": "Estado inválido. Permitidos: finalizado, rescindido."}), 400
     try:
-        contrato = contrato_service.actualizar_estado_contrato(contrato_id, estado)
+        contrato = contrato_service.actualizar_estado_contrato(
+            contrato_id,
+            estado,
+            fecha_rescision=datos.get("fecha_rescision"),
+            motivo_rescision=datos.get("motivo_rescision"),
+        )
         return jsonify({"data": contrato.to_dict()}), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
