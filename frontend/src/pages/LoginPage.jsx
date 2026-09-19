@@ -1,14 +1,40 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CircleAlert, Wallet } from 'lucide-react';
+import {
+  AlertCircle,
+  Building2,
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
+  ShieldCheck,
+  User,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
-import PasswordInput from '../components/PasswordInput.jsx';
+
+function mapearErrorLogin(error) {
+  const estado = error?.response?.status;
+  if (!estado && !error?.response) {
+    return 'No se pudo conectar con el servidor. Revisá tu conexión e intentá de nuevo.';
+  }
+  if (estado === 401) {
+    return 'Usuario o contraseña incorrectos. Verificá tus credenciales.';
+  }
+  if (estado === 429) {
+    return 'Demasiados intentos. Esperá unos minutos e intentá de nuevo.';
+  }
+  if (estado >= 500) {
+    return 'El servidor no responde en este momento. Intentá nuevamente en unos minutos.';
+  }
+  return 'No se pudo iniciar sesión. Verificá tus datos e intentá de nuevo.';
+}
 
 export default function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [mostrarClave, setMostrarClave] = useState(false);
   const [error, setError] = useState('');
   const [enviando, setEnviando] = useState(false);
 
@@ -19,74 +45,226 @@ export default function LoginPage() {
     try {
       await login(username.trim(), password);
       navigate('/', { replace: true });
-    } catch {
-      setError('Usuario o contraseña incorrectos.');
+    } catch (err) {
+      setError(mapearErrorLogin(err));
     } finally {
       setEnviando(false);
     }
   };
 
+  const entradaBase =
+    'w-full rounded-xl border border-slate-800 bg-slate-950/70 py-2.5 pl-10 pr-3 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all duration-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/50 disabled:cursor-not-allowed disabled:opacity-60';
+
   return (
-    <div className="flex min-h-screen w-full items-center justify-center bg-slate-50 px-4 dark:bg-slate-950">
-      <form
-        onSubmit={enviar}
-        className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800/80 dark:bg-slate-900"
-      >
-        <div className="mb-5 flex items-center gap-2.5">
-          <span className="rounded-lg bg-emerald-500/15 p-2">
-            <Wallet size={20} className="text-emerald-600 dark:text-emerald-400" />
-          </span>
-          <div>
-            <p className="m-0 text-base font-semibold tracking-tight text-slate-900 dark:text-slate-100">Alquileres</p>
-            <p className="text-xs text-slate-500">Inicie sesión para continuar</p>
+    <div className="relative flex min-h-screen w-full overflow-hidden bg-slate-950 text-slate-100">
+      {/* Fondo decorativo */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+        <div className="absolute -top-32 left-1/2 h-96 w-[42rem] -translate-x-1/2 rounded-full bg-emerald-500/15 blur-3xl" />
+        <div className="absolute -bottom-40 -left-32 h-96 w-96 rounded-full bg-emerald-600/10 blur-3xl" />
+        <div className="absolute -bottom-40 -right-32 h-96 w-96 rounded-full bg-indigo-500/10 blur-3xl" />
+        <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(148,163,184,0.06)_1px,transparent_1px),linear-gradient(to_bottom,rgba(148,163,184,0.06)_1px,transparent_1px)] bg-[size:44px_44px] [mask-image:radial-gradient(ellipse_70%_60%_at_50%_40%,black,transparent)]" />
+      </div>
+
+      <div className="relative z-10 mx-auto grid w-full max-w-6xl flex-1 items-center gap-10 px-4 py-10 sm:px-6 lg:grid-cols-2 lg:gap-14 lg:px-8">
+        {/* Panel de marca (desktop) */}
+        <section className="hidden lg:block" aria-label="Presentación del sistema">
+          <div className="max-w-md">
+            <span className="inline-flex items-center gap-2 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
+              <ShieldCheck size={14} aria-hidden="true" />
+              Acceso corporativo seguro
+            </span>
+            <div className="mt-6 flex items-center gap-3.5">
+              <span className="flex h-13 w-13 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-400 to-emerald-700 p-3 shadow-lg shadow-emerald-500/25">
+                <Building2 size={28} className="text-white" aria-hidden="true" />
+              </span>
+              <div>
+                <h1 className="text-2xl font-bold tracking-tight text-white">
+                  Gestión de Alquileres
+                </h1>
+                <p className="mt-0.5 text-sm text-slate-400">
+                  Sistema de administración inmobiliaria
+                </p>
+              </div>
+            </div>
+            <p className="mt-6 text-[15px] leading-relaxed text-slate-400">
+              Administrá propiedades, contratos, inquilinos y cobranzas desde un
+              único panel. Iniciá sesión para continuar con tu gestión.
+            </p>
+            <ul className="mt-8 space-y-4 text-sm">
+              {[
+                { titulo: 'Cartera unificada', detalle: 'Propiedades, contratos e inquilinos al día.' },
+                { titulo: 'Cobranzas claras', detalle: 'Cánones, mora diaria y comprobantes en PDF.' },
+                { titulo: 'Sesión protegida', detalle: 'Autenticación JWT con control de roles.' },
+              ].map((item) => (
+                <li key={item.titulo} className="flex items-start gap-3">
+                  <span className="mt-0.5 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full border border-emerald-500/25 bg-emerald-500/10">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <p className="font-medium text-slate-200">{item.titulo}</p>
+                    <p className="text-slate-500">{item.detalle}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
           </div>
-        </div>
-        {error && (
-          <p role="alert" className="mb-4 flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
-            <CircleAlert size={16} className="flex-shrink-0" />
-            {error}
-          </p>
-        )}
-        <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300" htmlFor="login-usuario">
-          Usuario
-        </label>
-        <input
-          id="login-usuario"
-          type="text"
-          autoComplete="username"
-          value={username}
-          onChange={(e) => setUsername(e.target.value)}
-          required
-          className="mb-3 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
-        />
-        <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300" htmlFor="login-clave">
-          Contraseña
-        </label>
-        <PasswordInput
-          id="login-clave"
-          autoComplete="current-password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          required
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
-          wrapperClassName="mb-4"
-        />
-        <button
-          type="submit"
-          disabled={enviando}
-          className="w-full rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60 dark:hover:bg-emerald-500"
-        >
-          {enviando ? 'Ingresando…' : 'Ingresar'}
-        </button>
-        <p className="mt-3 text-center text-sm">
-          <Link to="/forgot-password" className="text-emerald-700 hover:underline dark:text-emerald-400">
-            ¿Olvidaste tu contraseña?
-          </Link>
-        </p>
-        <p className="mt-2 text-center text-xs text-slate-400 dark:text-slate-500">
-          Acceso corporativo · Solicitá tu cuenta a la administración
-        </p>
-      </form>
+        </section>
+
+        {/* Tarjeta de acceso */}
+        <section aria-label="Inicio de sesión" className="w-full">
+          <form
+            onSubmit={enviar}
+            className="mx-auto w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/70 p-6 shadow-2xl shadow-black/50 backdrop-blur-xl sm:p-8"
+          >
+            {/* Marca compacta (móvil) */}
+            <div className="mb-6 flex items-center gap-3 lg:hidden">
+              <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-700 p-2.5 shadow-lg shadow-emerald-500/25">
+                <Building2 size={22} className="text-white" aria-hidden="true" />
+              </span>
+              <div>
+                <p className="text-base font-bold tracking-tight text-white">
+                  Gestión de Alquileres
+                </p>
+                <p className="text-xs text-slate-400">
+                  Sistema de administración inmobiliaria
+                </p>
+              </div>
+            </div>
+
+            <div className="mb-6 hidden lg:block">
+              <h2 className="text-xl font-semibold tracking-tight text-white">
+                Bienvenido de nuevo
+              </h2>
+              <p className="mt-1 text-sm text-slate-400">
+                Ingresá tus credenciales para acceder al panel.
+              </p>
+            </div>
+            <div className="mb-6 lg:hidden">
+              <h2 className="text-xl font-semibold tracking-tight text-white">
+                Iniciar sesión
+              </h2>
+              <p className="mt-1 text-sm text-slate-400">
+                Ingresá tus credenciales para continuar.
+              </p>
+            </div>
+
+            {error && (
+              <div
+                role="alert"
+                aria-live="assertive"
+                className="mb-5 flex items-start gap-2.5 rounded-xl border border-red-500/20 bg-red-500/10 px-3.5 py-2.5 text-sm leading-snug text-red-400"
+              >
+                <AlertCircle size={17} className="mt-0.5 flex-shrink-0" aria-hidden="true" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <div className="space-y-4">
+              <div>
+                <label
+                  htmlFor="login-usuario"
+                  className="mb-1.5 block text-sm font-medium text-slate-300"
+                >
+                  Usuario
+                </label>
+                <div className="relative">
+                  <User
+                    size={17}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"
+                  />
+                  <input
+                    id="login-usuario"
+                    name="username"
+                    type="text"
+                    autoComplete="username"
+                    placeholder="Tu nombre de usuario"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    required
+                    disabled={enviando}
+                    aria-invalid={Boolean(error)}
+                    className={entradaBase}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label
+                    htmlFor="login-clave"
+                    className="block text-sm font-medium text-slate-300"
+                  >
+                    Contraseña
+                  </label>
+                  <Link
+                    to="/forgot-password"
+                    tabIndex={enviando ? -1 : 0}
+                    className="rounded text-xs font-medium text-emerald-400 transition-colors outline-none hover:text-emerald-300 focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+                  >
+                    ¿Olvidaste tu contraseña?
+                  </Link>
+                </div>
+                <div className="relative">
+                  <Lock
+                    size={17}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"
+                  />
+                  <input
+                    id="login-clave"
+                    name="password"
+                    type={mostrarClave ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    placeholder="Tu contraseña"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    disabled={enviando}
+                    aria-invalid={Boolean(error)}
+                    className={`${entradaBase} pr-11`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setMostrarClave((visible) => !visible)}
+                    disabled={enviando}
+                    aria-label={mostrarClave ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                    aria-pressed={mostrarClave}
+                    title={mostrarClave ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                    className="absolute right-2 top-1/2 inline-flex -translate-y-1/2 items-center justify-center rounded-lg p-1.5 text-slate-500 transition-colors outline-none hover:bg-slate-800 hover:text-slate-200 focus-visible:ring-2 focus-visible:ring-emerald-500/60 disabled:opacity-50"
+                  >
+                    {mostrarClave ? (
+                      <EyeOff size={18} aria-hidden="true" />
+                    ) : (
+                      <Eye size={18} aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={enviando}
+              className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-emerald-600/25 transition-all duration-200 outline-none hover:bg-emerald-500 focus-visible:ring-2 focus-visible:ring-emerald-400/70 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:bg-emerald-600"
+            >
+              {enviando ? (
+                <>
+                  <Loader2 size={17} className="animate-spin" aria-hidden="true" />
+                  Iniciando sesión…
+                </>
+              ) : (
+                'Ingresar'
+              )}
+            </button>
+
+            <p className="mt-5 flex items-center justify-center gap-1.5 text-center text-xs text-slate-500">
+              <ShieldCheck size={13} aria-hidden="true" className="text-slate-600" />
+              Acceso corporativo · Solicitá tu cuenta a la administración
+            </p>
+          </form>
+        </section>
+      </div>
     </div>
   );
 }

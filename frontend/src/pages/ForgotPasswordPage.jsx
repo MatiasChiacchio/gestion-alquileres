@@ -1,12 +1,30 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CircleAlert, CircleCheck, Mail, Wallet } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Building2,
+  CheckCircle2,
+  KeyRound,
+  Loader2,
+  Mail,
+  ShieldCheck,
+} from 'lucide-react';
 import { solicitarRecuperacion } from '../api/authService';
 
-const entradaClase =
-  'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none ' +
-  'focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-900 ' +
-  'dark:text-slate-100 dark:focus:ring-emerald-500/40';
+function mapearErrorRecuperacion(error) {
+  const estado = error?.response?.status;
+  if (!estado && !error?.response) {
+    return 'No se pudo conectar con el servidor. Revisá tu conexión e intentá de nuevo.';
+  }
+  if (estado === 429) {
+    return 'Demasiados intentos. Esperá unos minutos e intentá de nuevo.';
+  }
+  if (estado >= 500) {
+    return 'El servidor no responde en este momento. Intentá nuevamente en unos minutos.';
+  }
+  return 'No se pudo procesar la solicitud. Intentá nuevamente.';
+}
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
@@ -21,69 +39,211 @@ export default function ForgotPasswordPage() {
     setEnviando(true);
     try {
       setMensaje(await solicitarRecuperacion(email.trim()));
-    } catch {
-      setError('No se pudo procesar la solicitud. Intentá nuevamente.');
+    } catch (err) {
+      setError(mapearErrorRecuperacion(err));
     } finally {
       setEnviando(false);
     }
   };
 
+  const solicitarOtroCorreo = () => {
+    setMensaje('');
+    setError('');
+    setEmail('');
+  };
+
+  const entradaBase =
+    'w-full rounded-xl border border-slate-800 bg-slate-950/70 py-2.5 pl-10 pr-3 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all duration-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/50 disabled:cursor-not-allowed disabled:opacity-60';
+
+  const botonPrimario =
+    'mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-emerald-600/25 transition-all duration-200 outline-none hover:bg-emerald-500 focus-visible:ring-2 focus-visible:ring-emerald-400/70 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:bg-emerald-600';
+
   return (
-    <div className="flex min-h-screen w-full items-center justify-center bg-slate-50 px-4 dark:bg-slate-950">
-      <form
-        onSubmit={enviar}
-        className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800/80 dark:bg-slate-900"
-      >
-        <div className="mb-5 flex items-center gap-2.5">
-          <span className="rounded-lg bg-emerald-500/15 p-2">
-            <Wallet size={20} className="text-emerald-600 dark:text-emerald-400" />
-          </span>
-          <div>
-            <p className="m-0 text-base font-semibold tracking-tight text-slate-900 dark:text-slate-100">Recuperar contraseña</p>
-            <p className="text-xs text-slate-500">Te enviamos un enlace a tu correo</p>
+    <div className="relative flex min-h-screen w-full overflow-hidden bg-slate-950 text-slate-100">
+      {/* Fondo decorativo (idéntico al login) */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+        <div className="absolute -top-32 left-1/2 h-96 w-[42rem] -translate-x-1/2 rounded-full bg-emerald-500/15 blur-3xl" />
+        <div className="absolute -bottom-40 -left-32 h-96 w-96 rounded-full bg-emerald-600/10 blur-3xl" />
+        <div className="absolute -bottom-40 -right-32 h-96 w-96 rounded-full bg-indigo-500/10 blur-3xl" />
+        <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(148,163,184,0.06)_1px,transparent_1px),linear-gradient(to_bottom,rgba(148,163,184,0.06)_1px,transparent_1px)] bg-[size:44px_44px] [mask-image:radial-gradient(ellipse_70%_60%_at_50%_40%,black,transparent)]" />
+      </div>
+
+      <div className="relative z-10 mx-auto grid w-full max-w-6xl flex-1 items-center gap-10 px-4 py-10 sm:px-6 lg:grid-cols-2 lg:gap-14 lg:px-8">
+        {/* Panel de marca (desktop) */}
+        <section className="hidden lg:block" aria-label="Presentación del sistema">
+          <div className="max-w-md">
+            <span className="inline-flex items-center gap-2 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
+              <ShieldCheck size={14} aria-hidden="true" />
+              Acceso corporativo seguro
+            </span>
+            <div className="mt-6 flex items-center gap-3.5">
+              <span className="flex h-13 w-13 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-400 to-emerald-700 p-3 shadow-lg shadow-emerald-500/25">
+                <Building2 size={28} className="text-white" aria-hidden="true" />
+              </span>
+              <div>
+                <h1 className="text-2xl font-bold tracking-tight text-white">
+                  Gestión de Alquileres
+                </h1>
+                <p className="mt-0.5 text-sm text-slate-400">
+                  Sistema de administración inmobiliaria
+                </p>
+              </div>
+            </div>
+            <p className="mt-6 text-[15px] leading-relaxed text-slate-400">
+              Si perdiste el acceso a tu cuenta, te enviamos un enlace seguro
+              para restablecer tu contraseña y volver a tu gestión sin demoras.
+            </p>
+            <ul className="mt-8 space-y-4 text-sm">
+              {[
+                { titulo: 'Enlace de un solo uso', detalle: 'Válido por tiempo limitado para tu seguridad.' },
+                { titulo: 'Sin exponer datos', detalle: 'Respuesta genérica aunque el correo no exista.' },
+                { titulo: 'Sesión protegida', detalle: 'Autenticación JWT con control de roles.' },
+              ].map((item) => (
+                <li key={item.titulo} className="flex items-start gap-3">
+                  <span className="mt-0.5 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full border border-emerald-500/25 bg-emerald-500/10">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <p className="font-medium text-slate-200">{item.titulo}</p>
+                    <p className="text-slate-500">{item.detalle}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
           </div>
-        </div>
-        {mensaje && (
-          <p role="status" className="mb-4 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
-            <CircleCheck size={16} className="flex-shrink-0" />
-            {mensaje}
-          </p>
-        )}
-        {error && (
-          <p role="alert" className="mb-4 flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
-            <CircleAlert size={16} className="flex-shrink-0" />
-            {error}
-          </p>
-        )}
-        <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300" htmlFor="recuperar-email">
-          Correo electrónico
-        </label>
-        <div className="relative mb-4">
-          <Mail size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            id="recuperar-email"
-            type="email"
-            autoComplete="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-            placeholder="usuario@correo.com"
-            className={`${entradaClase} pl-9`}
-          />
-        </div>
-        <button
-          type="submit"
-          disabled={enviando}
-          className="w-full rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60 dark:hover:bg-emerald-500"
-        >
-          {enviando ? 'Enviando…' : 'Enviar enlace'}
-        </button>
-        <p className="mt-3 text-center text-sm">
-          <Link to="/login" className="text-emerald-700 hover:underline dark:text-emerald-400">
-            Volver al login
-          </Link>
-        </p>
-      </form>
+        </section>
+
+        {/* Tarjeta de recuperación */}
+        <section aria-label="Recuperación de contraseña" className="w-full">
+          <div className="mx-auto w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/70 p-6 shadow-2xl shadow-black/50 backdrop-blur-xl sm:p-8">
+            {/* Marca compacta (móvil) */}
+            <div className="mb-6 flex items-center gap-3 lg:hidden">
+              <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-700 p-2.5 shadow-lg shadow-emerald-500/25">
+                <Building2 size={22} className="text-white" aria-hidden="true" />
+              </span>
+              <div>
+                <p className="text-base font-bold tracking-tight text-white">
+                  Gestión de Alquileres
+                </p>
+                <p className="text-xs text-slate-400">
+                  Sistema de administración inmobiliaria
+                </p>
+              </div>
+            </div>
+
+            {mensaje ? (
+              <div className="text-center">
+                <span className="mx-auto flex h-13 w-13 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-400 to-emerald-700 p-3 shadow-lg shadow-emerald-500/25">
+                  <CheckCircle2 size={28} className="text-white" aria-hidden="true" />
+                </span>
+                <h2 className="mt-5 text-xl font-semibold tracking-tight text-white">
+                  Revisá tu correo
+                </h2>
+                <p role="status" className="mt-2 text-sm leading-relaxed text-slate-400">
+                  {mensaje}
+                </p>
+                <p className="mt-2 text-sm leading-relaxed text-slate-500">
+                  Si no lo ves en unos minutos, revisá la carpeta de spam o
+                  solicitá un nuevo enlace.
+                </p>
+                <Link
+                  to="/login"
+                  className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-emerald-600/25 transition-all duration-200 outline-none hover:bg-emerald-500 focus-visible:ring-2 focus-visible:ring-emerald-400/70 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 active:scale-[0.99]"
+                >
+                  Volver al inicio de sesión
+                </Link>
+                <button
+                  type="button"
+                  onClick={solicitarOtroCorreo}
+                  className="mt-3 w-full rounded-xl border border-slate-800 bg-transparent px-4 py-2.5 text-sm font-medium text-slate-300 transition-colors outline-none hover:border-slate-700 hover:bg-slate-800/60 hover:text-white focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+                >
+                  Enviar a otro correo
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={enviar}>
+                <div className="mb-6 flex items-center gap-3">
+                  <span className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-700 p-2.5 shadow-lg shadow-emerald-500/25">
+                    <KeyRound size={22} className="text-white" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <h2 className="text-xl font-semibold tracking-tight text-white">
+                      ¿Olvidaste tu contraseña?
+                    </h2>
+                    <p className="mt-0.5 text-sm text-slate-400">
+                      Ingresá tu correo y te enviamos las instrucciones para restablecerla.
+                    </p>
+                  </div>
+                </div>
+
+                {error && (
+                  <div
+                    role="alert"
+                    aria-live="assertive"
+                    className="mb-5 flex items-start gap-2.5 rounded-xl border border-red-500/20 bg-red-500/10 px-3.5 py-2.5 text-sm leading-snug text-red-400"
+                  >
+                    <AlertCircle size={17} className="mt-0.5 flex-shrink-0" aria-hidden="true" />
+                    <span>{error}</span>
+                  </div>
+                )}
+
+                <label
+                  htmlFor="recuperar-email"
+                  className="mb-1.5 block text-sm font-medium text-slate-300"
+                >
+                  Correo electrónico
+                </label>
+                <div className="relative">
+                  <Mail
+                    size={17}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"
+                  />
+                  <input
+                    id="recuperar-email"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    placeholder="usuario@correo.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                    maxLength={254}
+                    disabled={enviando}
+                    aria-invalid={Boolean(error)}
+                    className={entradaBase}
+                  />
+                </div>
+
+                <button type="submit" disabled={enviando} className={botonPrimario}>
+                  {enviando ? (
+                    <>
+                      <Loader2 size={17} className="animate-spin" aria-hidden="true" />
+                      Enviando instrucciones…
+                    </>
+                  ) : (
+                    'Enviar enlace de recuperación'
+                  )}
+                </button>
+
+                <Link
+                  to="/login"
+                  tabIndex={enviando ? -1 : 0}
+                  className="mt-5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg text-sm font-medium text-slate-400 transition-colors outline-none hover:text-emerald-300 focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+                >
+                  <ArrowLeft size={15} aria-hidden="true" />
+                  Volver al inicio de sesión
+                </Link>
+              </form>
+            )}
+
+            <p className="mt-5 flex items-center justify-center gap-1.5 text-center text-xs text-slate-500">
+              <ShieldCheck size={13} aria-hidden="true" className="text-slate-600" />
+              Acceso corporativo · Solicitá tu cuenta a la administración
+            </p>
+          </div>
+        </section>
+      </div>
     </div>
   );
 }
