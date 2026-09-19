@@ -327,13 +327,6 @@ export default function PagosPage() {
             <History size={16} />
             Ver historial de pagos
           </button>
-          <button
-            type="button"
-            onClick={() => (mostrarFormulario ? solicitarCerrarCreacion() : setMostrarFormulario(true))}
-            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-500"
-          >
-            {mostrarFormulario ? 'Cancelar' : 'Registrar Pago'}
-          </button>
         </div>
       </div>
 
@@ -471,13 +464,22 @@ export default function PagosPage() {
           {errorFormulario && (
             <p role="alert" className="m-0 text-sm text-rose-400">{errorFormulario}</p>
           )}
-          <button
-            type="submit"
-            disabled={guardando}
-            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
-          >
-            {guardando ? 'Guardando...' : 'Guardar pago'}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={solicitarCerrarCreacion}
+              className="rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-4 py-2 text-sm font-medium text-gray-700 dark:text-slate-300 shadow-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800/40"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={guardando}
+              className="flex-1 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
+            >
+              {guardando ? 'Guardando...' : 'Guardar pago'}
+            </button>
+          </div>
         </form>
       )}
 
