@@ -9,6 +9,7 @@ from flask import current_app
 
 from app import db
 from app.models.contrato import Contrato
+from app.services.mercadopago_service import crear_orden_pago
 from app.services.pago_service import (
     MEDIOS_PAGO,
     obtener_estado_saldo,
@@ -131,8 +132,24 @@ def _direccion_completa(propiedad) -> str:
     return direccion
 
 
-def _plantillas_recordatorio(datos: dict) -> tuple[str, str]:
-    """Genera (texto_plano, html) del recordatorio de vencimiento."""
+def _datos_bancarios() -> dict:
+    """Lee Alias/CBU/Banco/Titular opcionales desde la configuración."""
+    return {
+        "banco": (current_app.config.get("TRANSFER_BANCO") or "").strip(),
+        "cbu": (current_app.config.get("TRANSFER_CBU") or "").strip(),
+        "alias": (current_app.config.get("TRANSFER_ALIAS") or "").strip(),
+        "titular": (current_app.config.get("TRANSFER_TITULAR") or "").strip(),
+    }
+
+
+def _plantillas_recordatorio(
+    datos: dict, link_pago: str | None = None, banco: dict | None = None
+) -> tuple[str, str]:
+    """Genera (texto_plano, html) del recordatorio de vencimiento.
+
+    Si hay link_pago válido, suma el botón "Pagar con Mercado Pago";
+    siempre conserva la transferencia como alternativa de pago.
+    """
     linea_mora = ""
     if datos["dias_retraso"] > 0:
         linea_mora = (
@@ -151,6 +168,50 @@ def _plantillas_recordatorio(datos: dict) -> tuple[str, str]:
     medios = ", ".join(
         _ETIQUETAS_MEDIO_PAGO.get(medio, medio) for medio in MEDIOS_PAGO
     )
+    banco = banco or {}
+    lineas_banco = [
+        ("Banco", banco.get("banco", "")),
+        ("CBU", banco.get("cbu", "")),
+        ("Alias", banco.get("alias", "")),
+        ("Titular", banco.get("titular", "")),
+    ]
+    lineas_banco = [(etiqueta, valor) for etiqueta, valor in lineas_banco if valor]
+    if lineas_banco:
+        bloque_banco_texto = "\n".join(f"{etiqueta}: {valor}" for etiqueta, valor in lineas_banco)
+        filas_banco_html = "".join(
+            f"<tr><td style=\"padding:6px 8px;border:1px solid #e2e8f0;color:#64748b\">"
+            f"{etiqueta}</td><td style=\"padding:6px 8px;border:1px solid #e2e8f0\">"
+            f"{valor}</td></tr>"
+            for etiqueta, valor in lineas_banco
+        )
+        bloque_banco_html = (
+            "<p style=\"font-size:13px;color:#475569;margin-bottom:4px\">"
+            "O por transferencia a la siguiente cuenta:</p>"
+            f"<table style=\"width:100%;border-collapse:collapse;margin:8px 0;font-size:13px\">"
+            f"{filas_banco_html}</table>"
+        )
+    else:
+        bloque_banco_texto = (
+            "O por transferencia a los datos habituales "
+            "(coordiná los datos con la administración)."
+        )
+        bloque_banco_html = (
+            "<p style=\"font-size:13px;color:#475569\">O por transferencia a los datos "
+            "habituales (coordiná los datos con la administración).</p>"
+        )
+    if link_pago:
+        bloque_pago_texto = (
+            f"\nPagá online con Mercado Pago en el siguiente enlace:\n{link_pago}\n"
+        )
+        bloque_pago_html = (
+            "<p style=\"text-align:center;margin:16px 0\">"
+            f"<a href=\"{link_pago}\" style=\"display:inline-block;background:#00a650;"
+            "color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;"
+            "font-weight:bold\">Pagar con Mercado Pago</a></p>"
+        )
+    else:
+        bloque_pago_texto = ""
+        bloque_pago_html = ""
     texto_plano = (
         f"Hola {datos['inquilino_nombre']}:\n\n"
         f"Te recordamos que el alquiler de la propiedad ubicada en "
@@ -158,7 +219,9 @@ def _plantillas_recordatorio(datos: dict) -> tuple[str, str]:
         f"{datos['periodo_legible']} tiene como fecha de vencimiento el "
         f"{datos['vencimiento_legible']}.\n"
         f"Saldo a abonar: ${datos['saldo_restante']:,.2f}."
-        f"{linea_mora}\n\n"
+        f"{linea_mora}\n"
+        f"{bloque_pago_texto}\n"
+        f"{bloque_banco_texto}\n"
         f"Medios de pago habilitados: {medios}.\n"
         "Coordiná el pago con la administración para mantener tu cuenta al día.\n\n"
         "Saludos,\nGestión de Alquileres"
@@ -176,6 +239,8 @@ def _plantillas_recordatorio(datos: dict) -> tuple[str, str]:
         f"${datos['saldo_restante']:,.2f}</td></tr>"
         "</table>"
         f"{linea_mora_html}"
+        f"{bloque_pago_html}"
+        f"{bloque_banco_html}"
         f"<p style=\"font-size:13px;color:#475569\">Medios de pago habilitados: {medios}. "
         "Coordiná el pago con la administración para mantener tu cuenta al día.</p>"
         "<p style=\"font-size:12px;color:#64748b\">Saludos,<br>Gestión de Alquileres</p>"
@@ -237,7 +302,10 @@ def enviar_recordatorio_vencimiento(contrato_id: int, periodo: str | None = None
         "dias_retraso": estado["dias_retraso"],
         "interes_estimado": estado["interes_estimado"],
     }
-    texto_plano, html = _plantillas_recordatorio(datos)
+    # Link de pago dinámico: si Mercado Pago falla o no hay token, el
+    # correo sale igual con la transferencia como alternativa (resiliente).
+    link_pago = crear_orden_pago(contrato, estado["saldo_restante"], estado["periodo"])
+    texto_plano, html = _plantillas_recordatorio(datos, link_pago, _datos_bancarios())
 
     mensaje = MIMEMultipart("alternative")
     mensaje["Subject"] = (

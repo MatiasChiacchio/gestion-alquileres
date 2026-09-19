@@ -52,3 +52,14 @@ class Config:
 
     # URL pública del frontend para armar el enlace de recuperación
     FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
+
+    # Mercado Pago: link de pago dinámico en recordatorios (opcional).
+    # Sin token, los correos salen igual con los datos de transferencia.
+    MERCADOPAGO_ACCESS_TOKEN = os.getenv("MERCADOPAGO_ACCESS_TOKEN", "")
+
+    # Datos bancarios para transferencia como alternativa de pago.
+    # Opcionales: si están vacíos, el correo indica coordinar con la administración.
+    TRANSFER_BANCO = os.getenv("TRANSFER_BANCO", "")
+    TRANSFER_CBU = os.getenv("TRANSFER_CBU", "")
+    TRANSFER_ALIAS = os.getenv("TRANSFER_ALIAS", "")
+    TRANSFER_TITULAR = os.getenv("TRANSFER_TITULAR", "")

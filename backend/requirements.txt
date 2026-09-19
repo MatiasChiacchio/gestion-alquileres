@@ -7,4 +7,5 @@ python-dotenv==1.2.3
 reportlab==5.0.1
 PyJWT==2.14.0
 waitress==3.0.2
+requests==2.34.2
 
