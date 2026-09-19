@@ -64,7 +64,7 @@ export default function ConfirmModal({
         if (e.target === e.currentTarget && !loading) onClose?.();
       }}
     >
-      <div className="w-full max-w-sm rounded-2xl border border-slate-800/90 bg-slate-900/95 p-6 text-slate-100 shadow-2xl backdrop-blur-xl">
+      <div className="w-full max-w-md rounded-2xl border border-slate-800/90 bg-slate-900/95 p-6 text-slate-100 shadow-2xl backdrop-blur-xl">
         <div className="flex items-start gap-3">
           <span
             aria-hidden="true"

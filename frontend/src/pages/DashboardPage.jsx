@@ -160,8 +160,8 @@ export default function DashboardPage() {
 
   const claseInsigniaSeveridad = (severidad) => {
     const base = 'inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium';
-    if (severidad === 'roja') return `${base} border border-rose-300 bg-rose-100 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/60 dark:text-rose-400`;
-    return `${base} border border-amber-300 bg-amber-100 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-400`;
+    if (severidad === 'roja') return `${base} border border-rose-800/60 bg-rose-950/60 text-rose-400`;
+    return `${base} border border-amber-800/60 bg-amber-950/60 text-amber-400`;
   };
 
   const descripcionAlertaContrato = (alerta) =>
@@ -407,11 +407,11 @@ export default function DashboardPage() {
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 text-center">
                         {estadoFinanciero.saldadoPorId[pago.id] ? (
-                          <span className="inline-block rounded-full border border-emerald-300 bg-emerald-100 px-2.5 py-1 text-xs font-medium text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-400">
+                          <span className="inline-block rounded-full border border-emerald-800/60 bg-emerald-950/60 px-2.5 py-1 text-xs font-medium text-emerald-400">
                             Total
                           </span>
                         ) : (
-                          <span className="inline-block rounded-full border border-amber-300 bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-400">
+                          <span className="inline-block rounded-full border border-amber-800/60 bg-amber-950/60 px-2.5 py-1 text-xs font-medium text-amber-400">
                             A cuenta
                           </span>
                         )}
@@ -465,7 +465,7 @@ export default function DashboardPage() {
                         {formatearFecha(cobro.fecha_vencimiento)}
                       </td>
                       <td className="whitespace-nowrap px-5 py-2 text-center">
-                        <span className="inline-block whitespace-nowrap rounded-full border border-sky-300 bg-sky-100 px-2.5 py-1 text-xs font-medium text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/60 dark:text-sky-400">
+                        <span className="inline-block whitespace-nowrap rounded-full border border-sky-800/60 bg-sky-950/60 px-2.5 py-1 text-xs font-medium text-sky-400">
                           {etiquetaDiasRestantes(cobro.diasRestantes)}
                         </span>
                       </td>

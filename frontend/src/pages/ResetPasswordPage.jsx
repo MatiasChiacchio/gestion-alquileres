@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { CircleAlert, CircleCheck, Wallet } from 'lucide-react';
+import { ArrowLeft, CircleAlert, CircleCheck, KeyRound, Loader2, ShieldCheck } from 'lucide-react';
 import { restablecerClave } from '../api/authService';
 import PasswordInput from '../components/PasswordInput.jsx';
 
 const entradaClase =
-  'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none ' +
-  'focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-900 ' +
-  'dark:text-slate-100 dark:focus:ring-emerald-500/40';
+  'w-full rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all duration-200 [color-scheme:dark] ' +
+  'focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/50 disabled:cursor-not-allowed disabled:opacity-60';
+
+const botonPrimario =
+  'mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-emerald-600/25 transition-all duration-200 outline-none hover:bg-emerald-500 focus-visible:ring-2 focus-visible:ring-emerald-400/70 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:bg-emerald-600';
 
 export default function ResetPasswordPage() {
   const [parametros] = useSearchParams();
@@ -38,47 +40,58 @@ export default function ResetPasswordPage() {
   };
 
   return (
-    <div className="flex min-h-screen w-full items-center justify-center bg-slate-50 px-4 dark:bg-slate-950">
-      <form
-        onSubmit={enviar}
-        className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800/80 dark:bg-slate-900"
-      >
-        <div className="mb-5 flex items-center gap-2.5">
-          <span className="rounded-lg bg-emerald-500/15 p-2">
-            <Wallet size={20} className="text-emerald-600 dark:text-emerald-400" />
+    <div className="relative flex min-h-svh w-full items-center justify-center overflow-hidden bg-slate-950 px-4 py-8 text-slate-100 sm:px-6">
+      {/* Fondo decorativo (idéntico al login) */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+        <div className="absolute -top-32 left-1/2 h-96 w-[42rem] -translate-x-1/2 rounded-full bg-emerald-500/15 blur-3xl" />
+        <div className="absolute -bottom-40 -left-32 h-96 w-96 rounded-full bg-emerald-600/10 blur-3xl" />
+        <div className="absolute -bottom-40 -right-32 h-96 w-96 rounded-full bg-indigo-500/10 blur-3xl" />
+        <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(148,163,184,0.06)_1px,transparent_1px),linear-gradient(to_bottom,rgba(148,163,184,0.06)_1px,transparent_1px)] bg-[size:44px_44px] [mask-image:radial-gradient(ellipse_70%_60%_at_50%_40%,black,transparent)]" />
+      </div>
+
+      <div className="relative z-10 mx-auto h-auto w-full max-w-md rounded-2xl border border-slate-800/80 bg-slate-900/60 p-8 shadow-2xl shadow-black/50 backdrop-blur-xl sm:p-10">
+        <div className="mb-6 flex items-center gap-3">
+          <span className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-700 p-2.5 shadow-lg shadow-emerald-500/25">
+            <KeyRound size={22} className="text-white" aria-hidden="true" />
           </span>
           <div>
-            <p className="m-0 text-base font-semibold tracking-tight text-slate-900 dark:text-slate-100">Nueva contraseña</p>
-            <p className="text-xs text-slate-500">Elegí una clave de al menos 6 caracteres</p>
+            <h1 className="text-xl font-semibold tracking-tight text-white">
+              Nueva contraseña
+            </h1>
+            <p className="mt-0.5 text-sm text-slate-400">
+              Elegí una clave de al menos 6 caracteres.
+            </p>
           </div>
         </div>
         {!token ? (
           <>
-            <p role="alert" className="mb-4 flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
-              <CircleAlert size={16} className="flex-shrink-0" />
+            <p role="alert" className="mb-4 flex items-center gap-2 rounded-xl border border-red-500/20 bg-red-500/10 px-3.5 py-2.5 text-sm leading-snug text-red-400">
+              <CircleAlert size={16} className="flex-shrink-0" aria-hidden="true" />
               Enlace inválido: falta el token de recuperación.
             </p>
-            <p className="text-center text-sm">
-              <Link to="/login" className="text-emerald-700 hover:underline dark:text-emerald-400">
-                Volver al login
-              </Link>
-            </p>
+            <Link
+              to="/login"
+              className="mt-5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg text-sm font-medium text-slate-400 transition-colors outline-none hover:text-emerald-300 focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+            >
+              <ArrowLeft size={15} aria-hidden="true" />
+              Volver al inicio de sesión
+            </Link>
           </>
         ) : (
-          <>
+          <form onSubmit={enviar}>
             {exito && (
-              <p role="status" className="mb-4 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
-                <CircleCheck size={16} className="flex-shrink-0" />
+              <p role="status" className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3.5 py-2.5 text-sm leading-snug text-emerald-300">
+                <CircleCheck size={16} className="flex-shrink-0" aria-hidden="true" />
                 {exito} Redirigiendo al login…
               </p>
             )}
             {error && (
-              <p role="alert" className="mb-4 flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
-                <CircleAlert size={16} className="flex-shrink-0" />
+              <p role="alert" className="mb-4 flex items-center gap-2 rounded-xl border border-red-500/20 bg-red-500/10 px-3.5 py-2.5 text-sm leading-snug text-red-400">
+                <CircleAlert size={16} className="flex-shrink-0" aria-hidden="true" />
                 {error}
               </p>
             )}
-            <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300" htmlFor="nueva-clave">
+            <label className="mb-1.5 block text-sm font-medium text-slate-300" htmlFor="nueva-clave">
               Nueva contraseña
             </label>
             <PasswordInput
@@ -88,10 +101,11 @@ export default function ResetPasswordPage() {
               onChange={(e) => setNueva(e.target.value)}
               required
               minLength={6}
+              disabled={enviando || Boolean(exito)}
               className={entradaClase}
-              wrapperClassName="mb-3"
+              wrapperClassName="mb-4"
             />
-            <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300" htmlFor="confirmar-clave">
+            <label className="mb-1.5 block text-sm font-medium text-slate-300" htmlFor="confirmar-clave">
               Confirmar contraseña
             </label>
             <PasswordInput
@@ -101,24 +115,40 @@ export default function ResetPasswordPage() {
               onChange={(e) => setConfirmacion(e.target.value)}
               required
               minLength={6}
+              disabled={enviando || Boolean(exito)}
               className={entradaClase}
-              wrapperClassName="mb-4"
+              wrapperClassName="mb-2"
             />
             <button
               type="submit"
               disabled={enviando || Boolean(exito)}
-              className="w-full rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60 dark:hover:bg-emerald-500"
+              className={botonPrimario}
             >
-              {enviando ? 'Guardando…' : 'Guardar contraseña'}
+              {enviando ? (
+                <>
+                  <Loader2 size={17} className="animate-spin" aria-hidden="true" />
+                  Guardando…
+                </>
+              ) : (
+                'Guardar contraseña'
+              )}
             </button>
-            <p className="mt-3 text-center text-sm">
-              <Link to="/login" className="text-emerald-700 hover:underline dark:text-emerald-400">
-                Volver al login
-              </Link>
-            </p>
-          </>
+            <Link
+              to="/login"
+              tabIndex={enviando ? -1 : 0}
+              className="mt-5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg text-sm font-medium text-slate-400 transition-colors outline-none hover:text-emerald-300 focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+            >
+              <ArrowLeft size={15} aria-hidden="true" />
+              Volver al inicio de sesión
+            </Link>
+          </form>
         )}
-      </form>
+
+        <p className="mt-6 flex items-center justify-center gap-1.5 pb-2 pt-2 text-center text-xs text-slate-500">
+          <ShieldCheck size={13} aria-hidden="true" className="text-slate-600" />
+          Acceso corporativo · Solicitá tu cuenta a la administración
+        </p>
+      </div>
     </div>
   );
 }

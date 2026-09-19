@@ -7,7 +7,7 @@ export default function RoleRoute({ roles = [], children }) {
 
   if (cargando) {
     return (
-      <div className="flex h-screen w-full items-center justify-center bg-slate-50 text-sm text-slate-500 dark:bg-slate-950 dark:text-slate-400">
+      <div className="flex h-screen w-full items-center justify-center bg-slate-950 text-sm text-slate-400">
         Cargando sesión…
       </div>
     );
