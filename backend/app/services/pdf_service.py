@@ -104,6 +104,9 @@ def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
     periodo_txt = _texto_plano(_periodo_legible(pago.periodo))
     dias_retraso = int(getattr(pago, "dias_retraso", 0) or 0)
     interes_mora = Decimal(str(getattr(pago, "interes_mora", 0) or 0))
+    base_comprobante = Decimal(str(pago.monto or 0)) - interes_mora
+    if base_comprobante < Decimal("0.00"):
+        base_comprobante = Decimal("0.00")
     if canon > Decimal("0.00") and total_acumulado >= canon:
         concepto = f"Concepto: Cancelación total de canon locativo - Período {periodo_txt}"
         leyenda = (
@@ -121,6 +124,11 @@ def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
             "resta cancelar el saldo remanente del período descripto."
         )
         estado_comprobante = "Pago a cuenta del período"
+    linea_saldo = (
+        "Período saldado"
+        if saldo_restante <= Decimal("0.00")
+        else f"Saldo restante del período: {_formato_moneda(saldo_restante)}"
+    )
     base_validacion = f"{pago.id}|{pago.monto}|{pago.fecha_pago}|{pago.periodo}"
     codigo_validacion = (
         f"REC-{str(pago.id).zfill(6)}-"
@@ -145,14 +153,21 @@ def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
     importe = ParagraphStyle("ImporteRecibo", parent=estilos["Normal"], fontSize=16, leading=20)
     pie = ParagraphStyle("PieRecibo", parent=estilos["Normal"], fontSize=9, leading=12, textColor="#6b7280")
 
-    desglose_mora = (
-        [
+    # Desglose contable del comprobante: canon, base imputada, mora
+    # (cobrada o bonificada) y saldo del período. Sin interés cobrado y
+    # sin atraso no se agregan renglones de mora.
+    if interes_mora > Decimal("0.00"):
+        desglose_mora = [
             Paragraph(f"Días de atraso: {dias_retraso}", normal),
             Paragraph(f"Recargo por mora aplicado: {_formato_moneda(interes_mora)}", normal),
         ]
-        if interes_mora > Decimal("0.00")
-        else []
-    )
+    elif dias_retraso > 0:
+        desglose_mora = [
+            Paragraph(f"Días de atraso: {dias_retraso}", normal),
+            Paragraph("Mora / intereses: Bonificada ($0,00)", normal),
+        ]
+    else:
+        desglose_mora = []
 
     elementos = [
         Paragraph("RECIBO DE PAGO DE ALQUILER", titulo),
@@ -167,12 +182,15 @@ def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
         Spacer(1, 5 * mm),
         Paragraph("<b>Detalle del cobro</b>", normal),
         Paragraph(concepto, normal),
+        Paragraph(f"Canon locativo del período: {_formato_moneda(canon)}", normal),
+        Paragraph(f"Base imputada en este comprobante: {_formato_moneda(base_comprobante)}", normal),
+        *desglose_mora,
         Paragraph(f"Medio de pago acreditado: {medio}", normal),
         Spacer(1, 3 * mm),
-        Paragraph(f"<b>Importe abonado: {_formato_moneda(pago.monto)}</b>", importe),
+        Paragraph(f"<b>Total cobrado: {_formato_moneda(pago.monto)}</b>", importe),
         Spacer(1, 2 * mm),
         Paragraph(leyenda, normal),
-        *desglose_mora,
+        Paragraph(linea_saldo, normal),
         Spacer(1, 8 * mm),
         Paragraph(f"Estado del comprobante: {estado_comprobante}", normal),
         Paragraph(f"Código de validación: {codigo_validacion}", normal),

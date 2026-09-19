@@ -84,7 +84,12 @@ def crear_contrato():
 @contrato_bp.route("/procesar-vencimientos", methods=["POST"])
 @jwt_required
 def procesar_vencimientos():
-    """Disparo manual: notifica vencimientos a 30 días y retorna métricas."""
+    """Disparo manual: notifica vencimientos a 30 días.
+
+    Retorna métricas {encontrados, enviados, errores} más la lista
+    de ids notificados ("notificados"). Nunca 500 por SMTP: los fallos
+    de envío se loguean y se cuentan en "errores".
+    """
     datos = _cuerpo_json() or {}
     try:
         metricas = contrato_service.procesar_vencimientos_contratos(

@@ -364,7 +364,9 @@ def procesar_vencimientos_contratos(dias_anticipacion: int = 30) -> dict:
     válido y fecha_fin entre hoy y hoy + días de anticipación. Cada envío
     fallido se loguea y se continúa con el resto; solo los envíos exitosos
     marcan el flag (idempotencia: jamás se reenvía a un contrato marcado).
-    Retorna {"encontrados": X, "enviados": Y, "errores": Z}.
+    Sin credenciales SMTP o con fallos de conexión, el error se registra en
+    el log y se cuenta en "errores" sin interrumpir el lote ni propagar un 500.
+    Retorna {"encontrados": X, "enviados": Y, "errores": Z, "notificados": [...ids]}.
     """
     from app.services import email_service
 
@@ -390,6 +392,7 @@ def procesar_vencimientos_contratos(dias_anticipacion: int = 30) -> dict:
     encontrados = 0
     enviados = 0
     errores = 0
+    notificados = []
     for contrato in candidatos:
         if not email_service.email_valido(
             (contrato.inquilino.email if contrato.inquilino is not None else "")
@@ -415,4 +418,10 @@ def procesar_vencimientos_contratos(dias_anticipacion: int = 30) -> dict:
             )
             continue
         enviados += 1
-    return {"encontrados": encontrados, "enviados": enviados, "errores": errores}
+        notificados.append(contrato.id)
+    return {
+        "encontrados": encontrados,
+        "enviados": enviados,
+        "errores": errores,
+        "notificados": notificados,
+    }

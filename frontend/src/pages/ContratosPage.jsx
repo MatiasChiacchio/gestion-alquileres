@@ -536,12 +536,18 @@ export default function ContratosPage() {
       const encontrados = Number(metricas?.encontrados) || 0;
       const enviados = Number(metricas?.enviados) || 0;
       const errores = Number(metricas?.errores) || 0;
+      const ids = Array.isArray(metricas?.notificados)
+        ? metricas.notificados.filter((id) => Number.isFinite(Number(id)))
+        : [];
       if (encontrados === 0) {
         setAvisoVencimientos({ tipo: 'info', mensaje: 'No hay contratos pendientes de notificación en los próximos 30 días.' });
       } else {
+        const detalleIds = enviados > 0 && ids.length > 0
+          ? ` (contratos ${ids.map((id) => `#${id}`).join(', ')})`
+          : '';
         setAvisoVencimientos({
           tipo: errores > 0 ? 'advertencia' : 'exito',
-          mensaje: `Se notificó a ${enviados} de ${encontrados} inquilino(s) con contratos próximos a vencer${errores > 0 ? ` (${errores} con error)` : ''}.`,
+          mensaje: `Se notificó a ${enviados} de ${encontrados} inquilino(s) con contratos próximos a vencer${errores > 0 ? ` (${errores} con error)` : ''}${detalleIds}.`,
         });
       }
     } catch (err) {
