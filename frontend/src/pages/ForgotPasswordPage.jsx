@@ -59,7 +59,7 @@ export default function ForgotPasswordPage() {
     'mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-emerald-600/25 transition-all duration-200 outline-none hover:bg-emerald-500 focus-visible:ring-2 focus-visible:ring-emerald-400/70 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:bg-emerald-600';
 
   return (
-    <div className="relative flex min-h-screen w-full overflow-hidden bg-slate-950 text-slate-100">
+    <div className="relative flex min-h-svh w-full items-center justify-center overflow-hidden bg-slate-950 px-4 py-8 text-slate-100 sm:px-6">
       {/* Fondo decorativo (idéntico al login) */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0">
         <div className="absolute -top-32 left-1/2 h-96 w-[42rem] -translate-x-1/2 rounded-full bg-emerald-500/15 blur-3xl" />
@@ -68,7 +68,7 @@ export default function ForgotPasswordPage() {
         <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(148,163,184,0.06)_1px,transparent_1px),linear-gradient(to_bottom,rgba(148,163,184,0.06)_1px,transparent_1px)] bg-[size:44px_44px] [mask-image:radial-gradient(ellipse_70%_60%_at_50%_40%,black,transparent)]" />
       </div>
 
-      <div className="relative z-10 mx-auto grid w-full max-w-6xl flex-1 items-center gap-10 px-4 py-10 sm:px-6 lg:grid-cols-2 lg:gap-14 lg:px-8">
+      <div className="relative z-10 grid w-full max-w-6xl items-center gap-10 lg:grid-cols-2 lg:gap-14">
         {/* Panel de marca (desktop) */}
         <section className="hidden lg:block" aria-label="Presentación del sistema">
           <div className="max-w-md">
@@ -89,11 +89,11 @@ export default function ForgotPasswordPage() {
                 </p>
               </div>
             </div>
-            <p className="mt-6 text-[15px] leading-relaxed text-slate-400">
+            <p className="mb-8 mt-4 text-[15px] leading-relaxed text-slate-400">
               Si perdiste el acceso a tu cuenta, te enviamos un enlace seguro
               para restablecer tu contraseña y volver a tu gestión sin demoras.
             </p>
-            <ul className="mt-8 space-y-4 text-sm">
+            <ul className="mt-8 flex flex-col gap-6 text-sm">
               {[
                 { titulo: 'Enlace de un solo uso', detalle: 'Válido por tiempo limitado para tu seguridad.' },
                 { titulo: 'Sin exponer datos', detalle: 'Respuesta genérica aunque el correo no exista.' },
@@ -103,9 +103,9 @@ export default function ForgotPasswordPage() {
                   <span className="mt-0.5 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full border border-emerald-500/25 bg-emerald-500/10">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
                   </span>
-                  <div>
+                  <div className="space-y-1">
                     <p className="font-medium text-slate-200">{item.titulo}</p>
-                    <p className="text-slate-500">{item.detalle}</p>
+                    <p className="mt-1 leading-normal text-slate-400">{item.detalle}</p>
                   </div>
                 </li>
               ))}
@@ -115,7 +115,7 @@ export default function ForgotPasswordPage() {
 
         {/* Tarjeta de recuperación */}
         <section aria-label="Recuperación de contraseña" className="w-full">
-          <div className="mx-auto w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/70 p-6 shadow-2xl shadow-black/50 backdrop-blur-xl sm:p-8">
+          <div className="mx-auto h-auto w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/70 p-8 shadow-2xl shadow-black/50 backdrop-blur-xl sm:p-10">
             {/* Marca compacta (móvil) */}
             <div className="mb-6 flex items-center gap-3 lg:hidden">
               <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-700 p-2.5 shadow-lg shadow-emerald-500/25">
@@ -237,7 +237,7 @@ export default function ForgotPasswordPage() {
               </form>
             )}
 
-            <p className="mt-5 flex items-center justify-center gap-1.5 text-center text-xs text-slate-500">
+            <p className="mt-6 flex items-center justify-center gap-1.5 pb-2 pt-2 text-center text-xs text-slate-500">
               <ShieldCheck size={13} aria-hidden="true" className="text-slate-600" />
               Acceso corporativo · Solicitá tu cuenta a la administración
             </p>
