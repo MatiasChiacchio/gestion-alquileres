@@ -679,9 +679,21 @@ export default function PropiedadesPage() {
         >
           <form
             onSubmit={manejarEnvioEdicion}
-            className="grid w-full max-w-md gap-3 rounded-2xl border border-slate-800/90 bg-slate-900/95 p-6 text-sm text-slate-200 shadow-2xl backdrop-blur-xl"
+            className="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-slate-800/90 bg-slate-900/95 text-sm text-slate-200 shadow-2xl backdrop-blur-xl"
           >
-            <h2 className="m-0 text-lg font-semibold tracking-tight text-slate-100">Editar propiedad #{propiedadEnEdicion.id}</h2>
+            <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-slate-800/80 bg-slate-900/95 p-6 backdrop-blur">
+              <h2 className="m-0 text-lg font-semibold tracking-tight text-slate-100">Editar propiedad #{propiedadEnEdicion.id}</h2>
+              <button
+                type="button"
+                onClick={solicitarCerrarEdicion}
+                aria-label="Cerrar edición"
+                title="Cerrar"
+                className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-800/60 hover:text-slate-100"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="grid gap-3 overflow-y-auto p-6 [scrollbar-width:thin] [scrollbar-color:var(--color-slate-700)_transparent]">
             <label>
               <span className="inline-flex items-center gap-1.5">
                 <MapPin size={15} className="text-slate-500" />
@@ -823,7 +835,8 @@ export default function PropiedadesPage() {
             {errorEdicion && (
               <p role="alert" className="m-0 text-sm text-rose-400">{errorEdicion}</p>
             )}
-            <div className="flex justify-end gap-2">
+            </div>
+            <div className="sticky bottom-0 z-10 flex justify-end gap-3 border-t border-slate-800/80 bg-slate-900/95 p-6 backdrop-blur">
               <button
                 type="button"
                 onClick={solicitarCerrarEdicion}
