@@ -3,9 +3,9 @@ import { formatearFecha } from '../utils/pagos.js';
 import { formatCurrency } from '../utils/formatters.js';
 
 const CLASE_BASE_BADGE = 'inline-block whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium tabular-nums';
-const CLASE_BADGE_AL_DIA = `${CLASE_BASE_BADGE} border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-400`;
-const CLASE_BADGE_PROXIMO = `${CLASE_BASE_BADGE} border-amber-300 bg-amber-100 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-400`;
-const CLASE_BADGE_MORA = `${CLASE_BASE_BADGE} border-red-300 bg-red-100 text-red-800 dark:border-red-800/60 dark:bg-red-950/60 dark:text-red-400`;
+const CLASE_BADGE_AL_DIA = `${CLASE_BASE_BADGE} border-emerald-800/60 bg-emerald-950/60 text-emerald-400`;
+const CLASE_BADGE_PROXIMO = `${CLASE_BASE_BADGE} border-amber-800/60 bg-amber-950/60 text-amber-400`;
+const CLASE_BADGE_MORA = `${CLASE_BASE_BADGE} border-rose-800/60 bg-rose-950/60 text-rose-400`;
 
 // Días que quedan hasta el vencimiento (negativo si ya venció).
 const diasHastaVencimiento = (fechaVencimiento) => {
@@ -58,7 +58,7 @@ export default function TablaCobrosPendientes({
         disabled={!email || enviando}
         title={email ? `Enviar recordatorio a ${email}` : 'Inquilino sin email registrado'}
         aria-label={email ? `Enviar recordatorio a ${item.inquilino_nombre}` : 'Inquilino sin email registrado'}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm font-medium text-slate-600 dark:text-slate-300 shadow-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800/40 disabled:cursor-not-allowed disabled:opacity-40"
+        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-1.5 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80 disabled:cursor-not-allowed disabled:opacity-40"
       >
         <Mail size={16} />
         {enviando ? 'Enviando...' : 'Recordar'}
@@ -67,31 +67,31 @@ export default function TablaCobrosPendientes({
   };
   return (
     <>
-      <div className="hidden w-full overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 shadow-sm md:block">
-        <table className="w-full divide-y divide-slate-200 dark:divide-slate-800 text-sm">
-          <thead className="bg-slate-100/80 dark:bg-slate-950/50">
+      <div className="hidden w-full overflow-x-auto rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md md:block">
+        <table className="w-full divide-y divide-slate-800/40 text-sm">
+          <thead className="bg-slate-950/40">
             <tr>
-              <th scope="col" className="min-w-[200px] px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Inquilino</th>
-              <th scope="col" className="min-w-[200px] px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Propiedad</th>
-              <th scope="col" className="w-36 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Vencimiento</th>
-              <th scope="col" className="w-36 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Saldo pendiente</th>
-              <th scope="col" className="w-52 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Estado / Mora</th>
-              <th scope="col" className="w-32 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Acción</th>
+              <th scope="col" className="min-w-[200px] px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400">Inquilino</th>
+              <th scope="col" className="min-w-[200px] px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400">Propiedad</th>
+              <th scope="col" className="w-36 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Vencimiento</th>
+              <th scope="col" className="w-36 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-slate-400">Saldo pendiente</th>
+              <th scope="col" className="w-52 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Estado / Mora</th>
+              <th scope="col" className="w-32 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-slate-400">Acción</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
+          <tbody className="divide-y divide-slate-800/40">
             {lista.map((item) => (
-              <tr key={item.contrato_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
+              <tr key={item.contrato_id} className="transition-colors hover:bg-slate-800/30">
                 <td className="px-4 py-3">
-                  <p className="font-semibold text-gray-900 dark:text-slate-100">{item.inquilino_nombre}</p>
-                  <p className="text-xs text-gray-500 dark:text-slate-400">{item.inquilino_telefono ?? 'Sin teléfono'}</p>
+                  <p className="font-semibold text-slate-100">{item.inquilino_nombre}</p>
+                  <p className="text-xs text-slate-400">{item.inquilino_telefono ?? 'Sin teléfono'}</p>
                 </td>
-                <td className="px-4 py-3 text-gray-700 dark:text-slate-300">{item.propiedad_direccion}</td>
-                <td className="whitespace-nowrap px-4 py-3 text-center text-gray-700 dark:text-slate-300">
+                <td className="px-4 py-3 text-slate-300">{item.propiedad_direccion}</td>
+                <td className="whitespace-nowrap px-4 py-3 text-center text-slate-300">
                   <p className="font-medium">{formatearFecha(item.fecha_vencimiento)}</p>
-                  <p className="text-xs text-gray-500 dark:text-slate-400">Día {item.dia_pago} pactado</p>
+                  <p className="text-xs text-slate-400">Día {item.dia_pago} pactado</p>
                 </td>
-                <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-gray-900 dark:text-slate-100">
+                <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-slate-100">
                   {formatCurrency(item.saldo_pendiente)}
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 text-center">{badgeMoraCobro(item)}</td>
@@ -104,7 +104,7 @@ export default function TablaCobrosPendientes({
                       disabled={cobrandoContratoId === item.contrato_id}
                       title={`Cobrar a ${item.inquilino_nombre}`}
                       aria-label={`Cobrar a ${item.inquilino_nombre}`}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
                     >
                       <HandCoins size={16} />
                       {cobrandoContratoId === item.contrato_id ? 'Abriendo...' : 'Cobrar'}
@@ -119,18 +119,18 @@ export default function TablaCobrosPendientes({
 
       <div className="space-y-2 md:hidden">
         {lista.map((item) => (
-          <div key={item.contrato_id} className="rounded-lg border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 p-3 shadow-sm">
+          <div key={item.contrato_id} className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-4 shadow-lg">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="font-bold text-gray-900 dark:text-slate-100">{item.inquilino_nombre}</p>
-                <p className="text-xs text-gray-500 dark:text-slate-400">
+                <p className="font-bold text-slate-100">{item.inquilino_nombre}</p>
+                <p className="text-xs text-slate-400">
                   {item.propiedad_direccion} · Vence {formatearFecha(item.fecha_vencimiento)} (día {item.dia_pago})
                 </p>
               </div>
               {badgeMoraCobro(item)}
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-              <span className="font-bold text-gray-900 dark:text-slate-100">{formatCurrency(item.saldo_pendiente)}</span>
+              <span className="font-bold text-slate-100">{formatCurrency(item.saldo_pendiente)}</span>
               <div className="flex flex-wrap items-center gap-2">
                 {botonRecordatorio(item)}
                 <button
@@ -138,7 +138,7 @@ export default function TablaCobrosPendientes({
                   onClick={() => onCobrar?.(item)}
                   disabled={cobrandoContratoId === item.contrato_id}
                   aria-label={`Cobrar a ${item.inquilino_nombre}`}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
                 >
                   <HandCoins size={16} />
                   {cobrandoContratoId === item.contrato_id ? 'Abriendo...' : 'Cobrar'}

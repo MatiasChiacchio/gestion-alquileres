@@ -8,8 +8,8 @@ import { formatCurrency } from '../utils/formatters.js';
 import { formatearDireccionCompleta } from '../utils/propiedades.js';
 
 const CLASE_BASE_BADGE = 'inline-block whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium tabular-nums';
-const CLASE_BADGE_TOTAL = `${CLASE_BASE_BADGE} border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-400`;
-const CLASE_BADGE_CUENTA = `${CLASE_BASE_BADGE} border-amber-300 bg-amber-100 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-400`;
+const CLASE_BADGE_TOTAL = `${CLASE_BASE_BADGE} border-emerald-800/60 bg-emerald-950/60 text-emerald-400`;
+const CLASE_BADGE_CUENTA = `${CLASE_BASE_BADGE} border-amber-800/60 bg-amber-950/60 text-amber-400`;
 
 // Tabla de pagos compartida (mes en curso e historial): mismas columnas,
 // mora, badges de estado y acciones. Sin lógica de carga ni modales.
@@ -39,7 +39,7 @@ export default function TablaPagos({
 
   const badgeEstado = (pago) => {
     const estado = estadoPagoPorId[pago.id];
-    if (!estado || !(estado.canon > 0)) return <span className="text-xs text-gray-400 dark:text-slate-500">—</span>;
+    if (!estado || !(estado.canon > 0)) return <span className="text-xs text-slate-500">—</span>;
     return estado.acumulado >= estado.canon ? (
       <span className={CLASE_BADGE_TOTAL}>Total</span>
     ) : (
@@ -53,7 +53,7 @@ export default function TablaPagos({
     const interes = Number(pago.interes_mora) || 0;
     const dias = Number(pago.dias_retraso) || 0;
     if (!(interes > 0)) {
-      return <span className="text-xs text-gray-400 dark:text-slate-500">Sin mora</span>;
+      return <span className="text-xs text-slate-500">Sin mora</span>;
     }
     return (
       <span className={CLASE_BADGE_CUENTA}>
@@ -72,7 +72,7 @@ export default function TablaPagos({
     };
   };
 
-  const claseBoton = 'rounded p-1.5 hover:bg-slate-200 dark:hover:bg-slate-800';
+  const claseBoton = 'rounded-lg p-1.5 transition-colors hover:bg-slate-800/60';
 
   const botones = (pago) => (
     <div className="flex items-center gap-1">
@@ -81,7 +81,7 @@ export default function TablaPagos({
         onClick={() => onComprobante?.(resolverRelaciones(pago))}
         title="Comprobante"
         aria-label={`Ver comprobante del pago ${pago.id}`}
-        className={`${claseBoton} text-blue-700 dark:text-emerald-400`}
+        className={`${claseBoton} text-emerald-400`}
       >
         <ReceiptText size={16} />
       </button>
@@ -90,7 +90,7 @@ export default function TablaPagos({
         onClick={() => onEditar?.(pago)}
         title="Editar"
         aria-label={`Editar pago ${pago.id}`}
-        className={`${claseBoton} text-gray-700 dark:text-slate-300`}
+        className={`${claseBoton} text-slate-300 hover:text-slate-100`}
       >
         <Edit size={16} />
       </button>
@@ -101,7 +101,7 @@ export default function TablaPagos({
           disabled={eliminandoId === pago.id}
           title="Eliminar"
           aria-label={`Eliminar pago ${pago.id}`}
-          className={`${claseBoton} text-red-700 dark:text-rose-400 disabled:opacity-50`}
+          className={`${claseBoton} text-rose-400 disabled:opacity-50`}
         >
           <Trash2 size={16} />
         </button>
@@ -111,38 +111,38 @@ export default function TablaPagos({
 
   return (
     <>
-      <div className="hidden w-full overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 shadow-sm md:block">
-        <table className="w-full divide-y divide-slate-200 dark:divide-slate-800 text-sm">
-          <thead className="bg-slate-100/80 dark:bg-slate-950/50">
+      <div className="hidden w-full overflow-x-auto rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md md:block">
+        <table className="w-full divide-y divide-slate-800/40 text-sm">
+          <thead className="bg-slate-950/40">
             <tr>
-              <th scope="col" className="w-28 px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400"># Recibo</th>
-              <th scope="col" className="min-w-[240px] px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Locatario e inmueble</th>
-              <th scope="col" className="w-32 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Período</th>
-              <th scope="col" className="w-36 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Importe</th>
-              <th scope="col" className="w-40 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Mora</th>
-              <th scope="col" className="w-32 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Medio</th>
-              <th scope="col" className="w-48 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Estado</th>
-              <th scope="col" className="w-44 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Acciones</th>
+              <th scope="col" className="w-28 px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400"># Recibo</th>
+              <th scope="col" className="min-w-[240px] px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400">Locatario e inmueble</th>
+              <th scope="col" className="w-32 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Período</th>
+              <th scope="col" className="w-36 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-slate-400">Importe</th>
+              <th scope="col" className="w-40 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Mora</th>
+              <th scope="col" className="w-32 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Medio</th>
+              <th scope="col" className="w-48 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Estado</th>
+              <th scope="col" className="w-44 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-slate-400">Acciones</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
+          <tbody className="divide-y divide-slate-800/40">
             {lista.map((pago) => (
-              <tr key={pago.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
+              <tr key={pago.id} className="transition-colors hover:bg-slate-800/30">
                 <td className="whitespace-nowrap px-4 py-3 text-center">
-                  <p className="font-bold text-gray-900 dark:text-slate-100">#{pago.id}</p>
-                  <p className="text-xs text-gray-500 dark:text-slate-400">{formatearFecha(pago.fecha_pago)}</p>
+                  <p className="font-bold text-slate-100">#{pago.id}</p>
+                  <p className="text-xs text-slate-400">{formatearFecha(pago.fecha_pago)}</p>
                 </td>
                 <td className="px-4 py-3">
-                  <p className="font-semibold text-gray-900 dark:text-slate-100">{nombreLocatario(pago)}</p>
-                  <p className="text-xs text-gray-500 dark:text-slate-400">{direccion(pago)}</p>
+                  <p className="font-semibold text-slate-100">{nombreLocatario(pago)}</p>
+                  <p className="text-xs text-slate-400">{direccion(pago)}</p>
                 </td>
-                <td className="whitespace-nowrap px-4 py-3 text-center text-gray-700 dark:text-slate-300">{periodoCorto(pago.periodo)}</td>
-                <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-gray-900 dark:text-slate-100">
+                <td className="whitespace-nowrap px-4 py-3 text-center text-slate-300">{periodoCorto(pago.periodo)}</td>
+                <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-slate-100">
                   {formatCurrency(pago.monto)}
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 text-center">{celdaMora(pago)}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-center">
-                  <span className="inline-block rounded-full border border-slate-300 bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                  <span className="inline-block rounded-full border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-300">
                     {medioLegible(pago.medio_pago)}
                   </span>
                 </td>
@@ -158,18 +158,18 @@ export default function TablaPagos({
 
       <div className="space-y-2 md:hidden">
         {lista.map((pago) => (
-          <div key={pago.id} className="rounded-lg border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 p-3 shadow-sm">
+          <div key={pago.id} className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-4 shadow-lg">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="font-bold text-gray-900 dark:text-slate-100">#{pago.id} · {nombreLocatario(pago)}</p>
-                <p className="text-xs text-gray-500 dark:text-slate-400">
+                <p className="font-bold text-slate-100">#{pago.id} · {nombreLocatario(pago)}</p>
+                <p className="text-xs text-slate-400">
                   {direccion(pago)} · {periodoCorto(pago.periodo)} · {medioLegible(pago.medio_pago)}
                 </p>
               </div>
               {badgeEstado(pago)}
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-              <span className="font-bold text-gray-900 dark:text-slate-100">{formatCurrency(pago.monto)}</span>
+              <span className="font-bold text-slate-100">{formatCurrency(pago.monto)}</span>
               {celdaMora(pago)}
               {botones(pago)}
             </div>

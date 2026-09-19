@@ -5,16 +5,16 @@ const CONFIG_VARIANTE = {
   error: {
     icono: OctagonAlert,
     contenedorIcono:
-      'bg-red-100 text-red-600 dark:bg-rose-950/60 dark:text-rose-400',
+      'border border-rose-500/30 bg-rose-500/10 text-rose-400',
     boton:
-      'bg-red-600 hover:bg-red-700 focus:ring-red-500/30 dark:bg-rose-600 dark:hover:bg-rose-500',
+      'bg-rose-600 shadow-lg shadow-rose-600/20 hover:bg-rose-500 focus:ring-rose-500/30',
   },
   advertencia: {
     icono: AlertTriangle,
     contenedorIcono:
-      'bg-amber-100 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400',
+      'border border-amber-500/30 bg-amber-500/10 text-amber-400',
     boton:
-      'bg-amber-600 hover:bg-amber-700 focus:ring-amber-500/30 dark:hover:bg-amber-500',
+      'bg-amber-600 shadow-lg shadow-amber-600/20 hover:bg-amber-500 focus:ring-amber-500/30',
   },
 };
 
@@ -54,12 +54,12 @@ export default function ModalAlerta({
       aria-modal="true"
       aria-label={titulo}
       aria-describedby="modal-alerta-descripcion"
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose?.();
       }}
     >
-      <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800/80 dark:bg-slate-900">
+      <div className="w-full max-w-sm rounded-2xl border border-slate-800/90 bg-slate-900/95 p-6 text-slate-100 shadow-2xl backdrop-blur-xl">
         <div className="flex items-start gap-3">
           <span
             aria-hidden="true"
@@ -68,12 +68,12 @@ export default function ModalAlerta({
             <Icono size={20} />
           </span>
           <div className="min-w-0">
-            <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            <p className="text-base font-semibold tracking-tight text-slate-100">
               {titulo}
             </p>
             <p
               id="modal-alerta-descripcion"
-              className="mt-1 text-sm text-slate-600 dark:text-slate-300"
+              className="mt-1 text-sm text-slate-300"
             >
               {mensaje}
             </p>
@@ -84,7 +84,7 @@ export default function ModalAlerta({
             type="button"
             onClick={onClose}
             autoFocus
-            className={`rounded-lg px-4 py-2 text-sm font-medium text-white shadow-sm transition-all focus:outline-none focus:ring-2 ${config.boton}`}
+            className={`rounded-xl px-4 py-2 text-sm font-medium text-white shadow-lg transition-all focus:outline-none focus:ring-2 ${config.boton}`}
           >
             {textoBoton}
           </button>

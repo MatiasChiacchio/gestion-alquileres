@@ -408,8 +408,8 @@ export default function PagosPage() {
     <div className="w-full max-w-none px-4 py-6 sm:px-6 lg:px-8" style={{ fontFamily: 'sans-serif' }}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Gestión de Cobranzas - {periodoLegible(periodoActual)}</h1>
-          <p className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-300">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-100">Gestión de Cobranzas - {periodoLegible(periodoActual)}</h1>
+          <p className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
             <CalendarDays size={14} />
             Bandeja operativa del mes corriente · {periodoLegible(periodoActual)}
           </p>
@@ -418,7 +418,7 @@ export default function PagosPage() {
           <button
             type="button"
             onClick={() => navigate('/pagos/historial')}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-4 py-2 text-sm font-medium text-gray-700 dark:text-slate-300 shadow-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800/40"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800/80 bg-slate-900/60 px-4 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80"
           >
             <History size={16} />
             Ver historial de pagos
@@ -430,7 +430,7 @@ export default function PagosPage() {
         <form
           ref={referenciaFormulario}
           onSubmit={manejarEnvio}
-          className="mt-4 grid max-w-md gap-3 rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 p-4 text-sm text-slate-800 dark:text-slate-200 shadow-sm"
+          className="mt-4 grid max-w-md gap-3 rounded-2xl border border-slate-800/80 bg-slate-900/50 p-5 text-sm text-slate-200 shadow-lg backdrop-blur-md"
         >
           <label>
             Contrato
@@ -500,16 +500,16 @@ export default function PagosPage() {
             {errores.medio_pago && <p className="text-xs text-red-500 mt-1">{errores.medio_pago}</p>}
           </label>
           {!cargandoSaldo && saldoVisible && Number(saldoVisible.dias_retraso) > 0 && Number(saldoVisible.interes_estimado) > 0 && (
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 dark:border-amber-800/60 dark:bg-amber-950/30">
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-amber-800/60 bg-amber-950/30 px-3 py-2.5">
               <input
                 type="checkbox"
                 checked={incluirMora}
                 onChange={alternarInclusionMora}
                 className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-600"
               />
-              <span className="text-sm font-medium text-slate-800 dark:text-slate-200">
+              <span className="text-sm font-medium text-slate-200">
                 Incluir recargo por mora
-                <span className="block text-xs font-normal text-slate-500 dark:text-slate-400">
+                <span className="block text-xs font-normal text-slate-400">
                   +{formatCurrency(saldoVisible.interes_estimado)} ({saldoVisible.dias_retraso} d · {saldoVisible.porcentaje_mora_diaria ?? 0}% diario).
                   Sin tildar, solo se cobra el canon base y la mora queda bonificada.
                 </span>
@@ -517,55 +517,55 @@ export default function PagosPage() {
             </label>
           )}
           {cargandoSaldo && (
-            <p className="m-0 text-sm text-slate-500 dark:text-slate-400">Consultando saldo del período...</p>
+            <p className="m-0 text-sm text-slate-400">Consultando saldo del período...</p>
           )}
           {!cargandoSaldo && saldoVisible && Number(saldoVisible.saldo_restante) > 0 && (
             <section
               aria-live="polite"
               aria-label={`Resumen del período ${periodoLegible(saldoVisible.periodo)}`}
-              className="rounded-xl border border-slate-200 dark:border-slate-700/50 bg-slate-50 dark:bg-slate-950/60 p-3 text-sm text-slate-800 dark:text-slate-200"
+              className="rounded-xl border border-slate-800/60 bg-slate-950/60 p-4 text-sm text-slate-200"
             >
-              <h3 className="m-0 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <h3 className="m-0 text-xs font-semibold uppercase tracking-wider text-slate-400">
                 Resumen del Período · {periodoLegible(saldoVisible.periodo)}
               </h3>
               <dl className="m-0 mt-2 space-y-1.5">
                 <div className="flex items-baseline justify-between gap-2">
-                  <dt className="text-slate-600 dark:text-slate-400">Alquiler mensual</dt>
+                  <dt className="text-slate-400">Alquiler mensual</dt>
                   <dd className="m-0 font-medium tabular-nums">{formatCurrency(saldoVisible.canon_pactado)}</dd>
                 </div>
                 <div className="flex items-baseline justify-between gap-2">
-                  <dt className="text-slate-600 dark:text-slate-400">Ya pagado</dt>
-                  <dd className="m-0 font-medium tabular-nums text-emerald-600 dark:text-emerald-400">
+                  <dt className="text-slate-400">Ya pagado</dt>
+                  <dd className="m-0 font-medium tabular-nums text-emerald-400">
                     −{formatCurrency(saldoVisible.total_abonado)}
                   </dd>
                 </div>
-                <div className="flex items-baseline justify-between gap-2 border-t border-slate-200 dark:border-slate-700/50 pt-1.5">
+                <div className="flex items-baseline justify-between gap-2 border-t border-slate-800/60 pt-1.5">
                   <dt className="font-semibold">Saldo pendiente</dt>
                   <dd className="m-0 font-semibold tabular-nums">{formatCurrency(saldoVisible.saldo_restante)}</dd>
                 </div>
                 <div className="flex items-baseline justify-between gap-2">
-                  <dt className="text-slate-600 dark:text-slate-400">Recargo por mora</dt>
+                  <dt className="text-slate-400">Recargo por mora</dt>
                   <dd className="m-0 tabular-nums">
                     {Number(saldoVisible.dias_retraso) > 0 && Number(saldoVisible.interes_estimado) > 0 ? (
-                      <span className="font-medium text-rose-600 dark:text-rose-400">
+                      <span className="font-medium text-rose-400">
                         +{formatCurrency(saldoVisible.interes_estimado)}{' '}
-                        <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+                        <span className="text-xs font-normal text-slate-400">
                           ({saldoVisible.dias_retraso} d · {saldoVisible.porcentaje_mora_diaria ?? 0}% diario)
                         </span>
                       </span>
                     ) : (
-                      <span className="font-medium text-emerald-600 dark:text-emerald-400">Sin recargos</span>
+                      <span className="font-medium text-emerald-400">Sin recargos</span>
                     )}
                   </dd>
                 </div>
-                <div className="flex items-baseline justify-between gap-2 border-t border-slate-200 dark:border-slate-700/50 pt-1.5">
+                <div className="flex items-baseline justify-between gap-2 border-t border-slate-800/60 pt-1.5">
                   <dt className="font-bold">Total a liquidar hoy</dt>
-                  <dd className="m-0 text-lg font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                  <dd className="m-0 text-lg font-bold tabular-nums text-emerald-400">
                     {formatCurrency(saldoVisible.total_estimado)}
                   </dd>
                 </div>
               </dl>
-              <p className="m-0 mt-2 text-xs text-slate-500 dark:text-slate-400">
+              <p className="m-0 mt-2 text-xs text-slate-400">
                 Vencimiento original: {formatearFecha(saldoVisible.fecha_vencimiento)}
               </p>
             </section>
@@ -582,14 +582,14 @@ export default function PagosPage() {
             <button
               type="button"
               onClick={solicitarCerrarCreacion}
-              className="rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-4 py-2 text-sm font-medium text-gray-700 dark:text-slate-300 shadow-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800/40"
+              className="rounded-xl border border-slate-800/80 bg-slate-900/60 px-4 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={guardando}
-              className="flex-1 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
+              className="flex-1 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
             >
               {guardando ? 'Guardando...' : 'Guardar pago'}
             </button>
@@ -599,13 +599,13 @@ export default function PagosPage() {
 
       <div className="mt-5">
         {/* Conmutador operativo: pendientes proactivos vs recibos ya cobrados. */}
-        <div role="tablist" aria-label="Bandeja de cobranzas del mes" className="mb-4 inline-flex rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 p-1 shadow-sm">
+        <div role="tablist" aria-label="Bandeja de cobranzas del mes" className="mb-4 inline-flex rounded-xl border border-slate-800 bg-slate-950/60 p-1">
           <button
             type="button"
             role="tab"
             aria-selected={vista === 'pendientes'}
             onClick={() => setVista('pendientes')}
-            className={`rounded-md px-4 py-2 text-sm font-medium transition-colors ${vista === 'pendientes' ? 'bg-emerald-600 text-white shadow-sm' : 'text-gray-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/40'}`}
+            className={`rounded-lg px-4 py-2 text-sm font-medium transition-all ${vista === 'pendientes' ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/20' : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-100'}`}
           >
             Pendientes de Cobro ({pendientes.length})
           </button>
@@ -614,7 +614,7 @@ export default function PagosPage() {
             role="tab"
             aria-selected={vista === 'cobrados'}
             onClick={() => setVista('cobrados')}
-            className={`rounded-md px-4 py-2 text-sm font-medium transition-colors ${vista === 'cobrados' ? 'bg-emerald-600 text-white shadow-sm' : 'text-gray-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/40'}`}
+            className={`rounded-lg px-4 py-2 text-sm font-medium transition-all ${vista === 'cobrados' ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/20' : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-100'}`}
           >
             Cobrados del Mes ({pagos.length})
           </button>
@@ -631,18 +631,18 @@ export default function PagosPage() {
                 {avisoCobro && (
                   <div
                     role={avisoCobro.tipo === 'error' ? 'alert' : 'status'}
-                    className={`mb-3 flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm shadow-sm ${
-                      avisoCobro.tipo === 'error'
-                        ? 'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-300'
-                        : 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-300'
-                    }`}
+                      className={`mb-3 flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm ${
+                        avisoCobro.tipo === 'error'
+                          ? 'border-rose-500/30 bg-rose-500/10 text-rose-300'
+                          : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                      }`}
                   >
                     <span>{avisoCobro.mensaje}</span>
                     <button
                       type="button"
                       onClick={() => setAvisoCobro(null)}
                       aria-label="Descartar aviso"
-                      className="rounded p-1 transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+                      className="rounded p-1 text-slate-400 transition-colors hover:bg-white/10"
                     >
                       <X size={16} />
                     </button>
@@ -650,17 +650,17 @@ export default function PagosPage() {
                 )}
                 <div className="mb-3 flex flex-wrap items-center gap-3">
                   <div className="relative min-w-52 flex-1">
-                    <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-slate-500" />
+                    <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
                     <input
                       type="text"
                       value={busquedaPendiente}
                       onChange={(e) => setBusquedaPendiente(e.target.value)}
                       placeholder="Buscar por inquilino, teléfono o dirección..."
                       aria-label="Buscar cobros pendientes"
-                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 py-2 pl-10 pr-4 text-sm shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
+                      className="w-full rounded-xl border border-slate-800 bg-slate-950/60 py-2 pl-10 pr-4 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50"
                     />
                   </div>
-                  <div role="group" aria-label="Filtrar por estado de mora" className="inline-flex rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 p-1 shadow-sm">
+                  <div role="group" aria-label="Filtrar por estado de mora" className="inline-flex rounded-xl border border-slate-800 bg-slate-950/60 p-1">
                     {[
                       { valor: 'todos', etiqueta: 'Todos' },
                       { valor: 'al_dia', etiqueta: 'Al día', punto: 'bg-emerald-500' },
@@ -671,7 +671,7 @@ export default function PagosPage() {
                         type="button"
                         aria-pressed={filtroEstadoCobro === opcion.valor}
                         onClick={() => setFiltroEstadoCobro(opcion.valor)}
-                        className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${filtroEstadoCobro === opcion.valor ? 'bg-emerald-600 text-white shadow-sm' : 'text-gray-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/40'}`}
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-all ${filtroEstadoCobro === opcion.valor ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/20' : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-100'}`}
                       >
                         {opcion.punto && <span aria-hidden="true" className={`h-2 w-2 rounded-full ${opcion.punto}`} />}
                         {opcion.etiqueta}
@@ -684,20 +684,20 @@ export default function PagosPage() {
                     <button
                       type="button"
                       onClick={limpiarFiltrosCobros}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-medium text-gray-700 dark:text-slate-300 shadow-sm hover:bg-slate-100 dark:hover:bg-slate-800/40 transition-colors"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80"
                     >
                       <X size={16} /> Limpiar filtros
                     </button>
                   )}
                 </div>
 
-                <p className="mb-3 text-sm text-gray-500 dark:text-slate-400">
+                <p className="mb-3 text-sm text-slate-400">
                   {pendientesFiltrados.length} cobro(s) pendiente(s) en {periodoLegible(periodoActual)}
                 </p>
 
                 {pendientesFiltrados.length === 0 ? (
-                  <div className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 p-6 text-center shadow-sm">
-                    <p className="text-sm text-gray-600 dark:text-slate-300">
+                  <div className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-6 text-center shadow-lg backdrop-blur-md">
+                    <p className="text-sm text-slate-300">
                       {!filtrosCobroActivos
                         ? `Sin saldos pendientes en ${periodoLegible(periodoActual)}. Todos los contratos activos están al día.`
                         : filtroEstadoCobro === 'en_mora' && busquedaPendiente.trim() === ''
@@ -710,7 +710,7 @@ export default function PagosPage() {
                       <button
                         type="button"
                         onClick={limpiarFiltrosCobros}
-                        className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-500"
+                        className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500"
                       >
                         Restablecer filtros
                       </button>
@@ -741,21 +741,21 @@ export default function PagosPage() {
               <>
                 <div className="mb-3 flex flex-wrap items-center gap-3">
                   <div className="relative min-w-52 flex-1">
-                    <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-slate-500" />
+                    <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
                     <input
                       type="text"
                       value={busquedaPago}
                       onChange={(e) => setBusquedaPago(e.target.value)}
                       placeholder="Buscar por inquilino, DNI, dirección o #recibo..."
                       aria-label="Buscar pagos"
-                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 py-2 pl-10 pr-4 text-sm shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
+                      className="w-full rounded-xl border border-slate-800 bg-slate-950/60 py-2 pl-10 pr-4 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50"
                     />
                   </div>
                   <select
                     value={filtroEstadoPago}
                     onChange={(e) => setFiltroEstadoPago(e.target.value)}
                     aria-label="Filtrar por estado financiero"
-                    className="rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
+                    className="rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none transition-all focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50"
                   >
                     <option value="todos">Todos los estados</option>
                     <option value="total">Cancelación total</option>
@@ -765,14 +765,14 @@ export default function PagosPage() {
                     <button
                       type="button"
                       onClick={limpiarFiltrosPagos}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-medium text-gray-700 dark:text-slate-300 shadow-sm hover:bg-slate-100 dark:hover:bg-slate-800/40 transition-colors"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80"
                     >
                       <X size={16} /> Limpiar filtros
                     </button>
                   )}
                 </div>
 
-                <p className="mb-3 text-sm text-gray-500 dark:text-slate-400">
+                <p className="mb-3 text-sm text-slate-400">
                   Mostrando {pagosFiltrados.length} de {pagos.length} recibos de {periodoLegible(periodoActual)}
                 </p>
 

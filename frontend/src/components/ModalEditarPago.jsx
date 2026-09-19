@@ -98,14 +98,14 @@ export default function ModalEditarPago({ pago, onClose, onGuardado }) {
         role="dialog"
         aria-modal="true"
         aria-label={`Editar pago ${pago.id}`}
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
         onClick={(e) => { if (e.target === e.currentTarget) solicitarCerrar(); }}
       >
         <form
           onSubmit={manejarEnvio}
-          className="grid w-full max-w-md gap-3 rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 p-5 text-sm text-slate-800 dark:text-slate-200 shadow-xl"
+          className="grid w-full max-w-md gap-3 rounded-2xl border border-slate-800/90 bg-slate-900/95 p-6 text-sm text-slate-200 shadow-2xl backdrop-blur-xl"
         >
-          <h2 className="m-0 text-lg font-semibold text-slate-900 dark:text-slate-100">Editar pago #{pago.id}</h2>
+          <h2 className="m-0 text-lg font-semibold tracking-tight text-slate-100">Editar pago #{pago.id}</h2>
           <label>
             Monto
             <input
@@ -156,16 +156,16 @@ export default function ModalEditarPago({ pago, onClose, onGuardado }) {
             {errores.medio_pago && <p className="text-xs text-red-500 mt-1">{errores.medio_pago}</p>}
           </label>
           {diasAtraso > 0 && (
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 dark:border-amber-800/60 dark:bg-amber-950/30">
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-amber-800/60 bg-amber-950/30 px-3 py-2.5">
               <input
                 type="checkbox"
                 checked={incluirMora}
                 onChange={(e) => setIncluirMora(e.target.checked)}
                 className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-600"
               />
-              <span className="text-sm font-medium text-slate-800 dark:text-slate-200">
+              <span className="text-sm font-medium text-slate-200">
                 Incluir recargo por mora
-                <span className="block text-xs font-normal text-slate-500 dark:text-slate-400">
+                <span className="block text-xs font-normal text-slate-400">
                   {diasAtraso} d de atraso · registrado +{formatCurrency(moraRegistrada)}.
                   Al guardar se recalcula; sin tildar, el interés se bonifica.
                 </span>
@@ -177,14 +177,14 @@ export default function ModalEditarPago({ pago, onClose, onGuardado }) {
               type="button"
               onClick={solicitarCerrar}
               disabled={guardando}
-              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2 text-sm font-medium text-slate-800 dark:text-slate-200 transition-all hover:bg-slate-200 dark:hover:bg-slate-800 disabled:opacity-50"
+              className="rounded-xl border border-slate-800/80 bg-slate-900/60 px-4 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80 disabled:opacity-50"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={guardando}
-              className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
+              className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
             >
               {guardando ? 'Guardando...' : 'Guardar cambios'}
             </button>

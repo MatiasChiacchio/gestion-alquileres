@@ -50,12 +50,12 @@ export const validarPago = (datos) => {
 };
 
 export const CLASE_INPUT_BASE_PAGO =
-  'mt-1 block w-full rounded-lg border bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 dark:focus:ring-emerald-500/40';
+  'mt-1 block w-full rounded-xl border bg-slate-950/60 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50';
 
 export const claseCampoPago = (hayError) =>
   hayError
-    ? `${CLASE_INPUT_BASE_PAGO} border-red-500 focus:border-red-500 focus:ring-red-500/30 dark:border-red-500`
-    : `${CLASE_INPUT_BASE_PAGO} border-slate-300 dark:border-slate-700/80 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20`;
+    ? `${CLASE_INPUT_BASE_PAGO} border-red-500 focus:border-red-500 focus:ring-red-500/30`
+    : `${CLASE_INPUT_BASE_PAGO} border-slate-800 focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50`;
 
 // YYYY-MM-DD -> DD/MM/YYYY (sin desfase de zona horaria).
 export const formatearFecha = (fecha) => {

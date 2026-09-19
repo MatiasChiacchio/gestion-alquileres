@@ -56,17 +56,17 @@ const validarContrato = (datos) => {
 };
 
 const CLASE_INPUT_BASE_CONTRATO =
-  'mt-1 block w-full rounded-lg border bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 dark:bg-slate-900 dark:text-slate-100';
+  'mt-1 block w-full rounded-xl border bg-slate-950/60 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50';
 const claseCampoContrato = (hayError) =>
   hayError
-    ? `${CLASE_INPUT_BASE_CONTRATO} border-red-500 focus:border-red-500 focus:ring-red-500/30 dark:border-red-500`
-    : `${CLASE_INPUT_BASE_CONTRATO} border-slate-300 focus:border-emerald-500 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:focus:ring-emerald-500/40`;
+    ? `${CLASE_INPUT_BASE_CONTRATO} border-red-500 focus:border-red-500 focus:ring-red-500/30`
+    : `${CLASE_INPUT_BASE_CONTRATO} border-slate-800 focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50`;
 
 const claseInsignia = (estado) => {
   const base = 'inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium';
-  if (estado === 'activo') return `${base} border border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-400`;
-  if (estado === 'finalizado') return `${base} border border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300`;
-  return `${base} border border-rose-300 bg-rose-100 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/60 dark:text-rose-400`;
+  if (estado === 'activo') return `${base} border border-emerald-800/60 bg-emerald-950/60 text-emerald-400`;
+  if (estado === 'finalizado') return `${base} border border-slate-700 bg-slate-800 text-slate-300`;
+  return `${base} border border-rose-800/60 bg-rose-950/60 text-rose-400`;
 };
 
 // "2026-08-01" -> "01/08/2026" (corte a 10 chars, sin conversiones de zona horaria).
@@ -398,7 +398,7 @@ export default function ContratosPage() {
   // de la fecha de fin pactada; en finalizados conserva el fin pactado.
   const lineaHistorial = (contrato) => {
     if (pestanaContratos !== 'historial') return null;
-    const clase = 'mt-1 text-xs text-gray-500 dark:text-slate-400';
+    const clase = 'mt-1 text-xs text-slate-400';
     if (contrato.estado === 'rescindido') {
       return (
         <>
@@ -462,17 +462,17 @@ export default function ContratosPage() {
   };
 
   const clasePestanaContrato = (activa, variante) => {
-    const base = 'inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium transition-colors';
-    if (!activa) return `${base} text-gray-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/60`;
-    if (variante === 'historial') return `${base} bg-slate-700 text-white shadow-sm dark:bg-slate-700`;
-    return `${base} bg-emerald-600 text-white shadow-sm dark:bg-emerald-600`;
+    const base = 'inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-all';
+    if (!activa) return `${base} text-slate-400 hover:bg-slate-800/60 hover:text-slate-100`;
+    if (variante === 'historial') return `${base} bg-slate-700 text-white shadow-sm`;
+    return `${base} bg-emerald-600 text-white shadow-lg shadow-emerald-600/20`;
   };
 
   const claseContadorPestana = (activa, variante) => {
     const base = 'rounded-full px-2 py-0.5 text-xs font-bold tabular-nums';
     if (!activa) {
-      if (variante === 'historial') return `${base} bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300`;
-      return `${base} bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-400`;
+      if (variante === 'historial') return `${base} bg-slate-800 text-slate-300`;
+      return `${base} bg-emerald-950/60 text-emerald-400`;
     }
     return `${base} bg-white/25 text-white`;
   };
@@ -480,12 +480,12 @@ export default function ContratosPage() {
   const accionesContrato = (contrato, tamano = 'normal') => {
     if (contrato.estado !== 'activo') {
       const etiqueta = contrato.estado === 'finalizado' ? 'Completado' : 'Rescindido';
-      return <span className="text-xs text-gray-400 dark:text-slate-500">{etiqueta} — sin acciones</span>;
+      return <span className="text-xs text-slate-500">{etiqueta} — sin acciones</span>;
     }
     const claseBase =
       tamano === 'compacto'
-        ? 'rounded p-1.5 hover:bg-slate-200 dark:hover:bg-slate-800 disabled:opacity-50'
-        : 'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800/40 transition-colors disabled:opacity-50';
+        ? 'rounded-lg p-1.5 transition-colors hover:bg-slate-800/60 disabled:opacity-50'
+        : 'inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/60 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition-all hover:bg-slate-800/80 disabled:opacity-50';
     const deshabilitado = accionandoId === contrato.id;
     return (
       <div className="flex items-center gap-1">
@@ -495,7 +495,7 @@ export default function ContratosPage() {
           disabled={deshabilitado}
           title="Renovar"
           aria-label={`Renovar contrato ${contrato.id}`}
-          className={`${claseBase} text-sky-700 dark:text-sky-400`}
+          className={`${claseBase} text-sky-400`}
         >
           <RefreshCw size={16} />
           {tamano !== 'compacto' && 'Renovar'}
@@ -506,7 +506,7 @@ export default function ContratosPage() {
           disabled={deshabilitado}
           title="Finalizar"
           aria-label={`Finalizar contrato ${contrato.id}`}
-          className={`${claseBase} text-green-700 dark:text-emerald-400`}
+          className={`${claseBase} text-emerald-400`}
         >
           <CheckCircle size={16} />
           {tamano !== 'compacto' && 'Finalizar'}
@@ -517,7 +517,7 @@ export default function ContratosPage() {
           disabled={deshabilitado}
           title="Rescindir"
           aria-label={`Rescindir contrato ${contrato.id}`}
-          className={`${claseBase} text-red-700 dark:text-rose-400`}
+          className={`${claseBase} text-rose-400`}
         >
           <XCircle size={16} />
           {tamano !== 'compacto' && 'Rescindir'}
@@ -560,24 +560,24 @@ export default function ContratosPage() {
   };
 
   const claseBannerVencimientos = (tipo) => {
-    const base = 'mt-3 flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm shadow-sm';
-    if (tipo === 'exito') return `${base} border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-300`;
-    if (tipo === 'advertencia') return `${base} border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-300`;
-    if (tipo === 'error') return `${base} border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-300`;
-    return `${base} border-slate-300 bg-slate-50 text-slate-700 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-300`;
+    const base = 'mt-3 flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm shadow-sm';
+    if (tipo === 'exito') return `${base} border-emerald-500/30 bg-emerald-500/10 text-emerald-300`;
+    if (tipo === 'advertencia') return `${base} border-amber-500/30 bg-amber-500/10 text-amber-300`;
+    if (tipo === 'error') return `${base} border-rose-500/30 bg-rose-500/10 text-rose-300`;
+    return `${base} border-slate-800 bg-slate-900/60 text-slate-300`;
   };
 
   return (
     <div className="w-full max-w-none px-4 py-6 sm:px-6 lg:px-8" style={{ fontFamily: 'sans-serif' }}>
       <div className="flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Contratos</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-100">Contratos</h1>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={notificarVencimientos}
             disabled={procesandoVencimientos}
             title="Enviar avisos de vencimiento a contratos próximos a finalizar"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 shadow-sm transition-colors hover:bg-slate-700 disabled:cursor-wait disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800/80 bg-slate-900/60 px-4 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80 disabled:cursor-wait disabled:opacity-50"
           >
             <Bell size={16} />
             {procesandoVencimientos ? 'Verificando...' : 'Notificar Vencimientos'}
@@ -585,7 +585,7 @@ export default function ContratosPage() {
           <button
             type="button"
             onClick={() => (mostrarFormulario ? solicitarCerrarCreacion() : setMostrarFormulario(true))}
-            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-700 dark:hover:bg-emerald-500"
+            className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500"
           >
             {mostrarFormulario ? 'Cancelar' : 'Nuevo Contrato'}
           </button>
@@ -599,7 +599,7 @@ export default function ContratosPage() {
             type="button"
             onClick={() => setAvisoVencimientos(null)}
             aria-label="Descartar aviso"
-            className="rounded p-1 transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+            className="rounded p-1 text-slate-400 transition-colors hover:bg-white/10"
           >
             <X size={16} />
           </button>
@@ -609,7 +609,7 @@ export default function ContratosPage() {
       {mostrarFormulario && (
         <form
           onSubmit={manejarEnvio}
-          className="mt-4 grid max-w-md gap-3 rounded-xl border border-slate-200 bg-white dark:bg-slate-900 p-4 text-sm text-slate-800 shadow-sm dark:border-slate-800/80 dark:bg-slate-900 dark:text-slate-200"
+          className="mt-4 grid max-w-md gap-3 rounded-2xl border border-slate-800/80 bg-slate-900/50 p-5 text-sm text-slate-200 shadow-lg backdrop-blur-md"
         >
           <label>
             Propiedad
@@ -626,7 +626,7 @@ export default function ContratosPage() {
                 </option>
               ))}
             </select>
-            {errores.propiedad_id && <p className="text-xs text-red-500 mt-1">{errores.propiedad_id}</p>}
+            {errores.propiedad_id && <p className="mt-1 text-xs text-rose-400">{errores.propiedad_id}</p>}
           </label>
           <label>
             Inquilino
@@ -643,7 +643,7 @@ export default function ContratosPage() {
                 </option>
               ))}
             </select>
-            {errores.inquilino_id && <p className="text-xs text-red-500 mt-1">{errores.inquilino_id}</p>}
+            {errores.inquilino_id && <p className="mt-1 text-xs text-rose-400">{errores.inquilino_id}</p>}
           </label>
           <label>
             Fecha inicio
@@ -654,7 +654,7 @@ export default function ContratosPage() {
               aria-invalid={!!errores.fecha_inicio}
               className={claseCampoContrato(!!errores.fecha_inicio)}
             />
-            {errores.fecha_inicio && <p className="text-xs text-red-500 mt-1">{errores.fecha_inicio}</p>}
+            {errores.fecha_inicio && <p className="mt-1 text-xs text-rose-400">{errores.fecha_inicio}</p>}
           </label>
           <label>
             Fecha fin
@@ -665,7 +665,7 @@ export default function ContratosPage() {
               aria-invalid={!!errores.fecha_fin}
               className={claseCampoContrato(!!errores.fecha_fin)}
             />
-            {errores.fecha_fin && <p className="text-xs text-red-500 mt-1">{errores.fecha_fin}</p>}
+            {errores.fecha_fin && <p className="mt-1 text-xs text-rose-400">{errores.fecha_fin}</p>}
           </label>
           <label>
             Monto mensual
@@ -679,11 +679,11 @@ export default function ContratosPage() {
               className={claseCampoContrato(!!errores.monto_mensual)}
             />
             {montoSugerido && formulario.propiedad_id && !errores.monto_mensual && (
-              <p className="text-xs text-slate-500 mt-1 dark:text-slate-400">
+              <p className="mt-1 text-xs text-slate-400">
                 Autocompletado desde el precio base de la propiedad. Podés editarlo por acuerdos o descuentos.
               </p>
             )}
-            {errores.monto_mensual && <p className="text-xs text-red-500 mt-1">{errores.monto_mensual}</p>}
+            {errores.monto_mensual && <p className="mt-1 text-xs text-rose-400">{errores.monto_mensual}</p>}
           </label>
           <div className="grid grid-cols-2 gap-3">
             <label>
@@ -697,7 +697,7 @@ export default function ContratosPage() {
                 aria-invalid={!!errores.dia_pago}
                 className={claseCampoContrato(!!errores.dia_pago)}
               />
-              {errores.dia_pago && <p className="text-xs text-red-500 mt-1">{errores.dia_pago}</p>}
+              {errores.dia_pago && <p className="mt-1 text-xs text-rose-400">{errores.dia_pago}</p>}
             </label>
             <label>
               % mora diaria
@@ -710,27 +710,27 @@ export default function ContratosPage() {
                 aria-invalid={!!errores.porcentaje_mora_diaria}
                 className={claseCampoContrato(!!errores.porcentaje_mora_diaria)}
               />
-              {errores.porcentaje_mora_diaria && <p className="text-xs text-red-500 mt-1">{errores.porcentaje_mora_diaria}</p>}
+              {errores.porcentaje_mora_diaria && <p className="mt-1 text-xs text-rose-400">{errores.porcentaje_mora_diaria}</p>}
             </label>
           </div>
           {errorFormulario && (
-            <p role="alert" className="m-0 text-sm text-rose-600 dark:text-rose-400">{errorFormulario}</p>
+            <p role="alert" className="m-0 text-sm text-rose-400">{errorFormulario}</p>
           )}
           <button
             type="submit"
             disabled={guardando}
-            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-700 dark:hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
+            className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
           >
             {guardando ? 'Guardando...' : 'Guardar contrato'}
           </button>
         </form>
       )}
 
-      <div style={{ marginTop: '20px' }}>
+      <div className="mt-5">
         {cargando && <p>Cargando contratos...</p>}
 
         {!cargando && error && (
-          <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{error}</p>
+          <p role="alert" className="text-sm text-rose-400">{error}</p>
         )}
 
         {!cargando && !error && contratos.length === 0 && (
@@ -740,7 +740,7 @@ export default function ContratosPage() {
         {!cargando && !error && contratos.length > 0 && (
           <>
             <div className="mb-3 flex flex-wrap items-center gap-3">
-              <div role="tablist" aria-label="Filtrar contratos por vigencia" className="inline-flex gap-1 rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 p-1 shadow-sm">
+              <div role="tablist" aria-label="Filtrar contratos por vigencia" className="inline-flex gap-1 rounded-xl border border-slate-800 bg-slate-950/60 p-1">
                 <button
                   type="button"
                   role="tab"
@@ -765,21 +765,21 @@ export default function ContratosPage() {
                 </button>
               </div>
               <div className="relative min-w-52 flex-1">
-                <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-slate-500" />
+                <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
                 <input
                   type="text"
                   value={busquedaContrato}
                   onChange={(e) => setBusquedaContrato(e.target.value)}
                   placeholder="Buscar por inquilino, DNI, dirección o #contrato..."
                   aria-label="Buscar contratos"
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 py-2 pl-10 pr-4 text-sm shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
+                  className="w-full rounded-xl border border-slate-800 bg-slate-950/60 py-2 pl-10 pr-4 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50"
                 />
               </div>
               {filtrosContratosActivos && (
                 <button
                   type="button"
                   onClick={limpiarFiltrosContratos}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-medium text-gray-700 dark:text-slate-300 shadow-sm hover:bg-slate-100 dark:hover:bg-slate-800/40 transition-colors"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80"
                 >
                   <X size={16} /> Limpiar filtros
                 </button>
@@ -794,7 +794,7 @@ export default function ContratosPage() {
               </p>
             ) : (
               <>
-                <p className="mb-3 text-sm text-gray-500 dark:text-slate-400">
+                <p className="mb-3 text-sm text-slate-400">
                   Mostrando {contratosFiltrados.length} de {contratosEnPestana.length} contratos
                   {pestanaContratos === 'historial' ? ' en historial' : ' vigentes'}
                 </p>
@@ -803,39 +803,39 @@ export default function ContratosPage() {
                   <p>No se encontraron contratos con los filtros aplicados.</p>
                 ) : (
                   <>
-                    <div className="hidden w-full overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 shadow-sm md:block">
-                      <table className="w-full divide-y divide-slate-200 dark:divide-slate-800 text-sm">
-                    <thead className="bg-slate-100/80 dark:bg-slate-950/50">
+                    <div className="hidden w-full overflow-x-auto rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md md:block">
+                      <table className="w-full divide-y divide-slate-800/40 text-sm">
+                    <thead className="bg-slate-950/40">
                       <tr>
-                        <th scope="col" className="w-24 px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400"># Contrato</th>
-                        <th scope="col" className="min-w-[220px] px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Inmueble</th>
-                        <th scope="col" className="min-w-[200px] px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Inquilino</th>
-                        <th scope="col" className="w-52 px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Vigencia</th>
-                        <th scope="col" className="w-36 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Canon mensual</th>
-                        <th scope="col" className="w-36 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Estado</th>
-                        <th scope="col" className="w-52 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-600 dark:text-slate-400">Acciones</th>
+                        <th scope="col" className="w-24 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400"># Contrato</th>
+                        <th scope="col" className="min-w-[220px] px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">Inmueble</th>
+                        <th scope="col" className="min-w-[200px] px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">Inquilino</th>
+                        <th scope="col" className="w-52 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">Vigencia</th>
+                        <th scope="col" className="w-36 px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-400">Canon mensual</th>
+                        <th scope="col" className="w-36 px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-400">Estado</th>
+                        <th scope="col" className="w-52 px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-400">Acciones</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
+                    <tbody className="divide-y divide-slate-800/40">
                       {contratosFiltrados.map((contrato) => (
-                        <tr key={contrato.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                          <td className="whitespace-nowrap px-4 py-3 font-bold text-gray-900 dark:text-slate-100">#{contrato.id}</td>
+                        <tr key={contrato.id} className="transition-colors hover:bg-slate-800/30">
+                          <td className="whitespace-nowrap px-4 py-3 font-bold text-slate-100">#{contrato.id}</td>
                           <td className="px-4 py-3">
-                            <p className="font-semibold text-gray-900 dark:text-slate-100">{direccionPropiedad(contrato)}</p>
+                            <p className="font-semibold text-slate-100">{direccionPropiedad(contrato)}</p>
                             {tipoPropiedad(contrato) && (
-                              <p className="text-xs capitalize text-gray-500 dark:text-slate-400">{tipoPropiedad(contrato)}</p>
+                              <p className="text-xs capitalize text-slate-400">{tipoPropiedad(contrato)}</p>
                             )}
                           </td>
                           <td className="px-4 py-3">
-                            <p className="font-semibold text-gray-900 dark:text-slate-100">{nombreInquilino(contrato)}</p>
-                            <p className="text-xs text-gray-500 dark:text-slate-400">DNI {dniInquilino(contrato)}</p>
+                            <p className="font-semibold text-slate-100">{nombreInquilino(contrato)}</p>
+                            <p className="text-xs text-slate-400">DNI {dniInquilino(contrato)}</p>
                           </td>
-                          <td className="whitespace-nowrap px-4 py-3 text-gray-700 dark:text-slate-300">
+                          <td className="whitespace-nowrap px-4 py-3 text-slate-300">
                             {formatearFecha(contrato.fecha_inicio)} al {formatearFecha(contrato.fecha_fin)}
                           </td>
-                          <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-gray-900 dark:text-slate-100">
+                          <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-slate-100">
                             {formatCurrency(contrato.monto_mensual)}
-                            <p className="text-xs font-normal text-gray-500 dark:text-slate-400">
+                            <p className="text-xs font-normal text-slate-400">
                               Día {contrato.dia_pago ?? 10} · Mora {contrato.porcentaje_mora_diaria ?? 0}%/día
                             </p>
                           </td>
@@ -854,12 +854,12 @@ export default function ContratosPage() {
 
                 <div className="space-y-2 md:hidden">
                   {contratosFiltrados.map((contrato) => (
-                    <div key={contrato.id} className="rounded-lg border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 p-3 shadow-sm">
+                    <div key={contrato.id} className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-4 shadow-lg">
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <p className="font-bold text-gray-900 dark:text-slate-100">Contrato #{contrato.id}</p>
-                          <p className="text-sm font-semibold text-gray-800 dark:text-slate-200">{direccionPropiedad(contrato)}</p>
-                          <p className="text-xs text-gray-500 dark:text-slate-400">
+                          <p className="font-bold text-slate-100">Contrato #{contrato.id}</p>
+                          <p className="text-sm font-semibold text-slate-200">{direccionPropiedad(contrato)}</p>
+                          <p className="text-xs text-slate-400">
                             {nombreInquilino(contrato)} · DNI {dniInquilino(contrato)}
                           </p>
                         </div>
@@ -870,11 +870,11 @@ export default function ContratosPage() {
                       </div>
                       <div className="mt-2 flex items-center justify-between gap-2">
                         <div>
-                          <p className="text-xs text-gray-500 dark:text-slate-400">
+                          <p className="text-xs text-slate-400">
                             {formatearFecha(contrato.fecha_inicio)} al {formatearFecha(contrato.fecha_fin)}
                           </p>
-                          <p className="font-bold tabular-nums text-gray-900 dark:text-slate-100">{formatCurrency(contrato.monto_mensual)}</p>
-                          <p className="text-xs text-gray-500 dark:text-slate-400">
+                          <p className="font-bold tabular-nums text-slate-100">{formatCurrency(contrato.monto_mensual)}</p>
+                          <p className="text-xs text-slate-400">
                             Día {contrato.dia_pago ?? 10} · Mora {contrato.porcentaje_mora_diaria ?? 0}%/día
                           </p>
                         </div>
@@ -892,15 +892,15 @@ export default function ContratosPage() {
       </div>
 
       {contratoARenovar && (
-        <div role="dialog" aria-modal="true" aria-label={`Renovar contrato ${contratoARenovar.id}`} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+        <div role="dialog" aria-modal="true" aria-label={`Renovar contrato ${contratoARenovar.id}`} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
           <form
             onSubmit={manejarRenovacion}
-            className="grid w-full max-w-md gap-3 rounded-xl border border-slate-200 bg-white dark:bg-slate-900 p-4 text-sm text-slate-800 shadow-sm dark:border-slate-800/80 dark:bg-slate-900 dark:text-slate-200"
+            className="grid w-full max-w-md gap-3 rounded-2xl border border-slate-800/90 bg-slate-900/95 p-6 text-sm text-slate-200 shadow-2xl backdrop-blur-xl"
           >
-            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+            <h2 className="text-base font-bold tracking-tight text-slate-100">
               Renovar contrato #{contratoARenovar.id}
             </h2>
-            <p className="m-0 text-xs text-slate-500 dark:text-slate-400">
+            <p className="m-0 text-xs text-slate-400">
               {direccionPropiedad(contratoARenovar)} · {nombreInquilino(contratoARenovar)} (fijos de la renovación)
             </p>
             <label>
@@ -912,7 +912,7 @@ export default function ContratosPage() {
                 aria-invalid={!!erroresRenovacion.fecha_inicio}
                 className={claseCampoContrato(!!erroresRenovacion.fecha_inicio)}
               />
-              {erroresRenovacion.fecha_inicio && <p className="text-xs text-red-500 mt-1">{erroresRenovacion.fecha_inicio}</p>}
+              {erroresRenovacion.fecha_inicio && <p className="mt-1 text-xs text-rose-400">{erroresRenovacion.fecha_inicio}</p>}
             </label>
             <label>
               Nueva fecha fin
@@ -923,7 +923,7 @@ export default function ContratosPage() {
                 aria-invalid={!!erroresRenovacion.fecha_fin}
                 className={claseCampoContrato(!!erroresRenovacion.fecha_fin)}
               />
-              {erroresRenovacion.fecha_fin && <p className="text-xs text-red-500 mt-1">{erroresRenovacion.fecha_fin}</p>}
+              {erroresRenovacion.fecha_fin && <p className="mt-1 text-xs text-rose-400">{erroresRenovacion.fecha_fin}</p>}
             </label>
             <label>
               Nuevo monto mensual
@@ -935,7 +935,7 @@ export default function ContratosPage() {
                 aria-invalid={!!erroresRenovacion.monto_mensual}
                 className={claseCampoContrato(!!erroresRenovacion.monto_mensual)}
               />
-              {erroresRenovacion.monto_mensual && <p className="text-xs text-red-500 mt-1">{erroresRenovacion.monto_mensual}</p>}
+              {erroresRenovacion.monto_mensual && <p className="mt-1 text-xs text-rose-400">{erroresRenovacion.monto_mensual}</p>}
             </label>
             <div className="grid grid-cols-2 gap-3">
               <label>
@@ -948,7 +948,7 @@ export default function ContratosPage() {
                   aria-invalid={!!erroresRenovacion.dia_pago}
                   className={claseCampoContrato(!!erroresRenovacion.dia_pago)}
                 />
-                {erroresRenovacion.dia_pago && <p className="text-xs text-red-500 mt-1">{erroresRenovacion.dia_pago}</p>}
+                {erroresRenovacion.dia_pago && <p className="mt-1 text-xs text-rose-400">{erroresRenovacion.dia_pago}</p>}
               </label>
               <label>
                 % mora diaria
@@ -960,25 +960,25 @@ export default function ContratosPage() {
                   aria-invalid={!!erroresRenovacion.porcentaje_mora_diaria}
                   className={claseCampoContrato(!!erroresRenovacion.porcentaje_mora_diaria)}
                 />
-                {erroresRenovacion.porcentaje_mora_diaria && <p className="text-xs text-red-500 mt-1">{erroresRenovacion.porcentaje_mora_diaria}</p>}
+                {erroresRenovacion.porcentaje_mora_diaria && <p className="mt-1 text-xs text-rose-400">{erroresRenovacion.porcentaje_mora_diaria}</p>}
               </label>
             </div>
             {errorRenovacion && (
-              <p role="alert" className="m-0 text-sm text-rose-600 dark:text-rose-400">{errorRenovacion}</p>
+              <p role="alert" className="m-0 text-sm text-rose-400">{errorRenovacion}</p>
             )}
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={cerrarRenovacion}
                 disabled={guardandoRenovacion}
-                className="rounded-lg border border-slate-300 dark:border-slate-700/80 px-4 py-2 text-sm font-medium text-gray-700 dark:text-slate-300 disabled:opacity-50"
+                className="rounded-xl border border-slate-800/80 bg-slate-900/60 px-4 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80 disabled:opacity-50"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={guardandoRenovacion}
-                className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-sky-500 disabled:cursor-wait disabled:opacity-50"
+                className="rounded-xl bg-sky-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-sky-600/20 transition-all hover:bg-sky-500 disabled:cursor-wait disabled:opacity-50"
               >
                 {guardandoRenovacion ? 'Renovando...' : 'Confirmar renovación'}
               </button>
@@ -988,12 +988,12 @@ export default function ContratosPage() {
       )}
 
       {rescisionPendiente && (
-        <div role="dialog" aria-modal="true" aria-label={`Rescindir contrato ${rescisionPendiente.id}`} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="grid w-full max-w-md gap-3 rounded-xl border border-slate-200 bg-white dark:bg-slate-900 p-5 text-sm text-slate-800 shadow-xl dark:border-slate-800/80 dark:bg-slate-900 dark:text-slate-200">
-            <h2 className="m-0 text-lg font-semibold text-slate-900 dark:text-slate-100">
+        <div role="dialog" aria-modal="true" aria-label={`Rescindir contrato ${rescisionPendiente.id}`} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
+          <div className="grid w-full max-w-md gap-3 rounded-2xl border border-slate-800/90 bg-slate-900/95 p-6 text-sm text-slate-200 shadow-2xl backdrop-blur-xl">
+            <h2 className="m-0 text-lg font-semibold tracking-tight text-slate-100">
               Rescindir contrato #{rescisionPendiente.id}
             </h2>
-            <p className="m-0 text-xs text-slate-500 dark:text-slate-400">
+            <p className="m-0 text-xs text-slate-400">
               Se registra la fecha y el motivo como trazabilidad y la propiedad vuelve a estar disponible. Esta acción no se puede deshacer.
             </p>
             <label>
@@ -1017,14 +1017,14 @@ export default function ContratosPage() {
               />
             </label>
             {errorRescision && (
-              <p role="alert" className="m-0 text-sm text-rose-600 dark:text-rose-400">{errorRescision}</p>
+              <p role="alert" className="m-0 text-sm text-rose-400">{errorRescision}</p>
             )}
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={cerrarRescision}
                 disabled={guardandoRescision}
-                className="rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-4 py-2 text-sm font-medium text-slate-700 transition-all hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                className="rounded-xl border border-slate-800/80 bg-slate-900/60 px-4 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80 disabled:opacity-50"
               >
                 Cancelar
               </button>
@@ -1032,7 +1032,7 @@ export default function ContratosPage() {
                 type="button"
                 onClick={confirmarRescision}
                 disabled={guardandoRescision}
-                className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-rose-500 disabled:cursor-wait disabled:opacity-50"
+                className="rounded-xl bg-rose-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-rose-600/20 transition-all hover:bg-rose-500 disabled:cursor-wait disabled:opacity-50"
               >
                 {guardandoRescision ? 'Rescindiendo...' : 'Confirmar rescisión'}
               </button>
