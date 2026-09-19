@@ -6,6 +6,7 @@ import { getPropiedades } from '../api/propiedadService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import ModalAlerta from '../components/ModalAlerta.jsx';
 import { formatearDireccionCompleta } from '../utils/propiedades.js';
+import { formatCurrency } from '../utils/formatters.js';
 
 const valoresIniciales = {
   propiedad_id: '',
@@ -73,12 +74,6 @@ const formatearFecha = (fechaISO) => {
   const [anio, mes, dia] = String(fechaISO).slice(0, 10).split('-');
   if (!anio || !mes || !dia) return String(fechaISO);
   return `${dia}/${mes}/${anio}`;
-};
-
-const formatoMoneda = (valor) => {
-  const numero = Number(valor);
-  if (Number.isNaN(numero)) return '0,00';
-  return numero.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
 export default function ContratosPage() {
@@ -630,7 +625,7 @@ export default function ContratosPage() {
                             {formatearFecha(contrato.fecha_inicio)} al {formatearFecha(contrato.fecha_fin)}
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-gray-900 dark:text-slate-100">
-                            ${formatoMoneda(contrato.monto_mensual)}
+                            {formatCurrency(contrato.monto_mensual)}
                             <p className="text-xs font-normal text-gray-500 dark:text-slate-400">
                               Día {contrato.dia_pago ?? 10} · Mora {contrato.porcentaje_mora_diaria ?? 0}%/día
                             </p>
@@ -665,7 +660,7 @@ export default function ContratosPage() {
                           <p className="text-xs text-gray-500 dark:text-slate-400">
                             {formatearFecha(contrato.fecha_inicio)} al {formatearFecha(contrato.fecha_fin)}
                           </p>
-                          <p className="font-bold tabular-nums text-gray-900 dark:text-slate-100">${formatoMoneda(contrato.monto_mensual)}</p>
+                          <p className="font-bold tabular-nums text-gray-900 dark:text-slate-100">{formatCurrency(contrato.monto_mensual)}</p>
                           <p className="text-xs text-gray-500 dark:text-slate-400">
                             Día {contrato.dia_pago ?? 10} · Mora {contrato.porcentaje_mora_diaria ?? 0}%/día
                           </p>

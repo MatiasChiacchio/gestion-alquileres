@@ -15,9 +15,9 @@ import {
   calcularEstadoPagos,
   esPeriodoSaldado,
   filtrarPagosPorTexto,
-  formatoMoneda,
   periodoLegible,
 } from '../utils/pagos.js';
+import { formatCurrency } from '../utils/formatters.js';
 
 export default function PagosHistorialPage() {
   const { isAdmin } = useAuth();
@@ -187,7 +187,7 @@ export default function PagosHistorialPage() {
             <p className="mb-3 text-sm text-gray-500 dark:text-slate-400">
               {mes === '' ? 'Todos los meses' : periodoLegible(mes)}
               {' · '}{pagosFiltrados.length} pago(s)
-              {' · '}Total: <strong className="tabular-nums">${formatoMoneda(totalSeleccion)}</strong>
+              {' · '}Total: <strong className="tabular-nums">{formatCurrency(totalSeleccion)}</strong>
             </p>
             {pagosFiltrados.length === 0 ? (
               <p className="text-sm text-slate-500">Sin pagos para los filtros seleccionados.</p>
@@ -229,7 +229,7 @@ export default function PagosHistorialPage() {
       <ConfirmModal
         isOpen={!!pagoAEliminar}
         title="Eliminar pago"
-        message={pagoAEliminar ? `¿Eliminar el registro de pago #${pagoAEliminar.id} (${periodoLegible(pagoAEliminar.periodo)} · $${formatoMoneda(pagoAEliminar.monto)})? Esta acción no se puede deshacer y alterará el saldo del período.` : ''}
+        message={pagoAEliminar ? `¿Eliminar el registro de pago #${pagoAEliminar.id} (${periodoLegible(pagoAEliminar.periodo)} · ${formatCurrency(pagoAEliminar.monto)})? Esta acción no se puede deshacer y alterará el saldo del período.` : ''}
         confirmText="Eliminar"
         cancelText="Cancelar"
         variant="danger"

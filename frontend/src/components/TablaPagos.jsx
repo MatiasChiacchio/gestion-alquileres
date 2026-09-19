@@ -1,10 +1,10 @@
 import { Edit, ReceiptText, Trash2 } from 'lucide-react';
 import {
-  formatoMoneda,
   formatearFecha,
   medioLegible,
   periodoCorto,
 } from '../utils/pagos.js';
+import { formatCurrency } from '../utils/formatters.js';
 import { formatearDireccionCompleta } from '../utils/propiedades.js';
 
 const CLASE_BASE_BADGE = 'inline-block whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium tabular-nums';
@@ -44,7 +44,7 @@ export default function TablaPagos({
       <span className={CLASE_BADGE_TOTAL}>Total</span>
     ) : (
       <span className={CLASE_BADGE_CUENTA}>
-        A cuenta / Resta ${formatoMoneda(estado.canon - estado.acumulado)}
+        A cuenta / Resta {formatCurrency(estado.canon - estado.acumulado)}
       </span>
     );
   };
@@ -57,7 +57,7 @@ export default function TablaPagos({
     }
     return (
       <span className={CLASE_BADGE_CUENTA}>
-        +${formatoMoneda(interes)} · {dias} d.
+        +{formatCurrency(interes)} · {dias} d.
       </span>
     );
   };
@@ -138,7 +138,7 @@ export default function TablaPagos({
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 text-center text-gray-700 dark:text-slate-300">{periodoCorto(pago.periodo)}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-gray-900 dark:text-slate-100">
-                  ${formatoMoneda(pago.monto)}
+                  {formatCurrency(pago.monto)}
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 text-center">{celdaMora(pago)}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-center">
@@ -169,7 +169,7 @@ export default function TablaPagos({
               {badgeEstado(pago)}
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-              <span className="font-bold text-gray-900 dark:text-slate-100">${formatoMoneda(pago.monto)}</span>
+              <span className="font-bold text-gray-900 dark:text-slate-100">{formatCurrency(pago.monto)}</span>
               {celdaMora(pago)}
               {botones(pago)}
             </div>

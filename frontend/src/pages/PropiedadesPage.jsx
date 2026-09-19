@@ -4,6 +4,7 @@ import { createPropiedad, deletePropiedad, getPropiedades, updatePropiedad } fro
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import ModalAlerta from '../components/ModalAlerta.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
+import { formatCurrency } from '../utils/formatters.js';
 import {
   esDepartamento,
   filtrarMontoPropiedad,
@@ -95,12 +96,6 @@ export default function PropiedadesPage() {
     setFiltroTexto('');
     setFiltroTipo('todos');
     setFiltroEstado('todos');
-  };
-
-  const formatoMoneda = (valor) => {
-    const numero = Number(valor);
-    if (Number.isNaN(numero)) return '0,00';
-    return numero.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   };
 
   const claseInsigniaEstado = (estado) => {
@@ -588,7 +583,7 @@ export default function PropiedadesPage() {
                         )}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-gray-900 dark:text-slate-100">
-                        ${formatoMoneda(propiedad.precio_base)}
+                        {formatCurrency(propiedad.precio_base)}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-center">
                         <span className={claseInsigniaEstado(propiedad.estado)}>{propiedad.estado}</span>
@@ -615,7 +610,7 @@ export default function PropiedadesPage() {
                     <span className={claseInsigniaEstado(propiedad.estado)}>{propiedad.estado}</span>
                   </div>
                   <div className="mt-2 flex items-center justify-between gap-2">
-                    <span className="font-bold tabular-nums text-gray-900 dark:text-slate-100">${formatoMoneda(propiedad.precio_base)}</span>
+                    <span className="font-bold tabular-nums text-gray-900 dark:text-slate-100">{formatCurrency(propiedad.precio_base)}</span>
                     {botonesAccion(propiedad)}
                   </div>
                 </div>

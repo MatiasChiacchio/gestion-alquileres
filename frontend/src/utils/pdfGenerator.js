@@ -1,4 +1,5 @@
 import { jsPDF } from 'jspdf';
+import { formatNumber } from './formatters.js';
 
 const MESES = [
   'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -19,8 +20,7 @@ export const periodoLegibleRecibo = (periodo) => {
   return `${MESES[Number(coincidencia[2]) - 1]} ${coincidencia[1]}`;
 };
 
-export const formatoMonedaRecibo = (valor) =>
-  new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(valor) || 0);
+export const formatoMonedaRecibo = (valor) => formatNumber(valor);
 
 export const medioLegibleRecibo = (medio) => MEDIOS_LEGIBLES[medio] ?? String(medio ?? '-');
 

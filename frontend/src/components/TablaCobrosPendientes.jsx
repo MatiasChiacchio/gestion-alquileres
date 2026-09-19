@@ -1,5 +1,6 @@
 import { HandCoins, Mail } from 'lucide-react';
-import { formatoMoneda, formatearFecha } from '../utils/pagos.js';
+import { formatearFecha } from '../utils/pagos.js';
+import { formatCurrency } from '../utils/formatters.js';
 
 const CLASE_BASE_BADGE = 'inline-block whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium tabular-nums';
 const CLASE_BADGE_AL_DIA = `${CLASE_BASE_BADGE} border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-400`;
@@ -25,7 +26,7 @@ export const badgeMoraCobro = (item) => {
   if (diasRetraso > 0) {
     return (
       <span className={CLASE_BADGE_MORA}>
-        En mora · {diasRetraso} d · +${formatoMoneda(interes)}
+        En mora · {diasRetraso} d · +{formatCurrency(interes)}
       </span>
     );
   }
@@ -91,7 +92,7 @@ export default function TablaCobrosPendientes({
                   <p className="text-xs text-gray-500 dark:text-slate-400">Día {item.dia_pago} pactado</p>
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-gray-900 dark:text-slate-100">
-                  ${formatoMoneda(item.saldo_pendiente)}
+                  {formatCurrency(item.saldo_pendiente)}
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 text-center">{badgeMoraCobro(item)}</td>
                 <td className="whitespace-nowrap px-4 py-3">
@@ -129,7 +130,7 @@ export default function TablaCobrosPendientes({
               {badgeMoraCobro(item)}
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-              <span className="font-bold text-gray-900 dark:text-slate-100">${formatoMoneda(item.saldo_pendiente)}</span>
+              <span className="font-bold text-gray-900 dark:text-slate-100">{formatCurrency(item.saldo_pendiente)}</span>
               <div className="flex flex-wrap items-center gap-2">
                 {botonRecordatorio(item)}
                 <button

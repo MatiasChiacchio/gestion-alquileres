@@ -7,17 +7,13 @@ import { getInquilinos } from '../api/inquilinoService';
 import { getCobrosPendientes, getPagos } from '../api/pagoService';
 import { getPropiedades } from '../api/propiedadService';
 import { periodoLegible } from '../utils/pagos.js';
+import { formatCurrency } from '../utils/formatters.js';
 import { useAuth } from '../context/AuthContext.jsx';
 
 const mesActualLocal = () => {
   const ahora = new Date();
   return `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}`;
 };
-
-const formatoMoneda = (valor) =>
-  new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 2 }).format(
-    Number(valor) || 0
-  );
 
 // "2026-08-01" -> "01/08/2026" (corte a 10 chars, sin conversiones de zona horaria).
 const formatearFecha = (fechaISO) => {
@@ -177,7 +173,7 @@ export default function DashboardPage() {
 
   const descripcionAlertaPago = (alerta) =>
     alerta.dias_atraso > 0
-      ? `Cobro del alquiler vencido hace ${alerta.dias_atraso} días · recargo est. ${formatoMoneda(alerta.interes_estimado)}`
+      ? `Cobro del alquiler vencido hace ${alerta.dias_atraso} días · recargo est. ${formatCurrency(alerta.interes_estimado)}`
       : 'Próximo a vencer';
 
   // Centro de alertas: solo excepciones críticas.
@@ -252,7 +248,7 @@ export default function DashboardPage() {
   const tarjetas = [
     {
       titulo: `Recaudado ${mesActual}`,
-      valor: formatoMoneda(ingresosMes),
+      valor: formatCurrency(ingresosMes),
       icono: DollarSign,
       fondoIcono: 'bg-emerald-100 dark:bg-emerald-500/15',
       textoIcono: 'text-emerald-700 dark:text-emerald-400',
@@ -285,7 +281,7 @@ export default function DashboardPage() {
       detalle:
         estadoFinanciero.parcialesMes === 0
           ? 'Sin saldos parciales'
-          : `Pendiente ${formatoMoneda(estadoFinanciero.pendienteMes)}`,
+          : `Pendiente ${formatCurrency(estadoFinanciero.pendienteMes)}`,
       // Agregado monetario global: solo visible para ADMIN.
       soloAdmin: true,
     },
@@ -363,7 +359,7 @@ export default function DashboardPage() {
               {alertasMora.map((alerta) => (
                 <li key={`p-${alerta.contrato_id}-${alerta.periodo}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800/60 px-3 py-2 text-sm">
                   <span className="text-slate-800 dark:text-slate-200">
-                    Contrato #{alerta.contrato_id} · {direccionContrato({ propiedad_id: alerta.propiedad_id })} · {nombreInquilinoContrato({ inquilino_id: alerta.inquilino_id })} — {descripcionAlertaPago(alerta)} (saldo {formatoMoneda(alerta.saldo_pendiente)}, total est. {formatoMoneda(alerta.total_estimado)})
+                    Contrato #{alerta.contrato_id} · {direccionContrato({ propiedad_id: alerta.propiedad_id })} · {nombreInquilinoContrato({ inquilino_id: alerta.inquilino_id })} — {descripcionAlertaPago(alerta)} (saldo {formatCurrency(alerta.saldo_pendiente)}, total est. {formatCurrency(alerta.total_estimado)})
                   </span>
                   <span className={claseInsigniaSeveridad(alerta.severidad)}>
                     <AlertTriangle size={14} /> {alerta.severidad === 'roja' ? 'En mora' : 'Próximo'}
@@ -407,7 +403,7 @@ export default function DashboardPage() {
                       <td className="whitespace-nowrap px-5 py-2 font-bold text-slate-900 dark:text-slate-100">#{pago.id}</td>
                       <td className="px-3 py-2 text-slate-800 dark:text-slate-200">{nombreLocatario(pago)}</td>
                       <td className="whitespace-nowrap px-3 py-2 text-right font-bold tabular-nums text-slate-900 dark:text-slate-100">
-                        {formatoMoneda(pago.monto)}
+                        {formatCurrency(pago.monto)}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 text-center">
                         {estadoFinanciero.saldadoPorId[pago.id] ? (

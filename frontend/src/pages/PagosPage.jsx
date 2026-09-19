@@ -21,12 +21,12 @@ import {
   fechaHoy,
   filtrarMontoPositivo,
   filtrarPagosPorTexto,
-  formatoMoneda,
   formatearFecha,
   periodoLegible,
   periodoMesCorriente,
   validarPago,
 } from '../utils/pagos.js';
+import { formatCurrency } from '../utils/formatters.js';
 
 const valoresIniciales = {
   contrato_id: '',
@@ -443,24 +443,24 @@ export default function PagosPage() {
               <dl className="m-0 mt-2 space-y-1.5">
                 <div className="flex items-baseline justify-between gap-2">
                   <dt className="text-slate-600 dark:text-slate-400">Alquiler mensual</dt>
-                  <dd className="m-0 font-medium tabular-nums">${formatoMoneda(saldoVisible.canon_pactado)}</dd>
+                  <dd className="m-0 font-medium tabular-nums">{formatCurrency(saldoVisible.canon_pactado)}</dd>
                 </div>
                 <div className="flex items-baseline justify-between gap-2">
                   <dt className="text-slate-600 dark:text-slate-400">Ya pagado</dt>
                   <dd className="m-0 font-medium tabular-nums text-emerald-600 dark:text-emerald-400">
-                    −${formatoMoneda(saldoVisible.total_abonado)}
+                    −${formatCurrency(saldoVisible.total_abonado)}
                   </dd>
                 </div>
                 <div className="flex items-baseline justify-between gap-2 border-t border-slate-200 dark:border-slate-700/50 pt-1.5">
                   <dt className="font-semibold">Saldo pendiente</dt>
-                  <dd className="m-0 font-semibold tabular-nums">${formatoMoneda(saldoVisible.saldo_restante)}</dd>
+                  <dd className="m-0 font-semibold tabular-nums">{formatCurrency(saldoVisible.saldo_restante)}</dd>
                 </div>
                 <div className="flex items-baseline justify-between gap-2">
                   <dt className="text-slate-600 dark:text-slate-400">Recargo por mora</dt>
                   <dd className="m-0 tabular-nums">
                     {Number(saldoVisible.dias_retraso) > 0 && Number(saldoVisible.interes_estimado) > 0 ? (
                       <span className="font-medium text-rose-600 dark:text-rose-400">
-                        +${formatoMoneda(saldoVisible.interes_estimado)}{' '}
+                        +${formatCurrency(saldoVisible.interes_estimado)}{' '}
                         <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
                           ({saldoVisible.dias_retraso} d · {saldoVisible.porcentaje_mora_diaria ?? 0}% diario)
                         </span>
@@ -473,7 +473,7 @@ export default function PagosPage() {
                 <div className="flex items-baseline justify-between gap-2 border-t border-slate-200 dark:border-slate-700/50 pt-1.5">
                   <dt className="font-bold">Total a liquidar hoy</dt>
                   <dd className="m-0 text-lg font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-                    ${formatoMoneda(saldoVisible.total_estimado)}
+                    {formatCurrency(saldoVisible.total_estimado)}
                   </dd>
                 </div>
               </dl>
@@ -692,7 +692,7 @@ export default function PagosPage() {
       <ConfirmModal
         isOpen={!!pagoAEliminar}
         title="Eliminar pago"
-        message={pagoAEliminar ? `¿Eliminar el registro de pago #${pagoAEliminar.id} (${periodoLegible(pagoAEliminar.periodo)} · $${formatoMoneda(pagoAEliminar.monto)})? Esta acción no se puede deshacer y alterará el saldo del período.` : ''}
+        message={pagoAEliminar ? `¿Eliminar el registro de pago #${pagoAEliminar.id} (${periodoLegible(pagoAEliminar.periodo)} · ${formatCurrency(pagoAEliminar.monto)})? Esta acción no se puede deshacer y alterará el saldo del período.` : ''}
         confirmText="Eliminar"
         cancelText="Cancelar"
         variant="danger"

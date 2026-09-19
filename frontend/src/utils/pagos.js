@@ -78,9 +78,6 @@ export const periodoCorto = (periodo) => {
   return `${MESES_CORTOS[Number(coincidencia[2]) - 1]} ${coincidencia[1]}`;
 };
 
-export const formatoMoneda = (valor) =>
-  new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(valor) || 0);
-
 export const medioLegible = (medio) => MEDIOS_LEGIBLES[medio] ?? String(medio ?? '-');
 
 // Normaliza a formato internacional argentino (wa.me): solo dígitos con prefijo 549.

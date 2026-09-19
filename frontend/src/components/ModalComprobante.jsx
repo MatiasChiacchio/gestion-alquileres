@@ -1,12 +1,12 @@
 import { FileText, MessageCircle, X } from 'lucide-react';
 import api from '../api/client';
 import {
-  formatoMoneda,
   formatearFecha,
   medioLegible,
   normalizarTelefonoAR,
   periodoLegible,
 } from '../utils/pagos.js';
+import { formatCurrency } from '../utils/formatters.js';
 import { formatoMonedaRecibo, periodoLegibleRecibo } from '../utils/pdfGenerator';
 import { formatearDireccionCompleta } from '../utils/propiedades.js';
 
@@ -82,7 +82,7 @@ export default function ModalComprobante({ pago, inquilino, propiedad, onClose }
           </div>
           <div className="flex justify-between gap-3">
             <dt className="text-gray-500 dark:text-slate-400">Monto abonado</dt>
-            <dd className="font-bold text-gray-900 dark:text-slate-100">${formatoMoneda(pago.monto)}</dd>
+            <dd className="font-bold text-gray-900 dark:text-slate-100">{formatCurrency(pago.monto)}</dd>
           </div>
           <div className="flex justify-between gap-3">
             <dt className="text-gray-500 dark:text-slate-400">Medio de pago</dt>
