@@ -28,6 +28,21 @@ _ETIQUETAS_MEDIO_PAGO = {
 }
 
 
+def formatear_moneda(monto) -> str:
+    """Formatea un importe en convención es-AR (punto para miles).
+
+    Enteros como "$ 200.000"; con centavos como "$200.000,50".
+    Resiliente: ante entradas inválidas retorna el valor como texto.
+    """
+    try:
+        numero = float(monto)
+    except (ValueError, TypeError):
+        return str(monto)
+    if numero == int(numero):
+        return f"$ {int(numero):,}".replace(",", ".")
+    return f"${numero:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
 def _enlace_recuperacion(token: str) -> str:
     """Arma el enlace público hacia /reset-password con el token dado."""
     base = current_app.config["FRONTEND_URL"]
@@ -154,12 +169,12 @@ def _plantillas_recordatorio(
     if datos["dias_retraso"] > 0:
         linea_mora = (
             f"\nA la fecha registra {datos['dias_retraso']} días de atraso, "
-            f"con un recargo punitorio estimado de ${datos['interes_estimado']:,.2f}."
+            f"con un recargo punitorio estimado de {formatear_moneda(datos['interes_estimado'])}."
         )
         linea_mora_html = (
             f"<p style=\"color:#b91c1c\">A la fecha registra "
             f"<strong>{datos['dias_retraso']} días de atraso</strong>, con un recargo "
-            f"punitorio estimado de <strong>${datos['interes_estimado']:,.2f}</strong>.</p>"
+            f"punitorio estimado de <strong>{formatear_moneda(datos['interes_estimado'])}</strong>.</p>"
         )
     else:
         linea_mora_html = (
@@ -218,7 +233,7 @@ def _plantillas_recordatorio(
         f"{datos['propiedad_direccion']} correspondiente al período "
         f"{datos['periodo_legible']} tiene como fecha de vencimiento el "
         f"{datos['vencimiento_legible']}.\n"
-        f"Saldo a abonar: ${datos['saldo_restante']:,.2f}."
+        f"Saldo a abonar: {formatear_moneda(datos['saldo_restante'])}."
         f"{linea_mora}\n"
         f"{bloque_pago_texto}\n"
         f"{bloque_banco_texto}\n"
@@ -236,7 +251,7 @@ def _plantillas_recordatorio(
         "<table style=\"width:100%;border-collapse:collapse;margin:12px 0\">"
         "<tr><td style=\"padding:8px;border:1px solid #e2e8f0;color:#64748b\">Saldo a abonar</td>"
         f"<td style=\"padding:8px;border:1px solid #e2e8f0;font-weight:bold\">"
-        f"${datos['saldo_restante']:,.2f}</td></tr>"
+        f"{formatear_moneda(datos['saldo_restante'])}</td></tr>"
         "</table>"
         f"{linea_mora_html}"
         f"{bloque_pago_html}"
