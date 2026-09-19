@@ -30,6 +30,12 @@ export const renovarContrato = async (id, data) => {
   return response.data.data;
 };
 
+// Disparo manual: notifica vencimientos a 30 días, retorna métricas
+export const procesarVencimientosContratos = async () => {
+  const response = await api.post('/contratos/procesar-vencimientos', {});
+  return response.data.data;
+};
+
 // Elimina un contrato no activo sin pagos (409 si tiene historial financiero)
 export const deleteContrato = async (id) => {
   const response = await api.delete(`/contratos/${id}`);

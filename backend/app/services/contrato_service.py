@@ -5,8 +5,9 @@ estado 'activo' y cambia la propiedad a 'alquilada' en la misma
 transacción. Finalizar o rescindir libera la propiedad a 'disponible'.
 Única capa con commit() y rollback().
 """
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
+import logging
 
 from sqlalchemy.exc import IntegrityError
 
@@ -14,6 +15,8 @@ from app import db
 from app.models.contrato import Contrato
 from app.models.inquilino import Inquilino
 from app.models.propiedad import Propiedad
+
+logger = logging.getLogger(__name__)
 
 ESTADOS_CONTRATO = ("activo", "finalizado", "rescindido")
 DIA_PAGO_POR_DEFECTO = 10
@@ -290,7 +293,7 @@ def renovar_contrato(
 
 
 def asegurar_esquema_contratos() -> None:
-    """Migración defensiva: agrega día de pago y mora si faltan en 'contratos'."""
+    """Migración defensiva: agrega día de pago, mora y flag de aviso si faltan."""
     from sqlalchemy import inspect, text
 
     inspector = inspect(db.engine)
@@ -303,8 +306,72 @@ def asegurar_esquema_contratos() -> None:
         "porcentaje_mora_diaria": "ADD COLUMN porcentaje_mora_diaria NUMERIC(5, 2) DEFAULT 0"
         if es_sqlite
         else "ADD COLUMN porcentaje_mora_diaria DECIMAL(5, 2) NOT NULL DEFAULT 0.00",
+        "notificado_vencimiento_30d": "ADD COLUMN notificado_vencimiento_30d BOOLEAN DEFAULT 0"
+        if es_sqlite
+        else "ADD COLUMN notificado_vencimiento_30d TINYINT(1) NOT NULL DEFAULT 0",
     }
     for columna, clausula in agregados.items():
         if columna not in existentes:
             db.session.execute(text(f"ALTER TABLE contratos {clausula}"))
     db.session.commit()
+
+
+def procesar_vencimientos_contratos(dias_anticipacion: int = 30) -> dict:
+    """Notifica en lote los contratos activos que vencen dentro del plazo.
+
+    Criterio: estado 'activo', flag de aviso en False, inquilino con email
+    válido y fecha_fin entre hoy y hoy + días de anticipación. Cada envío
+    fallido se loguea y se continúa con el resto; solo los envíos exitosos
+    marcan el flag (idempotencia: jamás se reenvía a un contrato marcado).
+    Retorna {"encontrados": X, "enviados": Y, "errores": Z}.
+    """
+    from app.services import email_service
+
+    try:
+        anticipacion = int(dias_anticipacion)
+    except (TypeError, ValueError):
+        raise ValueError("Los días de anticipación deben ser un entero entre 1 y 365.")
+    if anticipacion < 1 or anticipacion > 365:
+        raise ValueError("Los días de anticipación deben ser un entero entre 1 y 365.")
+
+    hoy = date.today()
+    limite = hoy + timedelta(days=anticipacion)
+    candidatos = (
+        Contrato.query.filter(
+            Contrato.estado == "activo",
+            Contrato.notificado_vencimiento_30d.is_(False),
+            Contrato.fecha_fin >= hoy,
+            Contrato.fecha_fin <= limite,
+        )
+        .order_by(Contrato.fecha_fin.asc())
+        .all()
+    )
+    encontrados = 0
+    enviados = 0
+    errores = 0
+    for contrato in candidatos:
+        if not email_service.email_valido(
+            (contrato.inquilino.email if contrato.inquilino is not None else "")
+        ):
+            continue
+        encontrados += 1
+        try:
+            email_service.enviar_aviso_vencimiento_contrato(contrato)
+        except Exception as exc:
+            errores += 1
+            logger.warning(
+                "Aviso de vencimiento fallido (contrato %s): %s", contrato.id, exc
+            )
+            continue
+        try:
+            contrato.notificado_vencimiento_30d = True
+            db.session.commit()
+        except Exception as exc:
+            db.session.rollback()
+            errores += 1
+            logger.warning(
+                "No se pudo marcar el aviso (contrato %s): %s", contrato.id, exc
+            )
+            continue
+        enviados += 1
+    return {"encontrados": encontrados, "enviados": enviados, "errores": errores}

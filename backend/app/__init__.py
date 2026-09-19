@@ -55,6 +55,9 @@ def create_app(config_class=Config):
 
     registrar_rutas(app)
     registrar_manejadores_errores(app)
+    from app.commands import registrar_comandos
+
+    registrar_comandos(app)
 
     with app.app_context():
         try:

@@ -17,6 +17,11 @@ from app.services.pago_service import (
 )
 
 _PATRON_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def email_valido(email) -> bool:
+    """Valida formato básico de email (texto no vacío con @ y dominio)."""
+    return bool(email) and bool(_PATRON_EMAIL.match(str(email).strip()))
 _MESES = (
     "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
     "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
@@ -295,7 +300,7 @@ def enviar_recordatorio_vencimiento(contrato_id: int, periodo: str | None = None
     )
     email = (inquilino.email if inquilino is not None else "") or ""
     email = email.strip()
-    if not email or not _PATRON_EMAIL.match(email):
+    if not email_valido(email):
         raise ValueError(
             f"El inquilino {nombre} no tiene un email válido registrado; "
             "actualizá sus datos antes de enviar el recordatorio."
@@ -345,4 +350,85 @@ def enviar_recordatorio_vencimiento(contrato_id: int, periodo: str | None = None
             smtp.send_message(mensaje)
     except (smtplib.SMTPException, OSError) as exc:
         raise RuntimeError(f"No se pudo enviar el recordatorio a {email}: {exc}") from exc
+    return email
+
+
+def enviar_aviso_vencimiento_contrato(contrato) -> str:
+    """Avisa al inquilino que su contrato vence pronto (solo envío SMTP).
+
+    Incluye fecha de fin, días restantes, dirección y canal de contacto
+    para coordinar renovación o entrega. No persiste nada: la marca de
+    idempotencia la gestiona el orquestador. Retorna el email destinatario.
+
+    Lanza ValueError si el inquilino no tiene email válido y RuntimeError
+    ante falta de configuración SMTP o fallos de conexión.
+    """
+    from datetime import date
+
+    usuario, remitente, clave = _remitente_configurado()
+    inquilino = getattr(contrato, "inquilino", None)
+    nombre = (
+        f"{inquilino.nombre} {inquilino.apellido}".strip()
+        if inquilino is not None
+        else f"Inquilino {contrato.inquilino_id}"
+    )
+    email = ((inquilino.email if inquilino is not None else "") or "").strip()
+    if not email_valido(email):
+        raise ValueError(
+            f"El inquilino {nombre} no tiene un email válido registrado; "
+            "actualizá sus datos antes de enviar el aviso."
+        )
+
+    fecha_fin = contrato.fecha_fin
+    hoy = date.today()
+    dias_restantes = (fecha_fin - hoy).days if fecha_fin is not None else 0
+    fin_legible = _fecha_legible(fecha_fin.isoformat()) if fecha_fin is not None else "-"
+    direccion = _direccion_completa(getattr(contrato, "propiedad", None))
+    contacto = (current_app.config["MAIL_USERNAME"] or "").strip()
+
+    texto_plano = (
+        f"Hola {nombre}:\n\n"
+        f"Te avisamos que tu contrato de alquiler de la propiedad ubicada en "
+        f"{direccion} finaliza el {fin_legible} "
+        f"(quedan {dias_restantes} días).\n\n"
+        "Coordinemos la renovación del contrato o la entrega del inmueble "
+        "antes de esa fecha.\n"
+        f"Canal de contacto: respondé este correo o escribinos a {contacto}.\n\n"
+        "Saludos,\nGestión de Alquileres"
+    )
+    html = (
+        "<div style=\"font-family:sans-serif;max-width:560px;margin:auto;color:#0f172a\">"
+        f"<h2 style=\"margin-bottom:8px\">Hola {nombre}</h2>"
+        "<p>Te avisamos que tu contrato de alquiler de la propiedad ubicada en "
+        f"<strong>{direccion}</strong> finaliza el <strong>{fin_legible}</strong> "
+        f"(quedan <strong>{dias_restantes} días</strong>).</p>"
+        "<p>Coordinemos la <strong>renovación del contrato</strong> o la "
+        "<strong>entrega del inmueble</strong> antes de esa fecha.</p>"
+        f"<p style=\"font-size:13px;color:#475569\">Canal de contacto: respondé este "
+        f"correo o escribinos a {contacto}.</p>"
+        "<p style=\"font-size:12px;color:#64748b\">Saludos,<br>Gestión de Alquileres</p>"
+        "</div>"
+    )
+
+    mensaje = MIMEMultipart("alternative")
+    mensaje["Subject"] = f"Aviso de próximo vencimiento de contrato - {direccion}"
+    mensaje["From"] = remitente
+    mensaje["To"] = email
+    mensaje.attach(MIMEText(texto_plano, "plain", "utf-8"))
+    mensaje.attach(MIMEText(html, "html", "utf-8"))
+
+    try:
+        with smtplib.SMTP(
+            current_app.config["MAIL_SERVER"],
+            current_app.config["MAIL_PORT"],
+            timeout=15,
+        ) as smtp:
+            smtp.ehlo()
+            if current_app.config["MAIL_USE_TLS"]:
+                smtp.starttls()
+                smtp.ehlo()
+            smtp.login(usuario, clave)
+            smtp.send_message(mensaje)
+    except (smtplib.SMTPException, OSError) as exc:
+        raise RuntimeError(f"No se pudo enviar el aviso a {email}: {exc}") from exc
     return email

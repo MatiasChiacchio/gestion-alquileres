@@ -81,6 +81,20 @@ def crear_contrato():
         return jsonify({"error": str(exc)}), _codigo_error(exc)
 
 
+@contrato_bp.route("/procesar-vencimientos", methods=["POST"])
+@jwt_required
+def procesar_vencimientos():
+    """Disparo manual: notifica vencimientos a 30 días y retorna métricas."""
+    datos = _cuerpo_json() or {}
+    try:
+        metricas = contrato_service.procesar_vencimientos_contratos(
+            dias_anticipacion=datos.get("dias", 30)
+        )
+        return jsonify({"data": metricas}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
 @contrato_bp.route("/<int:contrato_id>/periodo/<periodo>/estado-saldo", methods=["GET"])
 @jwt_required
 def estado_saldo_periodo(contrato_id: int, periodo: str):

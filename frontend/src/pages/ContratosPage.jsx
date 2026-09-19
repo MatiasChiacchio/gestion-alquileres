@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CheckCircle, RefreshCw, Search, X, XCircle } from 'lucide-react';
-import { cambiarEstadoContrato, createContrato, getContratos, renovarContrato } from '../api/contratoService';
+import { Bell, CheckCircle, RefreshCw, Search, X, XCircle } from 'lucide-react';
+import { cambiarEstadoContrato, createContrato, getContratos, procesarVencimientosContratos, renovarContrato } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { getPropiedades } from '../api/propiedadService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
@@ -107,6 +107,8 @@ export default function ContratosPage() {
   // Indica si el monto actual proviene del autocompletado (precio base).
   // Se apaga ante edición manual para respetar el valor del usuario.
   const [montoSugerido, setMontoSugerido] = useState(false);
+  const [procesandoVencimientos, setProcesandoVencimientos] = useState(false);
+  const [avisoVencimientos, setAvisoVencimientos] = useState(null);
 
   const cargarDatos = async () => {
     try {
@@ -406,18 +408,79 @@ export default function ContratosPage() {
     );
   };
 
+  // Gatillo manual masivo: notifica vencimientos a 30 días y muestra
+  // el resultado del backend en un banner descriptivo.
+  const notificarVencimientos = async () => {
+    setProcesandoVencimientos(true);
+    setAvisoVencimientos(null);
+    try {
+      const metricas = await procesarVencimientosContratos();
+      const encontrados = Number(metricas?.encontrados) || 0;
+      const enviados = Number(metricas?.enviados) || 0;
+      const errores = Number(metricas?.errores) || 0;
+      if (encontrados === 0) {
+        setAvisoVencimientos({ tipo: 'info', mensaje: 'No hay contratos pendientes de notificación en los próximos 30 días.' });
+      } else {
+        setAvisoVencimientos({
+          tipo: errores > 0 ? 'advertencia' : 'exito',
+          mensaje: `Se notificó a ${enviados} de ${encontrados} inquilino(s) con contratos próximos a vencer${errores > 0 ? ` (${errores} con error)` : ''}.`,
+        });
+      }
+    } catch (err) {
+      console.error('Error al notificar vencimientos:', err);
+      const mensajeBackend = err.response?.data?.error;
+      setAvisoVencimientos({ tipo: 'error', mensaje: mensajeBackend || 'No se pudo procesar la notificación de vencimientos. Intentá de nuevo.' });
+    } finally {
+      setProcesandoVencimientos(false);
+    }
+  };
+
+  const claseBannerVencimientos = (tipo) => {
+    const base = 'mt-3 flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm shadow-sm';
+    if (tipo === 'exito') return `${base} border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-300`;
+    if (tipo === 'advertencia') return `${base} border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-300`;
+    if (tipo === 'error') return `${base} border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-300`;
+    return `${base} border-slate-300 bg-slate-50 text-slate-700 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-300`;
+  };
+
   return (
     <div className="w-full max-w-none px-4 py-6 sm:px-6 lg:px-8" style={{ fontFamily: 'sans-serif' }}>
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Contratos</h1>
-        <button
-          type="button"
-          onClick={() => (mostrarFormulario ? solicitarCerrarCreacion() : setMostrarFormulario(true))}
-          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-700 dark:hover:bg-emerald-500"
-        >
-          {mostrarFormulario ? 'Cancelar' : 'Nuevo Contrato'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={notificarVencimientos}
+            disabled={procesandoVencimientos}
+            title="Enviar avisos de vencimiento a contratos próximos a finalizar"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 shadow-sm transition-colors hover:bg-slate-700 disabled:cursor-wait disabled:opacity-50"
+          >
+            <Bell size={16} />
+            {procesandoVencimientos ? 'Verificando...' : 'Notificar Vencimientos'}
+          </button>
+          <button
+            type="button"
+            onClick={() => (mostrarFormulario ? solicitarCerrarCreacion() : setMostrarFormulario(true))}
+            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-700 dark:hover:bg-emerald-500"
+          >
+            {mostrarFormulario ? 'Cancelar' : 'Nuevo Contrato'}
+          </button>
+        </div>
       </div>
+
+      {avisoVencimientos?.mensaje && (
+        <div role={avisoVencimientos.tipo === 'error' ? 'alert' : 'status'} className={claseBannerVencimientos(avisoVencimientos.tipo)}>
+          <span>{avisoVencimientos.mensaje}</span>
+          <button
+            type="button"
+            onClick={() => setAvisoVencimientos(null)}
+            aria-label="Descartar aviso"
+            className="rounded p-1 transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
 
       {mostrarFormulario && (
         <form
