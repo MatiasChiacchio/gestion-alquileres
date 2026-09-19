@@ -1,24 +1,32 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Edit, Search, Trash2, X } from 'lucide-react';
+import { Edit, MapPin, Search, Trash2, X } from 'lucide-react';
 import { createPropiedad, deletePropiedad, getPropiedades, updatePropiedad } from '../api/propiedadService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import ModalAlerta from '../components/ModalAlerta.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { formatCurrency } from '../utils/formatters.js';
 import {
+  LONGITUD_MAX_LOCALIDAD,
+  LONGITUD_MAX_PROVINCIA,
   esDepartamento,
   filtrarMontoPropiedad,
   formatearDireccionCompleta,
   valoresDeptoVacios,
 } from '../utils/propiedades.js';
 
-const valoresIniciales = { direccion: '', tipo: '', precio_base: '', ...valoresDeptoVacios };
+const valoresIniciales = { provincia: '', localidad: '', direccion: '', tipo: '', precio_base: '', ...valoresDeptoVacios };
 const ESTADOS = ['disponible', 'alquilada', 'mantenimiento'];
 
 const filtrarPrecioPositivo = filtrarMontoPropiedad;
 
 const validarPropiedad = (datos) => {
   const fallos = {};
+  const provincia = String(datos.provincia ?? '').trim();
+  if (!provincia) fallos.provincia = 'La provincia es obligatoria.';
+  else if (provincia.length > LONGITUD_MAX_PROVINCIA) fallos.provincia = `La provincia no puede superar ${LONGITUD_MAX_PROVINCIA} caracteres.`;
+  const localidad = String(datos.localidad ?? '').trim();
+  if (!localidad) fallos.localidad = 'La localidad es obligatoria.';
+  else if (localidad.length > LONGITUD_MAX_LOCALIDAD) fallos.localidad = `La localidad no puede superar ${LONGITUD_MAX_LOCALIDAD} caracteres.`;
   if (!String(datos.direccion ?? '').trim()) fallos.direccion = 'La dirección es obligatoria.';
   if (!datos.tipo) fallos.tipo = 'Seleccioná un tipo de propiedad.';
   const precio = String(datos.precio_base ?? '').trim();
@@ -62,7 +70,7 @@ export default function PropiedadesPage() {
 
   // Estado para edición en modal
   const [propiedadEnEdicion, setPropiedadEnEdicion] = useState(null);
-  const [formEdicion, setFormEdicion] = useState({ direccion: '', tipo: '', precio_base: '', estado: 'disponible', ...valoresDeptoVacios });
+  const [formEdicion, setFormEdicion] = useState({ provincia: '', localidad: '', direccion: '', tipo: '', precio_base: '', estado: 'disponible', ...valoresDeptoVacios });
   const [guardandoEdicion, setGuardandoEdicion] = useState(false);
   const [errorEdicion, setErrorEdicion] = useState(null);
   const [erroresEdicion, setErroresEdicion] = useState({});
@@ -79,6 +87,8 @@ export default function PropiedadesPage() {
     return propiedades.filter((propiedad) => {
       const coincideTexto =
         !texto ||
+        String(propiedad.provincia ?? '').toLowerCase().includes(texto) ||
+        String(propiedad.localidad ?? '').toLowerCase().includes(texto) ||
         String(propiedad.direccion ?? '').toLowerCase().includes(texto) ||
         formatearDireccionCompleta(propiedad).toLowerCase().includes(texto);
       const tipo = String(propiedad.tipo ?? '').toLowerCase();
@@ -198,6 +208,8 @@ export default function PropiedadesPage() {
   };
 
   const hayCambiosCreacion =
+    formulario.provincia.trim() !== '' ||
+    formulario.localidad.trim() !== '' ||
     formulario.direccion.trim() !== '' ||
     formulario.tipo !== '' ||
     String(formulario.precio_base) !== '' ||
@@ -207,7 +219,9 @@ export default function PropiedadesPage() {
     String(formulario.expensas ?? '').trim() !== '';
 
   const hayCambiosEdicion = propiedadEnEdicion
-    ? formEdicion.direccion !== (propiedadEnEdicion.direccion ?? '') ||
+    ? formEdicion.provincia !== (propiedadEnEdicion.provincia ?? '') ||
+      formEdicion.localidad !== (propiedadEnEdicion.localidad ?? '') ||
+      formEdicion.direccion !== (propiedadEnEdicion.direccion ?? '') ||
       (formEdicion.tipo ?? '') !== (propiedadEnEdicion.tipo ?? '') ||
       String(formEdicion.precio_base ?? '') !== String(propiedadEnEdicion.precio_base ?? '') ||
       formEdicion.estado !== (propiedadEnEdicion.estado ?? 'disponible') ||
@@ -245,6 +259,8 @@ export default function PropiedadesPage() {
       setGuardando(true);
       const esDepto = esDepartamento(formulario.tipo);
       await createPropiedad({
+        provincia: formulario.provincia.trim(),
+        localidad: formulario.localidad.trim(),
         direccion: formulario.direccion.trim(),
         tipo: formulario.tipo,
         precio_base: formulario.precio_base,
@@ -268,6 +284,8 @@ export default function PropiedadesPage() {
   const abrirEdicion = (propiedad) => {
     setPropiedadEnEdicion(propiedad);
     setFormEdicion({
+      provincia: propiedad.provincia ?? '',
+      localidad: propiedad.localidad ?? '',
       direccion: propiedad.direccion ?? '',
       tipo: propiedad.tipo ?? '',
       precio_base: propiedad.precio_base ?? '',
@@ -310,6 +328,8 @@ export default function PropiedadesPage() {
       setGuardandoEdicion(true);
       const esDepto = esDepartamento(formEdicion.tipo);
       await updatePropiedad(propiedadEnEdicion.id, {
+        provincia: formEdicion.provincia.trim(),
+        localidad: formEdicion.localidad.trim(),
         direccion: formEdicion.direccion.trim(),
         tipo: formEdicion.tipo || null,
         precio_base: formEdicion.precio_base,
@@ -374,6 +394,35 @@ export default function PropiedadesPage() {
           onSubmit={manejarEnvio}
           className="mt-4 grid max-w-md gap-3 rounded-xl border border-slate-200 bg-white dark:bg-slate-900 p-4 text-sm text-slate-800 shadow-sm dark:border-slate-800/80 dark:bg-slate-900 dark:text-slate-200"
         >
+          <label>
+            <span className="inline-flex items-center gap-1.5">
+              <MapPin size={15} className="text-slate-400 dark:text-slate-500" />
+              Provincia
+            </span>
+            <input
+              type="text"
+              value={formulario.provincia}
+              onChange={actualizarCampo('provincia')}
+              placeholder="Ej: Formosa"
+              maxLength={LONGITUD_MAX_PROVINCIA}
+              aria-invalid={!!errores.provincia}
+              className={claseCampoPropiedad(!!errores.provincia)}
+            />
+            {errores.provincia && <p className="text-xs text-red-500 mt-1">{errores.provincia}</p>}
+          </label>
+          <label>
+            Localidad
+            <input
+              type="text"
+              value={formulario.localidad}
+              onChange={actualizarCampo('localidad')}
+              placeholder="Ej: Formosa, Clorinda"
+              maxLength={LONGITUD_MAX_LOCALIDAD}
+              aria-invalid={!!errores.localidad}
+              className={claseCampoPropiedad(!!errores.localidad)}
+            />
+            {errores.localidad && <p className="text-xs text-red-500 mt-1">{errores.localidad}</p>}
+          </label>
           <label>
             Dirección
             <input
@@ -494,8 +543,8 @@ export default function PropiedadesPage() {
               type="text"
               value={filtroTexto}
               onChange={(e) => setFiltroTexto(e.target.value)}
-              placeholder="Buscar por dirección..."
-              aria-label="Buscar propiedades por dirección"
+              placeholder="Buscar por provincia, localidad o dirección..."
+              aria-label="Buscar propiedades por ubicación"
               className="w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 py-2 pl-10 pr-4 text-sm shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
             />
           </div>
@@ -633,6 +682,33 @@ export default function PropiedadesPage() {
             className="grid w-full max-w-md gap-3 rounded-xl border border-slate-200 bg-white dark:bg-slate-900 p-5 text-sm text-slate-800 shadow-xl dark:border-slate-800/80 dark:bg-slate-900 dark:text-slate-200"
           >
             <h2 className="m-0 text-lg font-semibold text-slate-900 dark:text-slate-100">Editar propiedad #{propiedadEnEdicion.id}</h2>
+            <label>
+              <span className="inline-flex items-center gap-1.5">
+                <MapPin size={15} className="text-slate-400 dark:text-slate-500" />
+                Provincia
+              </span>
+              <input
+                type="text"
+                value={formEdicion.provincia}
+                onChange={actualizarCampoEdicion('provincia')}
+                maxLength={LONGITUD_MAX_PROVINCIA}
+                aria-invalid={!!erroresEdicion.provincia}
+                className={claseCampoPropiedad(!!erroresEdicion.provincia)}
+              />
+              {erroresEdicion.provincia && <p className="text-xs text-red-500 mt-1">{erroresEdicion.provincia}</p>}
+            </label>
+            <label>
+              Localidad
+              <input
+                type="text"
+                value={formEdicion.localidad}
+                onChange={actualizarCampoEdicion('localidad')}
+                maxLength={LONGITUD_MAX_LOCALIDAD}
+                aria-invalid={!!erroresEdicion.localidad}
+                className={claseCampoPropiedad(!!erroresEdicion.localidad)}
+              />
+              {erroresEdicion.localidad && <p className="text-xs text-red-500 mt-1">{erroresEdicion.localidad}</p>}
+            </label>
             <label>
               Dirección
               <input

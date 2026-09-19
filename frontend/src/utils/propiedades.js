@@ -2,6 +2,8 @@
 // formato legible de dirección completa y filtros numéricos.
 // Funciones puras: sin estado ni JSX.
 
+export const LONGITUD_MAX_PROVINCIA = 100;
+export const LONGITUD_MAX_LOCALIDAD = 100;
 export const LONGITUD_MAX_PISO = 10;
 export const LONGITUD_MAX_NUMERO_DEPTO = 10;
 export const LONGITUD_MAX_TORRE = 50;
@@ -13,21 +15,28 @@ export const esDepartamento = (propiedadOTipo) => {
   return String(tipo ?? '').trim().toLowerCase() === 'departamento';
 };
 
-// "Av. 25 de Mayo 1234 — Piso 4, Dpto. B (Torre 1)".
-// Si no es departamento (o no hay datos de unidad), retorna la dirección base.
+// "Av. 25 de Mayo 1234, Formosa, Formosa".
+// Depto: "Av. 25 de Mayo 1234 — Piso 4, Dpto. B (Torre 1), Formosa, Formosa".
+// Sin ubicación cargada (filas históricas), retorna solo dirección + unidad.
 export const formatearDireccionCompleta = (propiedad) => {
   const base = String(propiedad?.direccion ?? '').trim() || '—';
-  if (!esDepartamento(propiedad)) return base;
-  const piso = String(propiedad?.piso ?? '').trim();
-  const numero = String(propiedad?.numero_depto ?? '').trim();
-  const torre = String(propiedad?.torre ?? '').trim();
-  const partes = [];
-  if (piso) partes.push(`Piso ${piso}`);
-  if (numero) partes.push(`Dpto. ${numero}`);
-  if (partes.length === 0 && !torre) return base;
-  let sufijo = partes.join(', ');
-  if (torre) sufijo += ` (${torre})`;
-  return `${base} — ${sufijo}`;
+  let nucleo = base;
+  if (esDepartamento(propiedad)) {
+    const piso = String(propiedad?.piso ?? '').trim();
+    const numero = String(propiedad?.numero_depto ?? '').trim();
+    const torre = String(propiedad?.torre ?? '').trim();
+    const partes = [];
+    if (piso) partes.push(`Piso ${piso}`);
+    if (numero) partes.push(`Dpto. ${numero}`);
+    if (partes.length > 0 || torre) {
+      let sufijo = partes.join(', ');
+      if (torre) sufijo += ` (${torre})`;
+      nucleo = `${base} — ${sufijo}`;
+    }
+  }
+  const localidad = String(propiedad?.localidad ?? '').trim();
+  const provincia = String(propiedad?.provincia ?? '').trim();
+  return [nucleo, localidad, provincia].filter(Boolean).join(', ');
 };
 
 // Filtro de montos positivos con hasta 2 decimales (precio base, expensas).

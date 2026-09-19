@@ -74,6 +74,22 @@ def _validar_datos(datos: dict, es_actualizacion: bool = False) -> dict:
         raise ValueError("Los datos de la propiedad deben ser un diccionario.")
     normalizados = {}
 
+    if "provincia" in datos or not es_actualizacion:
+        provincia = datos.get("provincia")
+        if not isinstance(provincia, str) or not provincia.strip():
+            raise ValueError("La provincia es obligatoria y debe ser texto no vacío.")
+        if len(provincia.strip()) > 100:
+            raise ValueError("La provincia no puede superar 100 caracteres.")
+        normalizados["provincia"] = provincia.strip()
+
+    if "localidad" in datos or not es_actualizacion:
+        localidad = datos.get("localidad")
+        if not isinstance(localidad, str) or not localidad.strip():
+            raise ValueError("La localidad es obligatoria y debe ser texto no vacío.")
+        if len(localidad.strip()) > 100:
+            raise ValueError("La localidad no puede superar 100 caracteres.")
+        normalizados["localidad"] = localidad.strip()
+
     if "direccion" in datos or not es_actualizacion:
         direccion = datos.get("direccion")
         if not isinstance(direccion, str) or not direccion.strip():
@@ -149,6 +165,8 @@ def crear_propiedad(datos: dict) -> Propiedad:
         normalizados.get("numero_depto"),
     )
     propiedad = Propiedad(
+        provincia=normalizados["provincia"],
+        localidad=normalizados["localidad"],
         direccion=normalizados["direccion"],
         tipo=normalizados.get("tipo"),
         precio_base=normalizados["precio_base"],
@@ -232,13 +250,19 @@ def eliminar_propiedad(propiedad_id: int) -> None:
 
 
 def asegurar_esquema_propiedades() -> None:
-    """Migración defensiva: agrega datos de departamento si faltan en 'propiedades'."""
+    """Migración defensiva: agrega ubicación y datos de departamento si faltan en 'propiedades'."""
     from sqlalchemy import inspect, text
 
     inspector = inspect(db.engine)
     existentes = [c["name"] for c in inspector.get_columns("propiedades")]
     es_sqlite = db.engine.dialect.name == "sqlite"
     agregados = {
+        "provincia": "ADD COLUMN provincia VARCHAR(100)"
+        if es_sqlite
+        else "ADD COLUMN provincia VARCHAR(100) NULL",
+        "localidad": "ADD COLUMN localidad VARCHAR(100)"
+        if es_sqlite
+        else "ADD COLUMN localidad VARCHAR(100) NULL",
         "piso": "ADD COLUMN piso VARCHAR(10)"
         if es_sqlite
         else "ADD COLUMN piso VARCHAR(10) NULL",

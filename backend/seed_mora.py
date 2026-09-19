@@ -117,6 +117,8 @@ def run_seed_mora() -> None:
             omitidos += 1
             continue
         propiedad = propiedad_service.crear_propiedad({
+            "provincia": "Formosa",
+            "localidad": "Formosa",
             "direccion": direccion,
             "tipo": tipo,
             "precio_base": canon,

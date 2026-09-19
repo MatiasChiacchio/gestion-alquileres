@@ -11,6 +11,10 @@ class Propiedad(db.Model):
     __tablename__ = "propiedades"
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    # Ubicación jerárquica: obligatorias por validación en altas nuevas;
+    # NULLABLE para no romper filas históricas previas a esta columna.
+    provincia = db.Column(db.String(100), nullable=True)
+    localidad = db.Column(db.String(100), nullable=True)
     direccion = db.Column(db.String(255), nullable=False)
     tipo = db.Column(db.String(50), nullable=True)
     precio_base = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"))
@@ -33,6 +37,8 @@ class Propiedad(db.Model):
         """Serializa la propiedad a diccionario apto para JSON."""
         return {
             "id": self.id,
+            "provincia": self.provincia,
+            "localidad": self.localidad,
             "direccion": self.direccion,
             "tipo": self.tipo,
             "precio_base": float(self.precio_base) if self.precio_base is not None else None,

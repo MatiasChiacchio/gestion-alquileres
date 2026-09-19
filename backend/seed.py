@@ -60,16 +60,22 @@ def run_seed():
 
         # 1. Crear Propiedades (recibe diccionario data)
         p1 = propiedad_service.crear_propiedad({
+            "provincia": "Formosa",
+            "localidad": "Formosa",
             "direccion": "Av. 25 de Mayo 450, Dpto 3B",
             "tipo": "Departamento",
             "precio_base": Decimal("280000.00")
         })
         p2 = propiedad_service.crear_propiedad({
+            "provincia": "Formosa",
+            "localidad": "Formosa",
             "direccion": "Calle España 1120",
             "tipo": "Casa",
             "precio_base": Decimal("450000.00")
         })
         p3 = propiedad_service.crear_propiedad({
+            "provincia": "Formosa",
+            "localidad": "Clorinda",
             "direccion": "Av. Gutnisky 2100, Local 4",
             "tipo": "Local Comercial",
             "precio_base": Decimal("350000.00")
