@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { CalendarDays, History, Search, X } from 'lucide-react';
 import { getContratos, getEstadoSaldo } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
-import { createPago, deletePago, getCobrosPendientes, getPagos } from '../api/pagoService';
+import { createPago, deletePago, enviarRecordatorio, getCobrosPendientes, getPagos } from '../api/pagoService';
 import { getPropiedades } from '../api/propiedadService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import ModalAlerta from '../components/ModalAlerta.jsx';
@@ -64,6 +64,8 @@ export default function PagosPage() {
   const [errorPendientes, setErrorPendientes] = useState(null);
   const [busquedaPendiente, setBusquedaPendiente] = useState('');
   const [cobrandoContratoId, setCobrandoContratoId] = useState(null);
+  const [enviandoRecordatorioId, setEnviandoRecordatorioId] = useState(null);
+  const [avisoCobro, setAvisoCobro] = useState(null);
 
   const [pagoEnEdicion, setPagoEnEdicion] = useState(null);
   const [eliminandoId, setEliminandoId] = useState(null);
@@ -246,6 +248,30 @@ export default function PagosPage() {
     setMostrarFormulario(true);
     setCobrandoContratoId(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Acción "Recordar": envía el recordatorio de vencimiento por email
+  // al inquilino del contrato para el período en bandeja. Solo lectura
+  // en el backend: no altera saldos. Feedback con banner de éxito/error.
+  const enviarRecordatorioCobro = async (item) => {
+    setEnviandoRecordatorioId(item.contrato_id);
+    setAvisoCobro(null);
+    try {
+      const respuesta = await enviarRecordatorio(item.contrato_id, periodoActual);
+      setAvisoCobro({
+        tipo: 'exito',
+        mensaje: respuesta?.message || `Recordatorio enviado a ${item.inquilino_email || 'el inquilino'}.`,
+      });
+    } catch (err) {
+      console.error('Error al enviar recordatorio:', err);
+      const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
+      setAvisoCobro({
+        tipo: 'error',
+        mensaje: mensajeBackend || 'No se pudo enviar el recordatorio. Intentá de nuevo.',
+      });
+    } finally {
+      setEnviandoRecordatorioId(null);
+    }
   };
 
   const manejarEnvio = async (evento) => {
@@ -514,6 +540,26 @@ export default function PagosPage() {
             )}
             {!cargandoPendientes && !errorPendientes && (
               <>
+                {avisoCobro && (
+                  <div
+                    role={avisoCobro.tipo === 'error' ? 'alert' : 'status'}
+                    className={`mb-3 flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm shadow-sm ${
+                      avisoCobro.tipo === 'error'
+                        ? 'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-300'
+                        : 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-300'
+                    }`}
+                  >
+                    <span>{avisoCobro.mensaje}</span>
+                    <button
+                      type="button"
+                      onClick={() => setAvisoCobro(null)}
+                      aria-label="Descartar aviso"
+                      className="rounded p-1 transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                )}
                 <div className="mb-3 flex flex-wrap items-center gap-3">
                   <div className="relative min-w-52 flex-1">
                     <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-slate-500" />
@@ -548,6 +594,8 @@ export default function PagosPage() {
                     lista={pendientesFiltrados}
                     onCobrar={iniciarCobro}
                     cobrandoContratoId={cobrandoContratoId}
+                    onRecordatorio={enviarRecordatorioCobro}
+                    enviandoRecordatorioId={enviandoRecordatorioId}
                   />
                 )}
               </>

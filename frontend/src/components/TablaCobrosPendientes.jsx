@@ -1,4 +1,4 @@
-import { HandCoins } from 'lucide-react';
+import { HandCoins, Mail } from 'lucide-react';
 import { formatoMoneda, formatearFecha } from '../utils/pagos.js';
 
 const CLASE_BASE_BADGE = 'inline-block whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium tabular-nums';
@@ -38,8 +38,32 @@ export const badgeMoraCobro = (item) => {
 };
 
 // Tabla operativa de cobros pendientes del mes: inquilino, propiedad,
-// vencimiento, saldo, mora y acción "Cobrar". Sin lógica de carga.
-export default function TablaCobrosPendientes({ lista, onCobrar, cobrandoContratoId = null }) {
+// vencimiento, saldo, mora y acciones "Cobrar" + recordatorio por email.
+// Sin lógica de carga.
+export default function TablaCobrosPendientes({
+  lista,
+  onCobrar,
+  cobrandoContratoId = null,
+  onRecordatorio,
+  enviandoRecordatorioId = null,
+}) {
+  const botonRecordatorio = (item) => {
+    const email = (item.inquilino_email || '').trim();
+    const enviando = enviandoRecordatorioId === item.contrato_id;
+    return (
+      <button
+        type="button"
+        onClick={() => onRecordatorio?.(item)}
+        disabled={!email || enviando}
+        title={email ? `Enviar recordatorio a ${email}` : 'Inquilino sin email registrado'}
+        aria-label={email ? `Enviar recordatorio a ${item.inquilino_nombre}` : 'Inquilino sin email registrado'}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm font-medium text-slate-600 dark:text-slate-300 shadow-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800/40 disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        <Mail size={16} />
+        {enviando ? 'Enviando...' : 'Recordar'}
+      </button>
+    );
+  };
   return (
     <>
       <div className="hidden w-full overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 shadow-sm md:block">
@@ -71,7 +95,8 @@ export default function TablaCobrosPendientes({ lista, onCobrar, cobrandoContrat
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 text-center">{badgeMoraCobro(item)}</td>
                 <td className="whitespace-nowrap px-4 py-3">
-                  <div className="flex justify-end">
+                  <div className="flex justify-end gap-2">
+                    {botonRecordatorio(item)}
                     <button
                       type="button"
                       onClick={() => onCobrar?.(item)}
@@ -105,16 +130,19 @@ export default function TablaCobrosPendientes({ lista, onCobrar, cobrandoContrat
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold text-gray-900 dark:text-slate-100">${formatoMoneda(item.saldo_pendiente)}</span>
-              <button
-                type="button"
-                onClick={() => onCobrar?.(item)}
-                disabled={cobrandoContratoId === item.contrato_id}
-                aria-label={`Cobrar a ${item.inquilino_nombre}`}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
-              >
-                <HandCoins size={16} />
-                {cobrandoContratoId === item.contrato_id ? 'Abriendo...' : 'Cobrar'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {botonRecordatorio(item)}
+                <button
+                  type="button"
+                  onClick={() => onCobrar?.(item)}
+                  disabled={cobrandoContratoId === item.contrato_id}
+                  aria-label={`Cobrar a ${item.inquilino_nombre}`}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
+                >
+                  <HandCoins size={16} />
+                  {cobrandoContratoId === item.contrato_id ? 'Abriendo...' : 'Cobrar'}
+                </button>
+              </div>
             </div>
           </div>
         ))}

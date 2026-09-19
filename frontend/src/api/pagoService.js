@@ -39,6 +39,16 @@ export const getCobrosPendientes = async (filtros = {}) => {
   return response.data.data;
 };
 
+// Envía por email el recordatorio de vencimiento al inquilino del contrato.
+// Acepta periodo 'YYYY-MM' opcional (default: mes corriente en el backend).
+export const enviarRecordatorio = async (contratoId, periodo) => {
+  const response = await api.post(
+    `/pagos/recordatorio/${contratoId}`,
+    periodo ? { periodo } : {},
+  );
+  return response.data;
+};
+
 // Elimina un registro de pago en Flask
 export const deletePago = async (id) => {
   const response = await api.delete(`/pagos/${id}`);
