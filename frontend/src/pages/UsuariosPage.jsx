@@ -16,10 +16,9 @@ const valoresIniciales = { nombre: '', email: '', username: '', password: '', ro
 const PATRON_EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 const entradaClase =
-  'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none ' +
-  'focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-900 ' +
-  'dark:text-slate-100 dark:focus:ring-emerald-500/40';
-const etiquetaClase = 'mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300';
+  'w-full rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all [color-scheme:dark] ' +
+  'focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50';
+const etiquetaClase = 'mb-1 block text-sm font-medium text-slate-300';
 
 // YYYY-MM-DD (o ISO) -> DD/MM/YYYY sin desfase de zona horaria.
 const formatearFecha = (fecha) => {
@@ -32,17 +31,17 @@ const formatearFecha = (fecha) => {
 const claseInsigniaRol = (rol) => {
   const base = 'inline-block whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium';
   if (rol === 'ADMIN') {
-    return `${base} border-violet-300 bg-violet-100 text-violet-800 dark:border-violet-800/60 dark:bg-violet-950/60 dark:text-violet-300`;
+    return `${base} border-violet-500/20 bg-violet-500/10 text-violet-400`;
   }
-  return `${base} border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-400`;
+  return `${base} border-sky-500/20 bg-sky-500/10 text-sky-400`;
 };
 
 const claseInsigniaEstado = (activo) => {
   const base = 'inline-block whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium';
   if (activo) {
-    return `${base} border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-400`;
+    return `${base} border-emerald-500/20 bg-emerald-500/10 text-emerald-400`;
   }
-  return `${base} border-slate-300 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400`;
+  return `${base} border-slate-700/60 bg-slate-800/50 text-slate-400`;
 };
 
 export default function UsuariosPage() {
@@ -239,7 +238,7 @@ export default function UsuariosPage() {
           onClick={() => solicitarCambiarRol(usuario)}
           title={`Cambiar a ${usuario.rol === 'ADMIN' ? 'OPERADOR' : 'ADMIN'}`}
           aria-label={`Cambiar rol de ${usuario.username}`}
-          className={`${claseBase} text-violet-700 hover:bg-slate-200 dark:text-violet-300 dark:hover:bg-slate-800`}
+          className={`${claseBase} text-violet-400 transition-colors hover:bg-slate-800/60 hover:text-violet-300`}
         >
           <ShieldCheck size={16} />
           {!compacto && 'Rol'}
@@ -250,7 +249,7 @@ export default function UsuariosPage() {
           disabled={esPropia}
           title={usuario.activo ? 'Desactivar cuenta' : 'Activar cuenta'}
           aria-label={`${usuario.activo ? 'Desactivar' : 'Activar'} a ${usuario.username}`}
-          className={`${claseBase} text-amber-700 hover:bg-slate-200 disabled:cursor-not-allowed dark:text-amber-300 dark:hover:bg-slate-800`}
+          className={`${claseBase} text-amber-400 transition-colors hover:bg-slate-800/60 hover:text-amber-300 disabled:cursor-not-allowed`}
         >
           <Power size={16} />
           {!compacto && (usuario.activo ? 'Desactivar' : 'Activar')}
@@ -260,7 +259,7 @@ export default function UsuariosPage() {
           onClick={() => { setEditandoClave(usuario); setNuevaClave(''); setErrorClave(null); }}
           title="Asignar nueva clave"
           aria-label={`Asignar clave a ${usuario.username}`}
-          className={`${claseBase} text-gray-700 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800`}
+          className={`${claseBase} text-slate-300 transition-colors hover:bg-slate-800/60 hover:text-slate-100`}
         >
           <KeyRound size={16} />
           {!compacto && 'Clave'}
@@ -273,17 +272,17 @@ export default function UsuariosPage() {
     <div className="w-full max-w-none px-4 py-6 sm:px-6 lg:px-8">
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-100">
             Gestión de Personal / Usuarios
           </h1>
-          <p className="text-sm text-slate-500">
+          <p className="mt-1 text-sm text-slate-400">
             Mostrando {usuariosFiltrados.length} de {usuarios.length} usuarios
           </p>
         </div>
         <button
           type="button"
           onClick={() => { setFormulario(valoresIniciales); setErrorFormulario(null); setMostrarFormulario(true); }}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-700 dark:hover:bg-emerald-500"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500"
         >
           <Plus size={16} />
           Nuevo Usuario
@@ -291,54 +290,54 @@ export default function UsuariosPage() {
       </div>
 
       <div className="relative mb-4">
-        <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+        <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
         <input
           type="search"
           value={busqueda}
           onChange={(e) => setBusqueda(e.target.value)}
           placeholder="Buscar por nombre, usuario, correo o rol…"
           aria-label="Buscar usuarios"
-          className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-emerald-500/40"
+          className="w-full rounded-xl border border-slate-800 bg-slate-950/60 py-2 pl-9 pr-3 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all [color-scheme:dark] focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50"
         />
       </div>
 
       {error && (
-        <p role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+        <p role="alert" className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-300">
           {error}
         </p>
       )}
 
       {cargando ? (
-        <p className="text-sm text-slate-500">Cargando usuarios…</p>
+        <p className="text-sm text-slate-400">Cargando usuarios…</p>
       ) : (
         <>
-          <div className="hidden overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800/80 dark:bg-slate-900 md:block">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-100/80 text-xs uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-400">
-                  <th className="px-3 py-2.5 font-medium">Nombre completo</th>
-                  <th className="w-28 px-3 py-2.5 font-medium">Usuario</th>
-                  <th className="px-3 py-2.5 font-medium">Correo</th>
-                  <th className="w-28 px-3 py-2.5 font-medium">Rol</th>
-                  <th className="w-24 px-3 py-2.5 font-medium">Estado</th>
-                  <th className="w-28 px-3 py-2.5 font-medium">Fecha de alta</th>
-                  <th className="w-44 px-3 py-2.5 font-medium">Acciones</th>
+          <div className="hidden overflow-x-auto rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md md:block">
+            <table className="w-full divide-y divide-slate-800/40 text-left text-sm">
+              <thead className="bg-slate-950/40">
+                <tr className="border-b border-slate-800/80 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  <th className="px-3 py-2.5 font-semibold">Nombre completo</th>
+                  <th className="w-28 px-3 py-2.5 font-semibold">Usuario</th>
+                  <th className="px-3 py-2.5 font-semibold">Correo</th>
+                  <th className="w-28 px-3 py-2.5 font-semibold">Rol</th>
+                  <th className="w-24 px-3 py-2.5 font-semibold">Estado</th>
+                  <th className="w-28 px-3 py-2.5 font-semibold">Fecha de alta</th>
+                  <th className="w-44 px-3 py-2.5 font-semibold">Acciones</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-slate-800/40">
                 {usuariosFiltrados.map((usuario) => (
                   <tr
                     key={usuario.id}
-                    className="border-b border-slate-100 tabular-nums last:border-0 hover:bg-slate-50 dark:border-slate-800/60 dark:hover:bg-slate-800/40"
+                    className="border-b border-slate-800/40 text-slate-200 tabular-nums transition-colors last:border-0 hover:bg-slate-800/30"
                   >
-                    <td className="px-3 py-2.5 font-medium text-slate-900 dark:text-slate-100">{usuario.nombre}</td>
-                    <td className="px-3 py-2.5 text-slate-600 dark:text-slate-300">{usuario.username}</td>
-                    <td className="px-3 py-2.5 text-slate-600 dark:text-slate-300">{usuario.email ?? '-'}</td>
+                    <td className="px-3 py-2.5 font-medium text-slate-100">{usuario.nombre}</td>
+                    <td className="px-3 py-2.5 text-slate-300">{usuario.username}</td>
+                    <td className="px-3 py-2.5 text-slate-300">{usuario.email ?? '-'}</td>
                     <td className="px-3 py-2.5"><span className={claseInsigniaRol(usuario.rol)}>{usuario.rol}</span></td>
                     <td className="px-3 py-2.5">
                       <span className={claseInsigniaEstado(usuario.activo)}>{usuario.activo ? 'Activo' : 'Inactivo'}</span>
                     </td>
-                    <td className="px-3 py-2.5 text-slate-600 dark:text-slate-300">{formatearFecha(usuario.creado_en)}</td>
+                    <td className="px-3 py-2.5 text-slate-300">{formatearFecha(usuario.creado_en)}</td>
                     <td className="px-3 py-2.5">{botonesAccion(usuario, true)}</td>
                   </tr>
                 ))}
@@ -357,24 +356,24 @@ export default function UsuariosPage() {
             {usuariosFiltrados.map((usuario) => (
               <article
                 key={usuario.id}
-                className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800/80 dark:bg-slate-900"
+                className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-4 shadow-lg"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">{usuario.nombre}</p>
+                  <p className="truncate text-sm font-medium text-slate-100">{usuario.nombre}</p>
                   <span className={claseInsigniaEstado(usuario.activo)}>{usuario.activo ? 'Activo' : 'Inactivo'}</span>
                 </div>
-                <p className="mt-0.5 text-xs text-slate-500">@{usuario.username} · {usuario.email ?? '-'}</p>
+                <p className="mt-0.5 text-xs text-slate-400">@{usuario.username} · {usuario.email ?? '-'}</p>
                 <div className="mt-2 flex items-center justify-between gap-2">
                   <span className={claseInsigniaRol(usuario.rol)}>{usuario.rol}</span>
-                  <span className="text-xs tabular-nums text-slate-500">Alta: {formatearFecha(usuario.creado_en)}</span>
+                  <span className="text-xs tabular-nums text-slate-400">Alta: {formatearFecha(usuario.creado_en)}</span>
                 </div>
-                <div className="mt-2 border-t border-slate-100 pt-2 dark:border-slate-800/60">
+                <div className="mt-2 border-t border-slate-800/60 pt-2">
                   {botonesAccion(usuario)}
                 </div>
               </article>
             ))}
             {usuariosFiltrados.length === 0 && (
-              <p className="rounded-xl border border-slate-200 bg-white p-4 text-center text-sm text-slate-500 dark:border-slate-800/80 dark:bg-slate-900">
+              <p className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-4 text-center text-sm text-slate-500">
                 Sin usuarios para mostrar.
               </p>
             )}
@@ -387,25 +386,25 @@ export default function UsuariosPage() {
           role="dialog"
           aria-modal="true"
           aria-label="Nuevo usuario"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
           onClick={(e) => { if (e.target === e.currentTarget) solicitarCerrarCreacion(); }}
         >
           <form
             onSubmit={manejarCrear}
-            className="relative w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800/80 dark:bg-slate-900"
+            className="relative max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-800/90 bg-slate-900/95 p-6 text-slate-100 shadow-2xl backdrop-blur-xl [scrollbar-width:thin] [scrollbar-color:var(--color-slate-700)_transparent]"
           >
             <button
               type="button"
               onClick={solicitarCerrarCreacion}
               title="Cerrar"
               aria-label="Cerrar formulario"
-              className="absolute right-3 top-3 rounded p-1 text-gray-400 hover:bg-slate-200 hover:text-slate-600 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-300"
+              className="absolute right-3 top-3 rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-800/60 hover:text-slate-100"
             >
               <X size={18} />
             </button>
-            <p className="mb-4 text-base font-semibold text-slate-900 dark:text-slate-100">Nuevo Usuario</p>
+            <p className="mb-4 text-base font-semibold text-slate-100">Nuevo Usuario</p>
             {errorFormulario && (
-              <p role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+              <p role="alert" className="mb-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-300">
                 {errorFormulario}
               </p>
             )}
@@ -425,7 +424,7 @@ export default function UsuariosPage() {
             <button
               type="submit"
               disabled={guardando}
-              className="w-full rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60 dark:hover:bg-emerald-500"
+              className="w-full rounded-xl bg-emerald-600 px-3 py-2 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {guardando ? 'Creando…' : 'Crear usuario'}
             </button>
@@ -472,17 +471,17 @@ export default function UsuariosPage() {
           role="dialog"
           aria-modal="true"
           aria-label="Asignar nueva clave"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
           onClick={(e) => { if (e.target === e.currentTarget) solicitarCerrarClave(); }}
         >
           <form
             onSubmit={manejarResetClave}
-            className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800/80 dark:bg-slate-900"
+            className="max-h-[90vh] w-full max-w-sm overflow-y-auto rounded-2xl border border-slate-800/90 bg-slate-900/95 p-6 text-slate-100 shadow-2xl backdrop-blur-xl [scrollbar-width:thin] [scrollbar-color:var(--color-slate-700)_transparent]"
           >
-            <p className="mb-1 text-base font-semibold text-slate-900 dark:text-slate-100">Asignar nueva clave</p>
-            <p className="mb-4 text-sm text-slate-500">Empleado: {editandoClave.nombre} (@{editandoClave.username})</p>
+            <p className="mb-1 text-base font-semibold text-slate-100">Asignar nueva clave</p>
+            <p className="mb-4 text-sm text-slate-400">Empleado: {editandoClave.nombre} (@{editandoClave.username})</p>
             {errorClave && (
-              <p role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+              <p role="alert" className="mb-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-300">
                 {errorClave}
               </p>
             )}
@@ -497,18 +496,18 @@ export default function UsuariosPage() {
               className={entradaClase}
               wrapperClassName="mb-4"
             />
-            <div className="flex justify-end gap-2">
+            <div className="flex justify-end gap-3">
               <button
                 type="button"
                 onClick={solicitarCerrarClave}
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                className="rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={guardandoClave}
-                className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60 dark:hover:bg-emerald-500"
+                className="rounded-xl bg-emerald-600 px-3 py-2 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {guardandoClave ? 'Guardando…' : 'Asignar clave'}
               </button>
