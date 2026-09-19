@@ -63,6 +63,7 @@ export default function PagosPage() {
   const [cargandoPendientes, setCargandoPendientes] = useState(true);
   const [errorPendientes, setErrorPendientes] = useState(null);
   const [busquedaPendiente, setBusquedaPendiente] = useState('');
+  const [filtroEstadoCobro, setFiltroEstadoCobro] = useState('todos');
   const [cobrandoContratoId, setCobrandoContratoId] = useState(null);
   const [enviandoRecordatorioId, setEnviandoRecordatorioId] = useState(null);
   const [avisoCobro, setAvisoCobro] = useState(null);
@@ -175,15 +176,36 @@ export default function PagosPage() {
     setFiltroEstadoPago('todos');
   };
 
-  // Búsqueda local sobre la bandeja de pendientes (nombre, teléfono, dirección).
+  // Clasificación por mora con los campos reales del backend: en mora si
+  // hay días de retraso o recargo estimado; en caso contrario, al día.
+  const estaEnMoraCobro = (item) =>
+    (Number(item.dias_retraso) || 0) > 0 || (Number(item.interes_mora_estimado) || 0) > 0;
+
+  // Búsqueda local sobre la bandeja de pendientes (nombre, teléfono, dirección)
+  // encadenada con el filtro por estado de mora. Todo en memoria, sin backend.
   const pendientesFiltrados = useMemo(() => {
     const termino = busquedaPendiente.trim().toLowerCase();
-    if (!termino) return pendientes;
-    return pendientes.filter((item) =>
-      [item.inquilino_nombre, item.inquilino_telefono, item.propiedad_direccion, String(item.contrato_id)]
-        .some((campo) => String(campo ?? '').toLowerCase().includes(termino))
-    );
-  }, [pendientes, busquedaPendiente]);
+    return pendientes.filter((item) => {
+      const cumpleTexto = !termino || [item.inquilino_nombre, item.inquilino_telefono, item.propiedad_direccion, String(item.contrato_id)]
+        .some((campo) => String(campo ?? '').toLowerCase().includes(termino));
+      if (filtroEstadoCobro === 'al_dia') return cumpleTexto && !estaEnMoraCobro(item);
+      if (filtroEstadoCobro === 'en_mora') return cumpleTexto && estaEnMoraCobro(item);
+      return cumpleTexto;
+    });
+  }, [pendientes, busquedaPendiente, filtroEstadoCobro]);
+
+  const conteoMoraCobros = useMemo(() => {
+    const enMora = pendientes.filter(estaEnMoraCobro).length;
+    return { enMora, alDia: pendientes.length - enMora };
+  }, [pendientes]);
+
+  const filtrosCobroActivos =
+    busquedaPendiente.trim() !== '' || filtroEstadoCobro !== 'todos';
+
+  const limpiarFiltrosCobros = () => {
+    setBusquedaPendiente('');
+    setFiltroEstadoCobro('todos');
+  };
 
   const actualizarCampo = (campo) => (evento) => {
     let valor = evento.target.value;
@@ -572,13 +594,33 @@ export default function PagosPage() {
                       className="w-full rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 py-2 pl-10 pr-4 text-sm shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:focus:ring-emerald-500/40"
                     />
                   </div>
-                  {busquedaPendiente.trim() !== '' && (
+                  <div role="group" aria-label="Filtrar por estado de mora" className="inline-flex rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 p-1 shadow-sm">
+                    {[
+                      { valor: 'todos', etiqueta: 'Todos' },
+                      { valor: 'al_dia', etiqueta: 'Al día', punto: 'bg-emerald-500' },
+                      { valor: 'en_mora', etiqueta: 'En mora', punto: 'bg-rose-500' },
+                    ].map((opcion) => (
+                      <button
+                        key={opcion.valor}
+                        type="button"
+                        aria-pressed={filtroEstadoCobro === opcion.valor}
+                        onClick={() => setFiltroEstadoCobro(opcion.valor)}
+                        className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${filtroEstadoCobro === opcion.valor ? 'bg-emerald-600 text-white shadow-sm' : 'text-gray-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/40'}`}
+                      >
+                        {opcion.punto && <span aria-hidden="true" className={`h-2 w-2 rounded-full ${opcion.punto}`} />}
+                        {opcion.etiqueta}
+                        {opcion.valor === 'al_dia' && <span className="tabular-nums opacity-80">({conteoMoraCobros.alDia})</span>}
+                        {opcion.valor === 'en_mora' && <span className="tabular-nums opacity-80">({conteoMoraCobros.enMora})</span>}
+                      </button>
+                    ))}
+                  </div>
+                  {filtrosCobroActivos && (
                     <button
                       type="button"
-                      onClick={() => setBusquedaPendiente('')}
+                      onClick={limpiarFiltrosCobros}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-medium text-gray-700 dark:text-slate-300 shadow-sm hover:bg-slate-100 dark:hover:bg-slate-800/40 transition-colors"
                     >
-                      <X size={16} /> Limpiar búsqueda
+                      <X size={16} /> Limpiar filtros
                     </button>
                   )}
                 </div>
@@ -588,7 +630,26 @@ export default function PagosPage() {
                 </p>
 
                 {pendientesFiltrados.length === 0 ? (
-                  <p>{busquedaPendiente.trim() !== '' ? 'No se encontraron cobros con la búsqueda aplicada.' : `Sin saldos pendientes en ${periodoLegible(periodoActual)}. Todos los contratos activos están al día.`}</p>
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 p-6 text-center shadow-sm">
+                    <p className="text-sm text-gray-600 dark:text-slate-300">
+                      {!filtrosCobroActivos
+                        ? `Sin saldos pendientes en ${periodoLegible(periodoActual)}. Todos los contratos activos están al día.`
+                        : filtroEstadoCobro === 'en_mora' && busquedaPendiente.trim() === ''
+                          ? 'No hay cobros en mora para el período seleccionado.'
+                          : filtroEstadoCobro === 'al_dia' && busquedaPendiente.trim() === ''
+                            ? 'No hay cobros al día para el período seleccionado.'
+                            : 'No se encontraron cobros con los filtros aplicados.'}
+                    </p>
+                    {filtrosCobroActivos && (
+                      <button
+                        type="button"
+                        onClick={limpiarFiltrosCobros}
+                        className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-emerald-500"
+                      >
+                        Restablecer filtros
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <TablaCobrosPendientes
                     lista={pendientesFiltrados}
