@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { Building2, Users, FileText, Banknote, LayoutDashboard, LogOut, Moon, ShieldCheck, Sun, Wallet } from 'lucide-react';
+import { Building2, Users, FileText, Banknote, LayoutDashboard, LogOut, ShieldCheck, Wallet } from 'lucide-react';
 import ConfirmModal from './ConfirmModal.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
-import { useTheme } from '../context/ThemeContext.jsx';
 
 const enlaces = [
   { ruta: '/', etiqueta: 'Panel', icono: LayoutDashboard },
@@ -21,10 +20,8 @@ const claseEnlace = ({ isActive }) =>
   }`;
 
 export default function Layout() {
-  const { theme, toggleTheme } = useTheme();
   const { usuario, logout, isAdmin } = useAuth();
   const navigate = useNavigate();
-  const esOscuro = theme === 'dark';
   const [mostrarConfirmarSalida, setMostrarConfirmarSalida] = useState(false);
 
   const cerrarSesion = () => {
@@ -72,16 +69,6 @@ export default function Layout() {
           >
             <LogOut size={18} />
             Cerrar Sesión
-          </button>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            title={esOscuro ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
-            aria-label={esOscuro ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
-            className="flex items-center gap-2.5 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:border-slate-800 dark:text-slate-400 dark:hover:bg-slate-900 dark:hover:text-slate-200"
-          >
-            {esOscuro ? <Sun size={18} /> : <Moon size={18} />}
-            {esOscuro ? 'Modo claro' : 'Modo oscuro'}
           </button>
         </div>
       </nav>
