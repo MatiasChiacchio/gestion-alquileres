@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CalendarDays, History, Search, X } from 'lucide-react';
 import { getContratos, getEstadoSaldo } from '../api/contratoService';
@@ -47,6 +47,13 @@ export default function PagosPage() {
   const [error, setError] = useState(null);
   const [alerta, setAlerta] = useState(null);
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
+  // Pulso de scroll: se incrementa en cada "Cobrar" para llevar el
+  // formulario a la vista incluso si ya estaba abierto (sin transición
+  // false→true el efecto por mostrarFormulario solo no se redispara).
+  const [pulsoScrollCobro, setPulsoScrollCobro] = useState(0);
+  // El formulario vive al tope de la vista y el scroll real ocurre en el
+  // <main> del Layout (window no scrollea): esta ref lo lleva a la vista.
+  const referenciaFormulario = useRef(null);
   const [formulario, setFormulario] = useState(valoresIniciales);
   const [guardando, setGuardando] = useState(false);
   const [errorFormulario, setErrorFormulario] = useState(null);
@@ -64,7 +71,6 @@ export default function PagosPage() {
   const [errorPendientes, setErrorPendientes] = useState(null);
   const [busquedaPendiente, setBusquedaPendiente] = useState('');
   const [filtroEstadoCobro, setFiltroEstadoCobro] = useState('todos');
-  const [cobrandoContratoId, setCobrandoContratoId] = useState(null);
   const [enviandoRecordatorioId, setEnviandoRecordatorioId] = useState(null);
   const [avisoCobro, setAvisoCobro] = useState(null);
 
@@ -253,24 +259,34 @@ export default function PagosPage() {
     else setDescartePendiente(true);
   };
 
-  // Acción "Cobrar": precarga contrato/inquilino/montos del período y abre
+  // Acción "Cobrar": precarga contrato/período/saldo de la fila y abre
   // el registro con el cálculo exacto RF05 (canon, saldo, mora estimada).
+  // El scroll se resuelve en un efecto post-commit (no window.scrollTo):
+  // el contenedor con scroll es el <main> del Layout.
   const iniciarCobro = (item) => {
-    setCobrandoContratoId(item.contrato_id);
+    if (!item || item.contrato_id === null || item.contrato_id === undefined) return;
+    const periodoCobro = String(item.periodo ?? periodoActual).trim() || periodoActual;
     setFormulario({
       contrato_id: String(item.contrato_id),
       monto: String(item.saldo_pendiente ?? ''),
       fecha_pago: fechaHoy(),
       medio_pago: '',
-      periodo: periodoActual,
+      periodo: periodoCobro,
     });
     setErrores({});
     setErrorFormulario(null);
-    consultarSaldo(item.contrato_id, periodoActual);
+    consultarSaldo(item.contrato_id, periodoCobro);
     setMostrarFormulario(true);
-    setCobrandoContratoId(null);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setPulsoScrollCobro((n) => n + 1);
   };
+
+  // Lleva el formulario a la vista en cada "Cobrar", esté o no abierto.
+  // scrollIntoView atraviesa todos los ancestros con scroll (<main>).
+  useEffect(() => {
+    if (mostrarFormulario) {
+      referenciaFormulario.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [mostrarFormulario, pulsoScrollCobro]);
 
   // Acción "Recordar": envía el recordatorio de vencimiento por email
   // al inquilino del contrato para el período en bandeja. Solo lectura
@@ -380,6 +396,7 @@ export default function PagosPage() {
 
       {mostrarFormulario && (
         <form
+          ref={referenciaFormulario}
           onSubmit={manejarEnvio}
           className="mt-4 grid max-w-md gap-3 rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 p-4 text-sm text-slate-800 dark:text-slate-200 shadow-sm"
         >
@@ -470,7 +487,7 @@ export default function PagosPage() {
                 <div className="flex items-baseline justify-between gap-2">
                   <dt className="text-slate-600 dark:text-slate-400">Ya pagado</dt>
                   <dd className="m-0 font-medium tabular-nums text-emerald-600 dark:text-emerald-400">
-                    −${formatCurrency(saldoVisible.total_abonado)}
+                    −{formatCurrency(saldoVisible.total_abonado)}
                   </dd>
                 </div>
                 <div className="flex items-baseline justify-between gap-2 border-t border-slate-200 dark:border-slate-700/50 pt-1.5">
@@ -482,7 +499,7 @@ export default function PagosPage() {
                   <dd className="m-0 tabular-nums">
                     {Number(saldoVisible.dias_retraso) > 0 && Number(saldoVisible.interes_estimado) > 0 ? (
                       <span className="font-medium text-rose-600 dark:text-rose-400">
-                        +${formatCurrency(saldoVisible.interes_estimado)}{' '}
+                        +{formatCurrency(saldoVisible.interes_estimado)}{' '}
                         <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
                           ({saldoVisible.dias_retraso} d · {saldoVisible.porcentaje_mora_diaria ?? 0}% diario)
                         </span>
@@ -654,7 +671,6 @@ export default function PagosPage() {
                   <TablaCobrosPendientes
                     lista={pendientesFiltrados}
                     onCobrar={iniciarCobro}
-                    cobrandoContratoId={cobrandoContratoId}
                     onRecordatorio={enviarRecordatorioCobro}
                     enviandoRecordatorioId={enviandoRecordatorioId}
                   />
