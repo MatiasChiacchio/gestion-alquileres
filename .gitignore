@@ -261,3 +261,14 @@ repomix-output.*
 
 # Logs de backend
 backend/logs/
+
+# ==========================================
+# Certificados SSL / Claves TLS
+# ==========================================
+*.pem
+*.crt
+*.key
+certs/
+backend/certs/
+**/certs/
+*.ca
