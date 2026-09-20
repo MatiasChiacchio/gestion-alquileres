@@ -14,6 +14,8 @@ from app.models.usuario import Usuario
 HORAS_VIGENCIA_TOKEN = 12
 MINUTOS_VIGENCIA_RECUPERACION = 15
 PROPOSITO_RECUPERACION = "recuperacion-clave"
+PROPOSITO_RECIBO = "recibo-pago"
+DIAS_VIGENCIA_RECIBO = 365
 LONGITUD_MINIMA_CLAVE = 6
 LONGITUD_MINIMA_CLAVE_ADMIN = 12
 PATRON_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -97,6 +99,48 @@ def verificar_token_recuperacion(token: str) -> Usuario | None:
     if datos.get("token_version") != (usuario.token_version or 1):
         return None
     return usuario
+
+
+def generar_token_recibo(pago_id: int) -> str:
+    """Genera un token firmado de un solo propósito para compartir un recibo.
+
+    Alcance mínimo: solo identifica el pago (sin usuario ni privilegios), por
+    lo que puede viajar en un enlace de WhatsApp sin exponer la sesión (nunca
+    compartir el JWT de sesión en una URL: otorga acceso total por 12 horas).
+    No se ata a token_version para que el enlace sobreviva a cambios de
+    clave; la revocación es la anulación del pago (el token deja de
+    resolver y la ruta responde 404).
+    """
+    try:
+        identificador = int(pago_id)
+    except (TypeError, ValueError):
+        raise ValueError("El id de pago debe ser un entero.")
+    datos = {
+        "proposito": PROPOSITO_RECIBO,
+        "pago_id": identificador,
+        "exp": datetime.utcnow() + timedelta(days=DIAS_VIGENCIA_RECIBO),
+    }
+    return jwt.encode(datos, current_app.config["SECRET_KEY"], algorithm="HS256")
+
+
+def verificar_token_recibo(token: str) -> int | None:
+    """Valida firma, propósito y expiración del token de recibo.
+
+    Retorna el id del pago o None. No consulta la BD: la existencia del pago
+    la verifica la ruta (pago anulado → 404, revocando el enlace).
+    """
+    if not token or not isinstance(token, str):
+        return None
+    try:
+        datos = jwt.decode(token.strip(), current_app.config["SECRET_KEY"], algorithms=["HS256"])
+    except jwt.PyJWTError:
+        return None
+    if datos.get("proposito") != PROPOSITO_RECIBO:
+        return None
+    try:
+        return int(datos.get("pago_id"))
+    except (TypeError, ValueError):
+        return None
 
 
 def restablecer_clave(usuario: Usuario, nueva_clave: str) -> Usuario:

@@ -3,10 +3,10 @@
 Delega toda la persistencia a pago_service; prohibido usar
 db/session en esta capa. Serializa con .to_dict().
 """
-from flask import Blueprint, jsonify, request, send_file
+from flask import Blueprint, jsonify, request, send_file, url_for
 
-from app.services import email_service, pago_service, pdf_service
-from app.utils.auth import jwt_required, roles_required
+from app.services import auth_service, email_service, pago_service, pdf_service
+from app.utils.auth import jwt_required, obtener_usuario_autenticado, roles_required
 
 pago_bp = Blueprint("pagos", __name__, url_prefix="/api/pagos")
 
@@ -112,10 +112,48 @@ def enviar_recordatorio(contrato_id: int):
         return jsonify({"success": False, "error": str(exc)}), 502
 
 
-@pago_bp.route("/<int:pago_id>/recibo", methods=["GET"])
+@pago_bp.route("/<int:pago_id>/recibo-token", methods=["GET"])
 @jwt_required
+def generar_enlace_recibo(pago_id: int):
+    """Emite el token firmado y la URL pública del recibo para compartir.
+
+    La URL es absoluta (respeta X-Forwarded-Proto tras el proxy de Render) y
+    solo expone ese comprobante: no otorga acceso al resto de la API.
+    """
+    try:
+        pago_service.obtener_pago_por_id(pago_id)
+        token = auth_service.generar_token_recibo(pago_id)
+        esquema = (
+            (request.headers.get("X-Forwarded-Proto") or request.scheme or "https")
+            .split(",")[0]
+            .strip()
+            or "https"
+        )
+        ruta = url_for("pagos.descargar_recibo", pago_id=pago_id)
+        url = f"{esquema}://{request.host}{ruta}?token={token}"
+        return jsonify({"data": {"token": token, "url": url}}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@pago_bp.route("/<int:pago_id>/recibo", methods=["GET"])
 def descargar_recibo(pago_id: int):
-    """Retorna el recibo PDF del pago para previsualización inline."""
+    """Retorna el recibo PDF del pago para previsualización inline.
+
+    Doble vía de acceso: sesión interna (header Authorization, usada por el
+    botón Ver/Descargar del sistema) o enlace compartido con token firmado de
+    un solo propósito (?token=, emitido por GET /<id>/recibo-token). Sin
+    credenciales → 401; token válido de otro pago → 403; pago
+    inexistente/anulado → 404 (la anulación revoca el enlace).
+    """
+    usuario, _ = obtener_usuario_autenticado()
+    if usuario is None:
+        token = (request.args.get("token") or "").strip()
+        pago_autorizado = auth_service.verificar_token_recibo(token)
+        if pago_autorizado is None:
+            return jsonify({"error": "Falta el token de autenticación."}), 401
+        if int(pago_autorizado) != int(pago_id):
+            return jsonify({"error": "El enlace no corresponde a este recibo."}), 403
     try:
         pago = pago_service.obtener_pago_por_id(pago_id)
         buffer = pdf_service.generar_recibo_pdf_bytes(pago)

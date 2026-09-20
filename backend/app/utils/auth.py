@@ -15,6 +15,35 @@ def _cargar_usuario_actual(usuario_id) -> Usuario | None:
         return None
 
 
+def obtener_usuario_autenticado():
+    """Valida el encabezado Authorization con las mismas reglas que jwt_required.
+
+    Retorna (usuario, None) con la sesión válida o (None, (mensaje, código))
+    si falta/es inválido/expiró/fue revocado o la cuenta está deshabilitada.
+    No responde por sí misma: permite rutas con autenticación alternativa
+    (ej. token firmado de un solo propósito en la query string). No toca
+    flask.g; la ruta decide si exponerlo.
+    """
+    encabezado = request.headers.get("Authorization", "")
+    partes = encabezado.split()
+    if len(partes) != 2 or partes[0].lower() != "bearer" or not partes[1]:
+        return None, ("Falta el token de autenticación.", 401)
+    try:
+        datos = jwt.decode(partes[1], current_app.config["SECRET_KEY"], algorithms=["HS256"])
+    except jwt.ExpiredSignatureError:
+        return None, ("El token expiró. Inicie sesión nuevamente.", 401)
+    except jwt.InvalidTokenError:
+        return None, ("Token inválido.", 401)
+    usuario = _cargar_usuario_actual(datos.get("sub"))
+    if usuario is None:
+        return None, ("Token inválido.", 401)
+    if datos.get("token_version") != (usuario.token_version or 1):
+        return None, ("Token inválido.", 401)
+    if not usuario.activo:
+        return None, ("Cuenta deshabilitada. Contacte al administrador.", 403)
+    return usuario, None
+
+
 def jwt_required(vista):
     """Exige 'Authorization: Bearer <token>' válido, vigente y no revocado.
 
@@ -27,23 +56,10 @@ def jwt_required(vista):
     def envoltura(*args, **kwargs):
         if request.method == "OPTIONS":
             return vista(*args, **kwargs)
-        encabezado = request.headers.get("Authorization", "")
-        partes = encabezado.split()
-        if len(partes) != 2 or partes[0].lower() != "bearer" or not partes[1]:
-            return jsonify({"error": "Falta el token de autenticación."}), 401
-        try:
-            datos = jwt.decode(partes[1], current_app.config["SECRET_KEY"], algorithms=["HS256"])
-        except jwt.ExpiredSignatureError:
-            return jsonify({"error": "El token expiró. Inicie sesión nuevamente."}), 401
-        except jwt.InvalidTokenError:
-            return jsonify({"error": "Token inválido."}), 401
-        usuario = _cargar_usuario_actual(datos.get("sub"))
-        if usuario is None:
-            return jsonify({"error": "Token inválido."}), 401
-        if datos.get("token_version") != (usuario.token_version or 1):
-            return jsonify({"error": "Token inválido."}), 401
-        if not usuario.activo:
-            return jsonify({"error": "Cuenta deshabilitada. Contacte al administrador."}), 403
+        usuario, error = obtener_usuario_autenticado()
+        if error is not None:
+            mensaje, codigo = error
+            return jsonify({"error": mensaje}), codigo
         g.usuario_id = usuario.id
         g.usuario_actual = usuario
         return vista(*args, **kwargs)

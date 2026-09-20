@@ -49,6 +49,13 @@ export const enviarRecordatorio = async (contratoId, periodo) => {
   return response.data;
 };
 
+// Obtiene el enlace público firmado del recibo para compartir por WhatsApp.
+// Retorna { token, url }; la URL solo expone ese comprobante (sin sesión).
+export const obtenerEnlaceRecibo = async (id) => {
+  const response = await api.get(`/pagos/${id}/recibo-token`);
+  return response.data.data;
+};
+
 // Elimina un registro de pago en Flask
 export const deletePago = async (id) => {
   const response = await api.delete(`/pagos/${id}`);

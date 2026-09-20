@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react';
 import { FileText, MessageCircle, X } from 'lucide-react';
 import api from '../api/client';
+import { obtenerEnlaceRecibo } from '../api/pagoService';
 import {
   formatearFecha,
   medioLegible,
@@ -14,15 +16,28 @@ import { formatearDireccionCompleta } from '../utils/propiedades.js';
 // compartir por WhatsApp y descarga del PDF oficial del backend.
 export default function ModalComprobante({ pago, inquilino, propiedad, onClose }) {
   const telefonoNormalizado = normalizarTelefonoAR(inquilino?.telefono);
-  const baseBackend = String(api.defaults?.baseURL ?? '/api').replace(/\/$/, '');
-  const reciboUrl = `${baseBackend}/pagos/${pago.id}/recibo`;
+  // Enlace público firmado (token de un solo propósito): el inquilino lo abre
+  // en el navegador del celular sin iniciar sesión. Se genera al abrir el modal.
+  const [enlaceRecibo, setEnlaceRecibo] = useState(null);
+  const [errorEnlace, setErrorEnlace] = useState(false);
+
+  useEffect(() => {
+    let activo = true;
+    setEnlaceRecibo(null);
+    setErrorEnlace(false);
+    obtenerEnlaceRecibo(pago.id)
+      .then((datos) => { if (activo) setEnlaceRecibo(datos?.url ?? null); })
+      .catch(() => { if (activo) setErrorEnlace(true); });
+    return () => { activo = false; };
+  }, [pago.id]);
+
   const mensajeWhatsApp =
     `Hola ${inquilino?.nombre ?? `Contrato #${pago.contrato_id}`}, confirmamos la recepción de tu pago de ` +
     `$${formatoMonedaRecibo(pago.monto)} correspondiente al período ${periodoLegibleRecibo(pago.periodo)}.\n\n` +
-    `Puedes ver y descargar tu recibo oficial en el siguiente enlace:\n${reciboUrl}\n\n¡Muchas gracias!`;
+    `Puedes ver y descargar tu recibo oficial en el siguiente enlace:\n${enlaceRecibo}\n\n¡Muchas gracias!`;
 
   const compartirWhatsApp = () => {
-    if (!telefonoNormalizado) return;
+    if (!telefonoNormalizado || !enlaceRecibo) return;
     window.open(`https://wa.me/${telefonoNormalizado}?text=${encodeURIComponent(mensajeWhatsApp)}`, '_blank');
   };
 
@@ -93,13 +108,19 @@ export default function ModalComprobante({ pago, inquilino, propiedad, onClose }
         {!telefonoNormalizado && (
           <p className="mt-3 text-sm text-amber-400">Sin teléfono registrado: no se puede compartir por WhatsApp.</p>
         )}
+        {telefonoNormalizado && !enlaceRecibo && !errorEnlace && (
+          <p className="mt-3 text-sm text-slate-400">Generando el enlace del recibo…</p>
+        )}
+        {telefonoNormalizado && errorEnlace && (
+          <p className="mt-3 text-sm text-amber-400">No se pudo generar el enlace del recibo. Intentá de nuevo.</p>
+        )}
 
         <div className="mt-4 space-y-2">
           <button
             type="button"
             onClick={compartirWhatsApp}
-            disabled={!telefonoNormalizado}
-            title={telefonoNormalizado ? 'Enviar por WhatsApp' : 'Sin teléfono registrado'}
+            disabled={!telefonoNormalizado || !enlaceRecibo}
+            title={!telefonoNormalizado ? 'Sin teléfono registrado' : (!enlaceRecibo ? 'Generando el enlace del recibo…' : 'Enviar por WhatsApp')}
             className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <MessageCircle size={16} /> Enviar por WhatsApp
