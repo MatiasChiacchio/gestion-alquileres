@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { Building2, Users, FileText, Banknote, LayoutDashboard, LogOut, ShieldCheck, Wallet } from 'lucide-react';
+import { Building2, Users, FileText, Banknote, LayoutDashboard, LogOut, Menu, ShieldCheck, Wallet, X } from 'lucide-react';
 import ConfirmModal from './ConfirmModal.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
@@ -23,58 +23,147 @@ export default function Layout() {
   const { usuario, logout, isAdmin } = useAuth();
   const navigate = useNavigate();
   const [mostrarConfirmarSalida, setMostrarConfirmarSalida] = useState(false);
+  const [menuMovilAbierto, setMenuMovilAbierto] = useState(false);
+
+  const cerrarMenuMovil = () => setMenuMovilAbierto(false);
+
+  // El drawer móvil se cierra con Escape.
+  useEffect(() => {
+    if (!menuMovilAbierto) return undefined;
+    const manejarTecla = (evento) => {
+      if (evento.key === 'Escape') setMenuMovilAbierto(false);
+    };
+    document.addEventListener('keydown', manejarTecla);
+    return () => document.removeEventListener('keydown', manejarTecla);
+  }, [menuMovilAbierto]);
 
   const cerrarSesion = () => {
     setMostrarConfirmarSalida(false);
+    setMenuMovilAbierto(false);
     logout();
     navigate('/login', { replace: true });
   };
-  return (
-    <div className="flex h-screen w-full overflow-hidden bg-slate-950 text-slate-100" style={{ fontFamily: 'sans-serif', textAlign: 'left' }}>
-      <nav
-        className="flex h-full w-56 flex-shrink-0 flex-col overflow-y-auto border-r border-slate-800/80 bg-slate-900/60 p-5 backdrop-blur-xl"
-      >
-        <div className="mb-6 flex items-center gap-2.5">
-          <span className="rounded-xl border border-emerald-500/30 bg-emerald-600/20 p-2">
-            <Wallet size={20} className="text-emerald-400" />
-          </span>
-          <div>
-            <p className="m-0 text-sm font-semibold tracking-tight text-slate-100">Alquileres</p>
-            <p className="text-xs text-slate-500">Gestión · MVP</p>
-          </div>
+
+  const inicialUsuario = String(usuario?.nombre ?? '?').trim().charAt(0).toUpperCase() || '?';
+
+  // Contenido compartido: en móvil `alNavegar` cierra el drawer.
+  const contenidoBarra = (alNavegar, mostrarCerrar = false) => (
+    <>
+      <div className="mb-6 flex items-center gap-2.5">
+        <span className="rounded-xl border border-emerald-500/30 bg-emerald-600/20 p-2">
+          <Wallet size={20} className="text-emerald-400" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="m-0 text-sm font-semibold tracking-tight text-slate-100">Alquileres</p>
+          <p className="text-xs text-slate-500">Gestión · MVP</p>
         </div>
-        <div className="flex flex-col gap-1">
-          {enlaces.map(({ ruta, etiqueta, icono: Icono }) => (
-            <NavLink key={ruta} to={ruta} end={ruta === '/'} className={claseEnlace}>
-              <Icono size={18} />
-              {etiqueta}
-            </NavLink>
-          ))}
-          {isAdmin && (
-            <NavLink to="/usuarios" className={claseEnlace}>
-              <ShieldCheck size={18} />
-              Usuarios
-            </NavLink>
-          )}
-        </div>
-        <div className="mt-auto flex flex-col gap-1 border-t border-slate-800/80 pt-4">
-          <p className="truncate px-3 text-xs text-slate-500" title={usuario?.nombre ?? ''}>
-            {usuario?.nombre ?? 'Sesión iniciada'}
-          </p>
+        {mostrarCerrar && (
           <button
             type="button"
-            onClick={() => setMostrarConfirmarSalida(true)}
-            title="Cerrar sesión"
-            className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-slate-400 transition-all hover:bg-slate-800/40 hover:text-slate-100"
+            onClick={alNavegar}
+            aria-label="Cerrar menú"
+            title="Cerrar menú"
+            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-800/60 hover:text-slate-100"
           >
-            <LogOut size={18} />
-            Cerrar Sesión
+            <X size={18} />
           </button>
-        </div>
+        )}
+      </div>
+      <div className="flex flex-col gap-1">
+        {enlaces.map(({ ruta, etiqueta, icono: Icono }) => (
+          <NavLink key={ruta} to={ruta} end={ruta === '/'} onClick={alNavegar} className={claseEnlace}>
+            <Icono size={18} />
+            {etiqueta}
+          </NavLink>
+        ))}
+        {isAdmin && (
+          <NavLink to="/usuarios" onClick={alNavegar} className={claseEnlace}>
+            <ShieldCheck size={18} />
+            Usuarios
+          </NavLink>
+        )}
+      </div>
+      <div className="mt-auto flex flex-col gap-1 border-t border-slate-800/80 pt-4">
+        <p className="truncate px-3 text-xs text-slate-500" title={usuario?.nombre ?? ''}>
+          {usuario?.nombre ?? 'Sesión iniciada'}
+        </p>
+        <button
+          type="button"
+          onClick={() => setMostrarConfirmarSalida(true)}
+          title="Cerrar sesión"
+          className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-slate-400 transition-all hover:bg-slate-800/40 hover:text-slate-100"
+        >
+          <LogOut size={18} />
+          Cerrar Sesión
+        </button>
+      </div>
+    </>
+  );
+
+  return (
+    <div className="flex h-screen w-full overflow-hidden bg-slate-950 text-slate-100" style={{ fontFamily: 'sans-serif', textAlign: 'left' }}>
+      {/* Barra lateral estática: solo md en adelante */}
+      <nav
+        aria-label="Navegación principal"
+        className="hidden h-full w-56 flex-shrink-0 flex-col overflow-y-auto border-r border-slate-800/80 bg-slate-900/60 p-5 backdrop-blur-xl md:flex"
+      >
+        {contenidoBarra(undefined)}
       </nav>
-      <main className="h-full min-w-0 flex-1 overflow-y-auto bg-slate-950 text-slate-100">
-        <Outlet />
-      </main>
+
+      {/* Drawer móvil + backdrop */}
+      {menuMovilAbierto && (
+        <>
+          <div
+            aria-hidden="true"
+            onClick={cerrarMenuMovil}
+            className="fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-sm md:hidden"
+          />
+          <nav
+            aria-label="Navegación principal"
+            className="fixed inset-y-0 left-0 z-50 flex h-full w-72 max-w-[85vw] flex-col overflow-y-auto border-r border-slate-800/80 bg-slate-900/95 p-5 shadow-2xl backdrop-blur-xl md:hidden"
+          >
+            {contenidoBarra(cerrarMenuMovil, true)}
+          </nav>
+        </>
+      )}
+
+      <div className="flex h-full min-w-0 w-full flex-1 flex-col">
+        {/* Header móvil */}
+        <header className="flex items-center gap-3 border-b border-slate-800/80 bg-slate-900/60 px-4 py-3 backdrop-blur-xl md:hidden">
+          <button
+            type="button"
+            onClick={() => setMenuMovilAbierto(true)}
+            aria-label="Abrir menú de navegación"
+            aria-expanded={menuMovilAbierto}
+            title="Abrir menú"
+            className="rounded-lg p-1.5 text-slate-300 transition-colors hover:bg-slate-800/60 hover:text-slate-100"
+          >
+            <Menu size={22} />
+          </button>
+          <span className="flex items-center gap-2">
+            <span className="rounded-lg border border-emerald-500/30 bg-emerald-600/20 p-1.5">
+              <Wallet size={16} className="text-emerald-400" />
+            </span>
+            <span className="text-sm font-semibold tracking-tight text-slate-100">Alquileres</span>
+          </span>
+          <span className="ml-auto flex min-w-0 items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border border-emerald-500/30 bg-emerald-500/10 text-xs font-semibold text-emerald-300"
+            >
+              {inicialUsuario}
+            </span>
+            <span className="max-w-28 truncate text-xs text-slate-300" title={usuario?.nombre ?? ''}>
+              {usuario?.nombre ?? 'Sesión'}
+            </span>
+          </span>
+        </header>
+
+        {/* Contenido principal: ancho completo en mobile (las vistas aportan px-4 py-6) */}
+        <main className="h-full min-w-0 w-full flex-1 overflow-y-auto bg-slate-950 text-slate-100">
+          <Outlet />
+        </main>
+      </div>
       <ConfirmModal
         isOpen={mostrarConfirmarSalida}
         title="¿Cerrar sesión?"
