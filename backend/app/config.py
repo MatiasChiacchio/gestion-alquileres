@@ -32,15 +32,26 @@ class Config:
         "pool_recycle": 280,
     }
 
-    # Orígenes CORS permitidos para el frontend
-    CORS_ORIGINS = [
-        origin.strip() 
-        for origin in os.getenv(
-            "CORS_ORIGINS", 
-            "http://localhost:5173,http://127.0.0.1:5173"
-        ).split(",") 
-        if origin.strip()
-    ]
+    # Orígenes CORS permitidos para el frontend: desarrollo local y
+    # producción en Vercel por defecto, más los que aporte CORS_ORIGINS
+    # (lista separada por comas, sin comodines). Sin duplicados,
+    # preservando el orden.
+    CORS_ORIGINS = list(
+        dict.fromkeys(
+            [
+                origen.strip()
+                for origen in (
+                    os.getenv("CORS_ORIGINS", "").split(",")
+                    + [
+                        "http://localhost:5173",
+                        "http://127.0.0.1:5173",
+                        "https://gestion-alquileres-tan.vercel.app",
+                    ]
+                )
+                if origen.strip()
+            ]
+        )
+    )
 
     # Correo vía API HTTP de Resend para recuperación de contraseña y
     # recordatorios (los puertos SMTP salientes están bloqueados en el
