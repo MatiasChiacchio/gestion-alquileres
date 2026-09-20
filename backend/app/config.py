@@ -42,13 +42,12 @@ class Config:
         if origin.strip()
     ]
 
-    # Correo SMTP para recuperación de contraseña
-    MAIL_SERVER = os.getenv("MAIL_SERVER", "smtp.gmail.com")
-    MAIL_PORT = int(os.getenv("MAIL_PORT", "587"))
-    MAIL_USE_TLS = os.getenv("MAIL_USE_TLS", "true").lower() in ("1", "true", "sí", "si")
-    MAIL_USERNAME = os.getenv("MAIL_USERNAME", "")
-    MAIL_PASSWORD = os.getenv("MAIL_PASSWORD", "")
-    MAIL_DEFAULT_SENDER = os.getenv("MAIL_DEFAULT_SENDER", os.getenv("MAIL_USERNAME", ""))
+    # Correo vía API HTTP de Resend para recuperación de contraseña y
+    # recordatorios (los puertos SMTP salientes están bloqueados en el
+    # hosting; no se usa SMTP ni Flask-Mail).
+    RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
+    MAIL_FROM = os.getenv("MAIL_FROM", os.getenv("MAIL_DEFAULT_SENDER", ""))
+    MAIL_DEFAULT_SENDER = MAIL_FROM or "onboarding@resend.dev"
 
     # URL pública del frontend para armar el enlace de recuperación
     FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")

@@ -1,10 +1,8 @@
-"""Envío de correos SMTP (recuperación y recordatorios) con smtplib."""
+"""Envío de correos (recuperación y recordatorios) vía API HTTP de Resend."""
+import logging
 import re
-import smtplib
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
-from email.utils import formataddr
 
+import resend
 from flask import current_app
 
 from app import db
@@ -16,12 +14,78 @@ from app.services.pago_service import (
     periodo_corriente,
 )
 
+logger = logging.getLogger(__name__)
+
+# Remitente de prueba de Resend (solo entrega al correo del titular de la
+# cuenta). Se usa cuando no hay remitente definido en la configuración.
+_REMITENTE_RESEND_POR_DEFECTO = "onboarding@resend.dev"
+
 _PATRON_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 def email_valido(email) -> bool:
     """Valida formato básico de email (texto no vacío con @ y dominio)."""
     return bool(email) and bool(_PATRON_EMAIL.match(str(email).strip()))
+
+
+def _remitente_configurado() -> str:
+    """Retorna el remitente por defecto (MAIL_FROM / MAIL_DEFAULT_SENDER).
+
+    Si no hay remitente definido, usa el remitente de prueba de Resend.
+    """
+    remitente = (
+        current_app.config.get("MAIL_DEFAULT_SENDER")
+        or current_app.config.get("MAIL_FROM")
+        or _REMITENTE_RESEND_POR_DEFECTO
+    ).strip()
+    if "<" not in remitente:
+        remitente = f"Gestión de Alquileres <{remitente}>"
+    return remitente
+
+
+def _api_key_resend() -> str:
+    """Retorna la API key de Resend configurada (vacía si falta)."""
+    return (current_app.config.get("RESEND_API_KEY") or "").strip()
+
+
+def _extraer_email(remitente: str) -> str:
+    """Extrae la dirección pura de un remitente 'Nombre <email>'."""
+    texto = str(remitente or "").strip()
+    if "<" in texto and ">" in texto:
+        return texto.split("<", 1)[1].split(">", 1)[0].strip() or texto
+    return texto
+
+
+def enviar_correo(
+    destinatario: str, asunto: str, html: str, texto_plano: str | None = None
+) -> bool:
+    """Envía un correo vía API HTTP de Resend (SDK oficial).
+
+    Retorna True si Resend aceptó el envío. Ante falta de API key o
+    fallos de red/servicio registra el error con logging y retorna False
+    sin lanzar excepciones (no interrumpe a quien llama).
+    """
+    if not _api_key_resend():
+        logger.error("Envío de correo omitido: falta configurar RESEND_API_KEY en el .env.")
+        return False
+    parametros = {
+        "from": _remitente_configurado(),
+        "to": [destinatario],
+        "subject": asunto,
+        "html": html,
+    }
+    if texto_plano:
+        parametros["text"] = texto_plano
+    try:
+        resend.api_key = _api_key_resend()
+        respuesta = resend.Emails.send(parametros)
+        logger.info("Correo enviado a %s (id=%s).", destinatario, respuesta.get("id"))
+        return True
+    except Exception as exc:
+        logger.error("No se pudo enviar el correo a %s vía Resend: %s", destinatario, exc)
+        return False
+
+
 _MESES = (
     "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
     "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
@@ -57,16 +121,11 @@ def _enlace_recuperacion(token: str) -> str:
 def enviar_correo_recuperacion(destinatario: str, nombre: str, token: str) -> None:
     """Envía el correo HTML + texto plano con el enlace de recuperación.
 
-    Lanza RuntimeError si el servidor SMTP rechaza el envío o falta
-    configuración (MAIL_USERNAME / MAIL_PASSWORD).
+    Lanza RuntimeError si falta la API key (RESEND_API_KEY) o Resend
+    rechaza el envío.
     """
-    servidor = current_app.config["MAIL_SERVER"]
-    puerto = current_app.config["MAIL_PORT"]
-    usar_tls = current_app.config["MAIL_USE_TLS"]
-    remitente = current_app.config["MAIL_DEFAULT_SENDER"] or current_app.config["MAIL_USERNAME"]
-    clave = current_app.config["MAIL_PASSWORD"]
-    if not current_app.config["MAIL_USERNAME"] or not clave:
-        raise RuntimeError("Falta configurar MAIL_USERNAME / MAIL_PASSWORD en el .env.")
+    if not _api_key_resend():
+        raise RuntimeError("Falta configurar RESEND_API_KEY en el .env.")
 
     enlace = _enlace_recuperacion(token)
     texto_plano = (
@@ -89,35 +148,11 @@ def enviar_correo_recuperacion(destinatario: str, nombre: str, token: str) -> No
         "</div>"
     )
 
-    mensaje = MIMEMultipart("alternative")
-    mensaje["Subject"] = "Recuperación de contraseña · Gestión de Alquileres"
-    mensaje["From"] = remitente
-    mensaje["To"] = destinatario
-    mensaje.attach(MIMEText(texto_plano, "plain", "utf-8"))
-    mensaje.attach(MIMEText(html, "html", "utf-8"))
-
-    try:
-        with smtplib.SMTP(servidor, puerto, timeout=15) as smtp:
-            smtp.ehlo()
-            if usar_tls:
-                smtp.starttls()
-                smtp.ehlo()
-            smtp.login(current_app.config["MAIL_USERNAME"], clave)
-            smtp.send_message(mensaje)
-    except (smtplib.SMTPException, OSError) as exc:
-        raise RuntimeError(f"No se pudo enviar el correo de recuperación: {exc}") from exc
-
-
-def _remitente_configurado() -> tuple[str, str]:
-    """Retorna (usuario_smtp, remitente) exigiendo credenciales en el .env."""
-    usuario = (current_app.config["MAIL_USERNAME"] or "").strip()
-    clave = current_app.config["MAIL_PASSWORD"] or ""
-    if not usuario or not clave:
-        raise RuntimeError("Falta configurar MAIL_USERNAME / MAIL_PASSWORD en el .env.")
-    remitente = (current_app.config["MAIL_DEFAULT_SENDER"] or usuario).strip()
-    if "<" not in remitente:
-        remitente = formataddr(("Gestión de Alquileres", remitente))
-    return usuario, remitente, clave
+    asunto = "Recuperación de contraseña · Gestión de Alquileres"
+    if not enviar_correo(destinatario, asunto, html, texto_plano):
+        raise RuntimeError(
+            f"No se pudo enviar el correo de recuperación a {destinatario} vía Resend."
+        )
 
 
 def _periodo_legible(periodo: str) -> str:
@@ -273,15 +308,16 @@ def enviar_recordatorio_vencimiento(contrato_id: int, periodo: str | None = None
     """Envía al inquilino el recordatorio de vencimiento del período.
 
     Reutiliza el cálculo RF05/mora de pago_service. Solo lee la base de
-    datos: si el envío SMTP falla, no se persiste ni se altera ningún
+    datos: si el envío falla, no se persiste ni se altera ningún
     saldo. Retorna el email destinatario.
 
     Lanza ValueError ante reglas de negocio (contrato inexistente/inactivo,
     email faltante o período saldado) y RuntimeError ante falta de
-    configuración SMTP o fallos de conexión.
+    RESEND_API_KEY o fallos de la API de Resend.
     """
     periodo_normalizado = (str(periodo).strip() if periodo else "") or periodo_corriente()
-    usuario, remitente, clave = _remitente_configurado()
+    if not _api_key_resend():
+        raise RuntimeError("Falta configurar RESEND_API_KEY en el .env.")
 
     contrato = db.session.get(Contrato, contrato_id)
     if contrato is None:
@@ -327,45 +363,28 @@ def enviar_recordatorio_vencimiento(contrato_id: int, periodo: str | None = None
     link_pago = crear_orden_pago(contrato, estado["saldo_restante"], estado["periodo"])
     texto_plano, html = _plantillas_recordatorio(datos, link_pago, _datos_bancarios())
 
-    mensaje = MIMEMultipart("alternative")
-    mensaje["Subject"] = (
+    asunto = (
         f"Recordatorio de alquiler · {datos['periodo_legible']} · Gestión de Alquileres"
     )
-    mensaje["From"] = remitente
-    mensaje["To"] = email
-    mensaje.attach(MIMEText(texto_plano, "plain", "utf-8"))
-    mensaje.attach(MIMEText(html, "html", "utf-8"))
-
-    try:
-        with smtplib.SMTP(
-            current_app.config["MAIL_SERVER"],
-            current_app.config["MAIL_PORT"],
-            timeout=15,
-        ) as smtp:
-            smtp.ehlo()
-            if current_app.config["MAIL_USE_TLS"]:
-                smtp.starttls()
-                smtp.ehlo()
-            smtp.login(usuario, clave)
-            smtp.send_message(mensaje)
-    except (smtplib.SMTPException, OSError) as exc:
-        raise RuntimeError(f"No se pudo enviar el recordatorio a {email}: {exc}") from exc
+    if not enviar_correo(email, asunto, html, texto_plano):
+        raise RuntimeError(f"No se pudo enviar el recordatorio a {email} vía Resend.")
     return email
 
 
 def enviar_aviso_vencimiento_contrato(contrato) -> str:
-    """Avisa al inquilino que su contrato vence pronto (solo envío SMTP).
+    """Avisa al inquilino que su contrato vence pronto (solo envío, sin persistencia).
 
     Incluye fecha de fin, días restantes, dirección y canal de contacto
     para coordinar renovación o entrega. No persiste nada: la marca de
     idempotencia la gestiona el orquestador. Retorna el email destinatario.
 
     Lanza ValueError si el inquilino no tiene email válido y RuntimeError
-    ante falta de configuración SMTP o fallos de conexión.
+    ante falta de RESEND_API_KEY o fallos de la API de Resend.
     """
     from datetime import date
 
-    usuario, remitente, clave = _remitente_configurado()
+    if not _api_key_resend():
+        raise RuntimeError("Falta configurar RESEND_API_KEY en el .env.")
     inquilino = getattr(contrato, "inquilino", None)
     nombre = (
         f"{inquilino.nombre} {inquilino.apellido}".strip()
@@ -384,7 +403,7 @@ def enviar_aviso_vencimiento_contrato(contrato) -> str:
     dias_restantes = (fecha_fin - hoy).days if fecha_fin is not None else 0
     fin_legible = _fecha_legible(fecha_fin.isoformat()) if fecha_fin is not None else "-"
     direccion = _direccion_completa(getattr(contrato, "propiedad", None))
-    contacto = (current_app.config["MAIL_USERNAME"] or "").strip()
+    contacto = _extraer_email(_remitente_configurado())
 
     texto_plano = (
         f"Hola {nombre}:\n\n"
@@ -410,25 +429,7 @@ def enviar_aviso_vencimiento_contrato(contrato) -> str:
         "</div>"
     )
 
-    mensaje = MIMEMultipart("alternative")
-    mensaje["Subject"] = f"Aviso de próximo vencimiento de contrato - {direccion}"
-    mensaje["From"] = remitente
-    mensaje["To"] = email
-    mensaje.attach(MIMEText(texto_plano, "plain", "utf-8"))
-    mensaje.attach(MIMEText(html, "html", "utf-8"))
-
-    try:
-        with smtplib.SMTP(
-            current_app.config["MAIL_SERVER"],
-            current_app.config["MAIL_PORT"],
-            timeout=15,
-        ) as smtp:
-            smtp.ehlo()
-            if current_app.config["MAIL_USE_TLS"]:
-                smtp.starttls()
-                smtp.ehlo()
-            smtp.login(usuario, clave)
-            smtp.send_message(mensaje)
-    except (smtplib.SMTPException, OSError) as exc:
-        raise RuntimeError(f"No se pudo enviar el aviso a {email}: {exc}") from exc
+    asunto = f"Aviso de próximo vencimiento de contrato - {direccion}"
+    if not enviar_correo(email, asunto, html, texto_plano):
+        raise RuntimeError(f"No se pudo enviar el aviso a {email} vía Resend.")
     return email

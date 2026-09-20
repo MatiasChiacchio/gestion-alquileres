@@ -98,7 +98,7 @@ def enviar_recordatorio(contrato_id: int):
     """Envía por email el recordatorio de vencimiento del período.
 
     Acepta {"periodo": "YYYY-MM"} opcional en el cuerpo (default: mes
-    corriente). No persiste ni altera saldos; solo lectura + envío SMTP.
+    corriente). No persiste ni altera saldos; solo lectura + envío de correo.
     """
     datos = _cuerpo_json() or {}
     try:

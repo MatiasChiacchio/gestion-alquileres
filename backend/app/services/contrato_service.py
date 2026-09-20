@@ -364,7 +364,7 @@ def procesar_vencimientos_contratos(dias_anticipacion: int = 30) -> dict:
     válido y fecha_fin entre hoy y hoy + días de anticipación. Cada envío
     fallido se loguea y se continúa con el resto; solo los envíos exitosos
     marcan el flag (idempotencia: jamás se reenvía a un contrato marcado).
-    Sin credenciales SMTP o con fallos de conexión, el error se registra en
+    Sin API key de Resend o con fallos de la API, el error se registra en
     el log y se cuenta en "errores" sin interrumpir el lote ni propagar un 500.
     Retorna {"encontrados": X, "enviados": Y, "errores": Z, "notificados": [...ids]}.
     """
