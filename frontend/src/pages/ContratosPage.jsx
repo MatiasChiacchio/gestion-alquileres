@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Bell, CheckCircle, FileCheck, History, RefreshCw, Search, X, XCircle } from 'lucide-react';
-import { cambiarEstadoContrato, createContrato, getContratos, procesarVencimientosContratos, renovarContrato } from '../api/contratoService';
+import { Bell, CheckCircle, FileCheck, History, RefreshCw, Search, Trash2, X, XCircle } from 'lucide-react';
+import { cambiarEstadoContrato, createContrato, deleteContrato, getContratos, procesarVencimientosContratos, renovarContrato } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { getPropiedades } from '../api/propiedadService';
+import { useAuth } from '../context/AuthContext.jsx';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import ModalAlerta from '../components/ModalAlerta.jsx';
 import { formatearDireccionCompleta } from '../utils/propiedades.js';
@@ -78,6 +79,7 @@ const formatearFecha = (fechaISO) => {
 };
 
 export default function ContratosPage() {
+  const { isAdmin } = useAuth();
   const [contratos, setContratos] = useState([]);
   const [propiedades, setPropiedades] = useState([]);
   const [inquilinos, setInquilinos] = useState([]);
@@ -91,6 +93,8 @@ export default function ContratosPage() {
   const [errores, setErrores] = useState({});
   const [accionandoId, setAccionandoId] = useState(null);
   const [contratoPendiente, setContratoPendiente] = useState(null);
+  // Borrado de historial: solo contratos sin pagos (el backend lo exige).
+  const [contratoAEliminar, setContratoAEliminar] = useState(null);
   // Rescisión formal: modal propio con fecha (hoy por defecto) y motivo opcional.
   const [rescisionPendiente, setRescisionPendiente] = useState(null);
   const [formRescision, setFormRescision] = useState({ fecha_rescision: '', motivo_rescision: '' });
@@ -110,7 +114,7 @@ export default function ContratosPage() {
   const [descartePendiente, setDescartePendiente] = useState(false);
   const [busquedaContrato, setBusquedaContrato] = useState('');
   // Pestaña de vigencia: 'vigentes' (activo, predeterminada) o
-  // 'historial' (finalizado/rescindido, solo lectura).
+  // 'historial' (finalizado/rescindido, con borrado admin si no tiene pagos).
   const [pestanaContratos, setPestanaContratos] = useState('vigentes');
   // Indica si el monto actual proviene del autocompletado (precio base).
   // Se apaga ante edición manual para respetar el valor del usuario.
@@ -382,6 +386,27 @@ export default function ContratosPage() {
     }
   };
 
+  const confirmarEliminarContrato = async () => {
+    if (!contratoAEliminar) return;
+    const contrato = contratoAEliminar;
+    try {
+      setAccionandoId(contrato.id);
+      await deleteContrato(contrato.id);
+      setContratoAEliminar(null);
+      await cargarDatos();
+    } catch (err) {
+      console.error('Error al eliminar contrato:', err);
+      const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
+      setContratoAEliminar(null);
+      setAlerta({
+        titulo: 'No se puede eliminar el contrato',
+        mensaje: mensajeBackend || 'No se pudo eliminar el contrato. Intentá de nuevo.',
+      });
+    } finally {
+      setAccionandoId(null);
+    }
+  };
+
   const nombreInquilino = (contrato) => {
     const inquilino = inquilinoPorId[contrato.inquilino_id];
     return inquilino ? `${inquilino.nombre} ${inquilino.apellido}` : `ID ${contrato.inquilino_id}`;
@@ -480,7 +505,24 @@ export default function ContratosPage() {
   const accionesContrato = (contrato, tamano = 'normal') => {
     if (contrato.estado !== 'activo') {
       const etiqueta = contrato.estado === 'finalizado' ? 'Completado' : 'Rescindido';
-      return <span className="text-xs text-slate-500">{etiqueta} — sin acciones</span>;
+      const deshabilitado = accionandoId === contrato.id;
+      return (
+        <div className="flex items-center gap-1">
+          <span className="text-xs text-slate-500">{etiqueta}</span>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setContratoAEliminar(contrato)}
+              disabled={deshabilitado}
+              title="Eliminar contrato sin pagos"
+              aria-label={`Eliminar contrato ${contrato.id}`}
+              className="rounded-lg p-1.5 text-rose-400 transition-colors hover:bg-slate-800/60 disabled:opacity-50"
+            >
+              <Trash2 size={16} />
+            </button>
+          )}
+        </div>
+      );
     }
     const claseBase =
       tamano === 'compacto'
@@ -1055,6 +1097,22 @@ export default function ContratosPage() {
         loading={contratoPendiente ? accionandoId === contratoPendiente.contrato.id : false}
         onConfirm={confirmarCambioEstado}
         onClose={() => { if (!accionandoId) setContratoPendiente(null); }}
+      />
+
+      <ConfirmModal
+        isOpen={!!contratoAEliminar}
+        title="Eliminar contrato"
+        message={
+          contratoAEliminar
+            ? `¿Eliminar el contrato #${contratoAEliminar.id} del historial? Solo es posible si no tiene pagos registrados. Esta acción no se puede deshacer.`
+            : ''
+        }
+        confirmText="Eliminar"
+        cancelText="Cancelar"
+        variant="danger"
+        loading={contratoAEliminar ? accionandoId === contratoAEliminar.id : false}
+        onConfirm={confirmarEliminarContrato}
+        onClose={() => { if (!accionandoId) setContratoAEliminar(null); }}
       />
 
       <ConfirmModal

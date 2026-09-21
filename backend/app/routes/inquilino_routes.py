@@ -76,10 +76,13 @@ def actualizar_inquilino(inquilino_id: int):
 @jwt_required
 @roles_required("ADMIN")
 def eliminar_inquilino(inquilino_id: int):
-    """Da de baja física si no tiene contratos; 409 si tiene historial/activo."""
+    """Da de baja física con cascada de contratos vacíos (sin pagos).
+
+    409 si tiene contrato activo o contratos con pagos registrados.
+    """
     try:
-        inquilino_service.eliminar_inquilino(inquilino_id)
-        return jsonify({"data": {"id": inquilino_id, "eliminado": True}}), 200
+        resultado = inquilino_service.eliminar_inquilino(inquilino_id)
+        return jsonify({"data": {"id": inquilino_id, **resultado}}), 200
     except ValueError as exc:
         mensaje = str(exc)
         if "no se puede eliminar" in mensaje.lower() or "no se puede dar de baja" in mensaje.lower():

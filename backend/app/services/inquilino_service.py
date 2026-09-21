@@ -138,19 +138,44 @@ def actualizar_inquilino(inquilino_id: int, datos: dict) -> Inquilino:
     return inquilino
 
 
-def eliminar_inquilino(inquilino_id: int) -> None:
-    """Da de baja un inquilino si no tiene contratos activos ni historial."""
+def eliminar_inquilino(inquilino_id: int) -> dict:
+    """Da de baja un inquilino eliminando en cascada sus contratos vacíos.
+
+    Los contratos no activos SIN pagos se eliminan junto al inquilino (vía
+    contrato_service.eliminar_contrato, que libera cada propiedad). Se bloquea
+    con mensaje claro si tiene un contrato activo o si algún contrato tiene
+    pagos registrados (integridad contable). Retorna {"eliminado": True,
+    "contratos_eliminados": [...ids]}.
+    """
+    from app.models.pago import Pago
+    from app.services import contrato_service
+
     inquilino = obtener_inquilino_por_id(inquilino_id)
     activo = Contrato.query.filter_by(inquilino_id=inquilino.id, estado="activo").first()
     if activo is not None:
         raise ValueError(
             "No se puede dar de baja: el inquilino tiene un contrato activo."
         )
-    historial = Contrato.query.filter_by(inquilino_id=inquilino.id).first()
-    if historial is not None:
+    contratos = (
+        Contrato.query.filter_by(inquilino_id=inquilino.id)
+        .order_by(Contrato.id.asc())
+        .all()
+    )
+    con_pagos = [
+        contrato
+        for contrato in contratos
+        if Pago.query.filter_by(contrato_id=contrato.id).first() is not None
+    ]
+    if con_pagos:
+        ids = ", ".join(f"#{contrato.id}" for contrato in con_pagos)
         raise ValueError(
-            "No se puede eliminar: el inquilino tiene contratos asociados en el historial."
+            f"No se puede eliminar: el inquilino tiene contratos con pagos "
+            f"registrados ({ids}). Solo pueden eliminarse contratos sin pagos."
         )
+    eliminados = []
+    for contrato in contratos:
+        contrato_service.eliminar_contrato(contrato.id)
+        eliminados.append(contrato.id)
     try:
         db.session.delete(inquilino)
         db.session.commit()
@@ -160,3 +185,4 @@ def eliminar_inquilino(inquilino_id: int) -> None:
     except Exception:
         db.session.rollback()
         raise
+    return {"eliminado": True, "contratos_eliminados": eliminados}
