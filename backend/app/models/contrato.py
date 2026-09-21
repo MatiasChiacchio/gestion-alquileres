@@ -8,6 +8,10 @@ class Contrato(db.Model):
     """Entidad de persistencia para un contrato de alquiler."""
 
     __tablename__ = "contratos"
+    # TiDB reserva AUTO_INCREMENT en lotes de 30000 por defecto; con 1 los ids
+    # son estrictamente consecutivos. Solo afecta a CREATE TABLE futuros (y se
+    # ignora en SQLite); las tablas existentes se migran con el swap dedicado.
+    __table_args__ = {"mysql_auto_id_cache": "1"}
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
     propiedad_id = db.Column(db.Integer, db.ForeignKey("propiedades.id"), nullable=False)
