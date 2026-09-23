@@ -1,4 +1,5 @@
-import { Edit, ReceiptText, Trash2 } from 'lucide-react';
+import { Edit, ReceiptText } from 'lucide-react';
+import BotonEliminar from './ui/BotonEliminar.jsx';
 import {
   formatearFecha,
   medioLegible,
@@ -95,16 +96,12 @@ export default function TablaPagos({
         <Edit size={16} />
       </button>
       {isAdmin && (
-        <button
-          type="button"
+        <BotonEliminar
           onClick={() => onEliminar?.(pago)}
-          disabled={eliminandoId === pago.id}
-          title="Eliminar"
-          aria-label={`Eliminar pago ${pago.id}`}
-          className={`${claseBoton} text-rose-400 disabled:opacity-50`}
-        >
-          <Trash2 size={16} />
-        </button>
+          deshabilitado={eliminandoId === pago.id}
+          titulo="Eliminar"
+          etiquetaAria={`Eliminar pago ${pago.id}`}
+        />
       )}
     </div>
   );

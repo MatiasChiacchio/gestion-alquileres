@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Bell, CheckCircle, FileCheck, History, RefreshCw, Search, Trash2, X, XCircle } from 'lucide-react';
+import { Bell, CheckCircle, FileCheck, History, RefreshCw, Search, X, XCircle } from 'lucide-react';
 import { cambiarEstadoContrato, createContrato, deleteContrato, getContratos, procesarVencimientosContratos, renovarContrato } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { getPropiedades } from '../api/propiedadService';
 import { useAuth } from '../context/AuthContext.jsx';
 import ConfirmModal from '../components/ConfirmModal.jsx';
+import BadgeEstado from '../components/ui/BadgeEstado.jsx';
+import BotonEliminar from '../components/ui/BotonEliminar.jsx';
+import { estaProximoAVencer } from '../utils/vencimientos.js';
 import ModalAlerta from '../components/ModalAlerta.jsx';
 import { formatearDireccionCompleta } from '../utils/propiedades.js';
 import { fechaHoy } from '../utils/pagos.js';
@@ -63,11 +66,15 @@ const claseCampoContrato = (hayError) =>
     ? `${CLASE_INPUT_BASE_CONTRATO} border-red-500 focus:border-red-500 focus:ring-red-500/30`
     : `${CLASE_INPUT_BASE_CONTRATO} border-slate-800 focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50`;
 
-const claseInsignia = (estado) => {
-  const base = 'inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium';
-  if (estado === 'activo') return `${base} border border-emerald-800/60 bg-emerald-950/60 text-emerald-400`;
-  if (estado === 'finalizado') return `${base} border border-slate-700 bg-slate-800 text-slate-300`;
-  return `${base} border border-rose-800/60 bg-rose-950/60 text-rose-400`;
+const insigniaContrato = (contrato) => {
+  if (contrato.estado === 'activo') {
+    if (estaProximoAVencer(contrato.fecha_fin, 30)) {
+      return <BadgeEstado tono="ambar" texto="Por vencer" pulsante />;
+    }
+    return <BadgeEstado tono="verde" texto="activo" pulsante />;
+  }
+  if (contrato.estado === 'rescindido') return <BadgeEstado tono="rojo" texto="rescindido" />;
+  return <BadgeEstado tono="gris" texto={contrato.estado} />;
 };
 
 // "2026-08-01" -> "01/08/2026" (corte a 10 chars, sin conversiones de zona horaria).
@@ -510,16 +517,12 @@ export default function ContratosPage() {
         <div className="flex items-center gap-1">
           <span className="text-xs text-slate-500">{etiqueta}</span>
           {isAdmin && (
-            <button
-              type="button"
+            <BotonEliminar
               onClick={() => setContratoAEliminar(contrato)}
-              disabled={deshabilitado}
-              title="Eliminar contrato sin pagos"
-              aria-label={`Eliminar contrato ${contrato.id}`}
-              className="rounded-lg p-1.5 text-rose-400 transition-colors hover:bg-slate-800/60 disabled:opacity-50"
-            >
-              <Trash2 size={16} />
-            </button>
+              deshabilitado={deshabilitado}
+              titulo="Eliminar contrato sin pagos"
+              etiquetaAria={`Eliminar contrato ${contrato.id}`}
+            />
           )}
         </div>
       );
@@ -882,7 +885,7 @@ export default function ContratosPage() {
                             </p>
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 text-center">
-                            <span className={claseInsignia(contrato.estado)}>{contrato.estado}</span>
+                            {insigniaContrato(contrato)}
                             {lineaHistorial(contrato)}
                           </td>
                           <td className="whitespace-nowrap px-4 py-3">
@@ -906,7 +909,7 @@ export default function ContratosPage() {
                           </p>
                         </div>
                         <div className="flex shrink-0 flex-col items-end gap-1">
-                          <span className={claseInsignia(contrato.estado)}>{contrato.estado}</span>
+                          {insigniaContrato(contrato)}
                           {lineaHistorial(contrato)}
                         </div>
                       </div>

@@ -8,6 +8,7 @@ import {
   resetearClaveUsuario,
 } from '../api/usuarioService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
+import BadgeEstado from '../components/ui/BadgeEstado.jsx';
 import ModalAlerta from '../components/ModalAlerta.jsx';
 import PasswordInput from '../components/PasswordInput.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -28,21 +29,17 @@ const formatearFecha = (fecha) => {
   return `${dia}/${mes}/${anio}`;
 };
 
-const claseInsigniaRol = (rol) => {
-  const base = 'inline-block whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium';
-  if (rol === 'ADMIN') {
-    return `${base} border-violet-500/20 bg-violet-500/10 text-violet-400`;
-  }
-  return `${base} border-sky-500/20 bg-sky-500/10 text-sky-400`;
-};
+const insigniaRol = (rol) => (
+  rol === 'ADMIN'
+    ? <BadgeEstado tono="violeta" texto="ADMIN" />
+    : <BadgeEstado tono="azul" texto={rol ?? '—'} />
+);
 
-const claseInsigniaEstado = (activo) => {
-  const base = 'inline-block whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium';
-  if (activo) {
-    return `${base} border-emerald-500/20 bg-emerald-500/10 text-emerald-400`;
-  }
-  return `${base} border-slate-700/60 bg-slate-800/50 text-slate-400`;
-};
+const insigniaEstadoUsuario = (activo) => (
+  activo
+    ? <BadgeEstado tono="verde" texto="Activo" pulsante />
+    : <BadgeEstado tono="gris" texto="Inactivo" />
+);
 
 export default function UsuariosPage() {
   const { usuario: usuarioActual } = useAuth();
@@ -333,9 +330,9 @@ export default function UsuariosPage() {
                     <td className="px-3 py-2.5 font-medium text-slate-100">{usuario.nombre}</td>
                     <td className="px-3 py-2.5 text-slate-300">{usuario.username}</td>
                     <td className="px-3 py-2.5 text-slate-300">{usuario.email ?? '-'}</td>
-                    <td className="px-3 py-2.5"><span className={claseInsigniaRol(usuario.rol)}>{usuario.rol}</span></td>
+                    <td className="px-3 py-2.5">{insigniaRol(usuario.rol)}</td>
                     <td className="px-3 py-2.5">
-                      <span className={claseInsigniaEstado(usuario.activo)}>{usuario.activo ? 'Activo' : 'Inactivo'}</span>
+                      {insigniaEstadoUsuario(usuario.activo)}
                     </td>
                     <td className="px-3 py-2.5 text-slate-300">{formatearFecha(usuario.creado_en)}</td>
                     <td className="px-3 py-2.5">{botonesAccion(usuario, true)}</td>
@@ -360,11 +357,11 @@ export default function UsuariosPage() {
               >
                 <div className="flex items-center justify-between gap-2">
                   <p className="truncate text-sm font-medium text-slate-100">{usuario.nombre}</p>
-                  <span className={claseInsigniaEstado(usuario.activo)}>{usuario.activo ? 'Activo' : 'Inactivo'}</span>
+                  {insigniaEstadoUsuario(usuario.activo)}
                 </div>
                 <p className="mt-0.5 text-xs text-slate-400">@{usuario.username} · {usuario.email ?? '-'}</p>
                 <div className="mt-2 flex items-center justify-between gap-2">
-                  <span className={claseInsigniaRol(usuario.rol)}>{usuario.rol}</span>
+                  {insigniaRol(usuario.rol)}
                   <span className="text-xs tabular-nums text-slate-400">Alta: {formatearFecha(usuario.creado_en)}</span>
                 </div>
                 <div className="mt-2 border-t border-slate-800/60 pt-2">

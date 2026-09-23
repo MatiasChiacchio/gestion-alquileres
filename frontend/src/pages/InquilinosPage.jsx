@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Edit, MessageCircle, Search, Trash2, X } from 'lucide-react';
+import { Edit, MessageCircle, Search, X } from 'lucide-react';
 import { createInquilino, deleteInquilino, getInquilinos, updateInquilino } from '../api/inquilinoService';
+import { getContratos } from '../api/contratoService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
+import BadgeEstado from '../components/ui/BadgeEstado.jsx';
+import BotonEliminar from '../components/ui/BotonEliminar.jsx';
+import { estaProximoAVencer } from '../utils/vencimientos.js';
 import ModalAlerta from '../components/ModalAlerta.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
@@ -38,6 +42,9 @@ const claseCampoInquilino = (hayError) =>
 export default function InquilinosPage() {
   const { isAdmin } = useAuth();
   const [inquilinos, setInquilinos] = useState([]);
+  // Contratos para la insignia de situación contractual (null = aún no
+  // cargados o no disponibles: la columna muestra "—" sin inventar datos).
+  const [contratos, setContratos] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
   const [alerta, setAlerta] = useState(null);
@@ -72,8 +79,12 @@ export default function InquilinosPage() {
     try {
       setCargando(true);
       setError(null);
-      const datos = await getInquilinos();
-      setInquilinos(Array.isArray(datos) ? datos : []);
+      const [datosInquilinos, datosContratos] = await Promise.all([
+        getInquilinos(),
+        getContratos().catch(() => null),
+      ]);
+      setInquilinos(Array.isArray(datosInquilinos) ? datosInquilinos : []);
+      setContratos(Array.isArray(datosContratos) ? datosContratos : null);
     } catch (err) {
       console.error('Error al traer inquilinos:', err);
       setError('No se pudieron cargar los inquilinos. Verificá que el backend esté corriendo en http://127.0.0.1:5000.');
@@ -92,6 +103,30 @@ export default function InquilinosPage() {
     if (!digitos) return null;
     const conPais = digitos.startsWith('54') ? digitos : `549${digitos}`;
     return `https://wa.me/${conPais}`;
+  };
+
+  // Situación contractual por inquilino (derivada de contratos activos):
+  // "alquilando" (punto verde pulsante), "porVencer" (ámbar pulsante si el
+  // contrato finaliza dentro de 30 días) o sin contrato vigente (gris).
+  const situacionPorInquilino = useMemo(() => {
+    if (!Array.isArray(contratos)) return {};
+    const mapa = {};
+    contratos.forEach((contrato) => {
+      if (contrato.estado !== 'activo') return;
+      const porVencer = estaProximoAVencer(contrato.fecha_fin, 30);
+      const previa = mapa[contrato.inquilino_id];
+      if (!previa) mapa[contrato.inquilino_id] = porVencer ? 'porVencer' : 'alquilando';
+      else if (porVencer) mapa[contrato.inquilino_id] = 'porVencer';
+    });
+    return mapa;
+  }, [contratos]);
+
+  const insigniaSituacion = (inquilino) => {
+    if (!Array.isArray(contratos)) return <span className="text-xs text-slate-500">—</span>;
+    const situacion = situacionPorInquilino[inquilino.id];
+    if (situacion === 'alquilando') return <BadgeEstado tono="verde" texto="Alquilando" pulsante />;
+    if (situacion === 'porVencer') return <BadgeEstado tono="ambar" texto="Por finalizar" pulsante />;
+    return <BadgeEstado tono="gris" texto="Sin contrato" />;
   };
 
   const botonesAccion = (inquilino) => {
@@ -122,16 +157,12 @@ export default function InquilinosPage() {
           <Edit size={16} />
         </button>
         {isAdmin && (
-          <button
-            type="button"
+          <BotonEliminar
             onClick={() => setInquilinoAEliminar(inquilino)}
-            disabled={deshabilitado}
-            title="Eliminar"
-            aria-label={`Eliminar ${nombreCompleto}`}
-            className="rounded-lg p-1.5 text-rose-400 transition-colors hover:bg-slate-800/60 disabled:opacity-50"
-          >
-            <Trash2 size={16} />
-          </button>
+            deshabilitado={deshabilitado}
+            titulo="Eliminar"
+            etiquetaAria={`Eliminar ${nombreCompleto}`}
+          />
         )}
       </div>
     );
@@ -457,6 +488,7 @@ export default function InquilinosPage() {
                     <th scope="col" className="w-32 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">DNI</th>
                     <th scope="col" className="w-48 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">Teléfono</th>
                     <th scope="col" className="min-w-[200px] px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">Email</th>
+                    <th scope="col" className="w-44 px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-400">Situación</th>
                     <th scope="col" className="w-44 px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-400">Acciones</th>
                   </tr>
                 </thead>
@@ -470,6 +502,7 @@ export default function InquilinosPage() {
                       <td className="whitespace-nowrap px-4 py-3 tabular-nums text-slate-300">{inquilino.dni}</td>
                       <td className="whitespace-nowrap px-4 py-3 text-slate-300">{inquilino.telefono ?? '—'}</td>
                       <td className="px-4 py-3 text-slate-400">{inquilino.email ?? '—'}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-center">{insigniaSituacion(inquilino)}</td>
                       <td className="whitespace-nowrap px-4 py-3">
                         <div className="flex justify-end">{botonesAccion(inquilino)}</div>
                       </td>
@@ -488,6 +521,7 @@ export default function InquilinosPage() {
                       <p className="text-xs text-slate-400">DNI {inquilino.dni} · {inquilino.telefono ?? 'sin teléfono'}</p>
                       {inquilino.email && <p className="text-xs text-slate-400">{inquilino.email}</p>}
                     </div>
+                    <div className="shrink-0">{insigniaSituacion(inquilino)}</div>
                   </div>
                   <div className="mt-2 flex items-center justify-end gap-2">
                     {botonesAccion(inquilino)}

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { FileText, MessageCircle, X } from 'lucide-react';
 import api from '../api/client';
 import { obtenerEnlaceRecibo } from '../api/pagoService';
+import BotonCopiarEnlace from './ui/BotonCopiarEnlace.jsx';
 import {
   formatearFecha,
   medioLegible,
@@ -133,6 +134,10 @@ export default function ModalComprobante({ pago, inquilino, propiedad, onClose }
           >
             <FileText size={16} /> Ver / Descargar PDF
           </button>
+          <BotonCopiarEnlace
+            textoACopiar={enlaceRecibo ?? ''}
+            deshabilitado={!telefonoNormalizado || !enlaceRecibo}
+          />
           <button
             type="button"
             onClick={onClose}

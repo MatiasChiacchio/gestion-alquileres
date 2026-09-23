@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Edit, MapPin, Search, Trash2, X } from 'lucide-react';
+import { Edit, MapPin, Search, X } from 'lucide-react';
 import { createPropiedad, deletePropiedad, getPropiedades, updatePropiedad } from '../api/propiedadService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
+import BadgeEstado from '../components/ui/BadgeEstado.jsx';
+import BotonEliminar from '../components/ui/BotonEliminar.jsx';
 import ModalAlerta from '../components/ModalAlerta.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { formatCurrency } from '../utils/formatters.js';
@@ -108,11 +110,13 @@ export default function PropiedadesPage() {
     setFiltroEstado('todos');
   };
 
-  const claseInsigniaEstado = (estado) => {
-    const base = 'inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium';
-    if (estado === 'disponible') return `${base} border border-emerald-800/60 bg-emerald-950/60 text-emerald-400`;
-    if (estado === 'alquilada') return `${base} border border-sky-800/60 bg-sky-950/60 text-sky-400`;
-    return `${base} border border-amber-800/60 bg-amber-950/60 text-amber-400`;
+  // Estado operativo del inmueble: alquilada (verde pulsante, en curso),
+  // disponible (azul suave) y mantenimiento (ámbar tenue).
+  const insigniaEstadoPropiedad = (estado) => {
+    if (estado === 'alquilada') return <BadgeEstado tono="verde" texto="alquilada" pulsante />;
+    if (estado === 'disponible') return <BadgeEstado tono="azul" texto="disponible" />;
+    if (estado === 'mantenimiento') return <BadgeEstado tono="ambar" texto="mantenimiento" />;
+    return <BadgeEstado tono="gris" texto={estado ?? '—'} />;
   };
 
   const botonesAccion = (propiedad) => {
@@ -129,16 +133,12 @@ export default function PropiedadesPage() {
           <Edit size={16} />
         </button>
         {isAdmin && (
-          <button
-            type="button"
+          <BotonEliminar
             onClick={() => solicitarEliminar(propiedad)}
-            disabled={deshabilitado}
-            title="Eliminar"
-            aria-label={`Eliminar ${propiedad.direccion}`}
-            className="rounded-lg p-1.5 text-rose-400 transition-colors hover:bg-slate-800/60 disabled:opacity-50"
-          >
-            <Trash2 size={16} />
-          </button>
+            deshabilitado={deshabilitado}
+            titulo="Eliminar"
+            etiquetaAria={`Eliminar ${propiedad.direccion}`}
+          />
         )}
       </div>
     );
@@ -635,7 +635,7 @@ export default function PropiedadesPage() {
                         {formatCurrency(propiedad.precio_base)}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-center">
-                        <span className={claseInsigniaEstado(propiedad.estado)}>{propiedad.estado}</span>
+                        {insigniaEstadoPropiedad(propiedad.estado)}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3">
                         <div className="flex justify-end">{botonesAccion(propiedad)}</div>
@@ -656,7 +656,7 @@ export default function PropiedadesPage() {
                         {[propiedad.tipo, `ID #${propiedad.id}`].filter(Boolean).join(' · ')}
                       </p>
                     </div>
-                    <span className={claseInsigniaEstado(propiedad.estado)}>{propiedad.estado}</span>
+                    {insigniaEstadoPropiedad(propiedad.estado)}
                   </div>
                   <div className="mt-2 flex items-center justify-between gap-2">
                     <span className="font-bold tabular-nums text-slate-100">{formatCurrency(propiedad.precio_base)}</span>

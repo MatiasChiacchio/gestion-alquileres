@@ -8,6 +8,7 @@ import { getCobrosPendientes, getPagos } from '../api/pagoService';
 import { getPropiedades } from '../api/propiedadService';
 import { periodoLegible } from '../utils/pagos.js';
 import { formatCurrency } from '../utils/formatters.js';
+import ContadorAnimado from '../components/ui/ContadorAnimado.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
 const mesActualLocal = () => {
@@ -248,7 +249,8 @@ export default function DashboardPage() {
   const tarjetas = [
     {
       titulo: `Recaudado ${mesActual}`,
-      valor: formatCurrency(ingresosMes),
+      valorNumerico: ingresosMes,
+      formatear: (n) => formatCurrency(Math.round(n)),
       icono: DollarSign,
       fondoIcono: 'bg-emerald-500/10',
       textoIcono: 'text-emerald-400',
@@ -258,7 +260,8 @@ export default function DashboardPage() {
     },
     {
       titulo: 'Ocupación',
-      valor: `${porcentajeOcupacion}%`,
+      valorNumerico: porcentajeOcupacion,
+      formatear: (n) => `${Math.round(n)}%`,
       icono: Home,
       fondoIcono: 'bg-sky-500/10',
       textoIcono: 'text-sky-400',
@@ -266,7 +269,8 @@ export default function DashboardPage() {
     },
     {
       titulo: 'Contratos activos',
-      valor: String(contratosActivos),
+      valorNumerico: contratosActivos,
+      formatear: (n) => String(Math.round(n)),
       icono: FileText,
       fondoIcono: 'bg-amber-500/10',
       textoIcono: 'text-amber-400',
@@ -274,7 +278,8 @@ export default function DashboardPage() {
     },
     {
       titulo: 'A cuenta del mes',
-      valor: String(estadoFinanciero.parcialesMes),
+      valorNumerico: estadoFinanciero.parcialesMes,
+      formatear: (n) => String(Math.round(n)),
       icono: Banknote,
       fondoIcono: 'bg-violet-500/10',
       textoIcono: 'text-violet-400',
@@ -299,7 +304,7 @@ export default function DashboardPage() {
       </div>
 
       <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 ${tarjetasVisibles.length > 2 ? 'lg:grid-cols-4' : 'lg:grid-cols-2'}`}>
-        {tarjetasVisibles.map(({ titulo, valor, icono: Icono, fondoIcono, textoIcono, detalle }) => (
+        {tarjetasVisibles.map(({ titulo, valorNumerico, formatear, icono: Icono, fondoIcono, textoIcono, detalle }) => (
           <div key={titulo} className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-6 shadow-lg backdrop-blur-md transition-all hover:border-slate-700/80">
             <div className="flex items-center gap-3">
               <span className={`rounded-xl p-2.5 ${fondoIcono}`}>
@@ -307,7 +312,9 @@ export default function DashboardPage() {
               </span>
               <p className="text-sm font-medium text-slate-400">{titulo}</p>
             </div>
-            <p className="mt-3 text-3xl font-bold tabular-nums tracking-tight text-slate-100">{valor}</p>
+            <p className="mt-3 text-3xl font-bold tabular-nums tracking-tight text-slate-100">
+              <ContadorAnimado valor={valorNumerico} formatear={formatear} />
+            </p>
             <p className="mt-1 text-xs text-slate-500">{detalle}</p>
           </div>
         ))}
