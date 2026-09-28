@@ -558,7 +558,6 @@ export default function PropiedadesPage() {
             <option value="departamento">Departamento</option>
             <option value="casa">Casa</option>
             <option value="local">Local</option>
-            <option value="cochera">Cochera</option>
           </select>
           <select
             value={filtroEstado}
