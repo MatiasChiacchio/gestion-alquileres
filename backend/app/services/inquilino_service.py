@@ -78,33 +78,78 @@ def _validar_datos(datos: dict, es_actualizacion: bool = False) -> dict:
     return normalizados
 
 
-def _exigir_dni_unico(dni: str, excluir_id: int | None = None) -> None:
-    """Lanza ValueError si el DNI ya pertenece a otro inquilino."""
+def _exigir_dni_unico(dni: str, excluir_id: int | None = None, cuenta_id: int | None = None) -> None:
+    """Lanza ValueError si el DNI ya pertenece a otro inquilino de la cuenta."""
     consulta = Inquilino.query.filter_by(dni=dni)
+    if cuenta_id is not None:
+        consulta = consulta.filter_by(cuenta_id=int(cuenta_id))
     if excluir_id is not None:
         consulta = consulta.filter(Inquilino.id != excluir_id)
     if consulta.first() is not None:
         raise ValueError(f"Ya existe un inquilino con DNI {dni}.")
 
 
-def listar_inquilinos() -> list[Inquilino]:
-    """Lista todos los inquilinos ordenados por id."""
-    return Inquilino.query.order_by(Inquilino.id.desc()).all()
+def _resolver_cuenta_creacion(cuenta_id) -> int:
+    """Cuenta para altas: explícita, g.cuenta_id o 1 por defecto."""
+    if cuenta_id is not None:
+        try:
+            return int(cuenta_id)
+        except (TypeError, ValueError):
+            raise ValueError("La cuenta es inválida.")
+    try:
+        from flask import g, has_app_context
+
+        if has_app_context():
+            valor = getattr(g, "cuenta_id", None)
+            if valor is not None:
+                return int(valor)
+    except (TypeError, ValueError, RuntimeError):
+        pass
+    return 1
 
 
-def obtener_inquilino_por_id(inquilino_id: int) -> Inquilino:
-    """Obtiene un inquilino por id o lanza ValueError si no existe."""
-    inquilino = db.session.get(Inquilino, inquilino_id)
+def _exigir_cuenta_existente(cuenta_id: int) -> None:
+    """Lanza ValueError si la cuenta propietaria no existe."""
+    from app.models.cuenta import Cuenta
+
+    if db.session.get(Cuenta, int(cuenta_id)) is None:
+        raise ValueError(f"Cuenta con id {cuenta_id} no encontrada.")
+
+
+def listar_inquilinos(cuenta_id: int | None = None) -> list[Inquilino]:
+    """Lista inquilinos ordenados por id, filtrados por cuenta si se indica."""
+    consulta = Inquilino.query
+    if cuenta_id is not None:
+        consulta = consulta.filter_by(cuenta_id=int(cuenta_id))
+    return consulta.order_by(Inquilino.id.desc()).all()
+
+
+def obtener_inquilino_por_id(inquilino_id: int, cuenta_id: int | None = None) -> Inquilino:
+    """Obtiene un inquilino por id o lanza ValueError si no existe.
+
+    Con cuenta_id, el registro debe pertenecer a esa cuenta (404 multi-tenant).
+    """
+    if cuenta_id is None:
+        inquilino = db.session.get(Inquilino, inquilino_id)
+    else:
+        inquilino = Inquilino.query.filter_by(
+            id=inquilino_id, cuenta_id=int(cuenta_id)
+        ).first()
     if inquilino is None:
         raise ValueError(f"Inquilino con id {inquilino_id} no encontrado.")
     return inquilino
 
 
-def crear_inquilino(datos: dict) -> Inquilino:
-    """Crea un inquilino validando DNI único."""
+def crear_inquilino(datos: dict, cuenta_id: int | None = None) -> Inquilino:
+    """Crea un inquilino validando DNI único dentro de su cuenta."""
+    if not isinstance(datos, dict):
+        raise ValueError("Los datos del inquilino deben ser un diccionario.")
+    datos = {k: v for k, v in datos.items() if k != "cuenta_id"}
+    cuenta_resuelta = _resolver_cuenta_creacion(cuenta_id)
+    _exigir_cuenta_existente(cuenta_resuelta)
     normalizados = _validar_datos(datos, es_actualizacion=False)
-    _exigir_dni_unico(normalizados["dni"])
-    inquilino = Inquilino(**normalizados)
+    _exigir_dni_unico(normalizados["dni"], cuenta_id=cuenta_resuelta)
+    inquilino = Inquilino(cuenta_id=cuenta_resuelta, **normalizados)
     try:
         db.session.add(inquilino)
         db.session.commit()
@@ -117,14 +162,21 @@ def crear_inquilino(datos: dict) -> Inquilino:
     return inquilino
 
 
-def actualizar_inquilino(inquilino_id: int, datos: dict) -> Inquilino:
-    """Actualiza parcialmente un inquilino validando DNI único."""
-    inquilino = obtener_inquilino_por_id(inquilino_id)
+def actualizar_inquilino(inquilino_id: int, datos: dict, cuenta_id: int | None = None) -> Inquilino:
+    """Actualiza parcialmente un inquilino validando DNI único en su cuenta."""
+    if not isinstance(datos, dict):
+        raise ValueError("Los datos del inquilino deben ser un diccionario.")
+    datos = {k: v for k, v in datos.items() if k != "cuenta_id"}
+    inquilino = obtener_inquilino_por_id(inquilino_id, cuenta_id=cuenta_id)
     normalizados = _validar_datos(datos, es_actualizacion=True)
     if not normalizados:
         raise ValueError("No hay campos válidos para actualizar.")
     if "dni" in normalizados and normalizados["dni"] != inquilino.dni:
-        _exigir_dni_unico(normalizados["dni"], excluir_id=inquilino.id)
+        _exigir_dni_unico(
+            normalizados["dni"],
+            excluir_id=inquilino.id,
+            cuenta_id=inquilino.cuenta_id,
+        )
     for campo, valor in normalizados.items():
         setattr(inquilino, campo, valor)
     try:
@@ -138,26 +190,31 @@ def actualizar_inquilino(inquilino_id: int, datos: dict) -> Inquilino:
     return inquilino
 
 
-def eliminar_inquilino(inquilino_id: int) -> dict:
+def eliminar_inquilino(inquilino_id: int, cuenta_id: int | None = None) -> dict:
     """Da de baja un inquilino eliminando en cascada sus contratos vacíos.
 
     Los contratos no activos SIN pagos se eliminan junto al inquilino (vía
     contrato_service.eliminar_contrato, que libera cada propiedad). Se bloquea
     con mensaje claro si tiene un contrato activo o si algún contrato tiene
     pagos registrados (integridad contable). Retorna {"eliminado": True,
-    "contratos_eliminados": [...ids]}.
+    "contratos_eliminados": [...ids]}. Con cuenta_id, el inquilino y sus
+    contratos deben pertenecer a esa cuenta (404 multi-tenant).
     """
     from app.models.pago import Pago
     from app.services import contrato_service
 
-    inquilino = obtener_inquilino_por_id(inquilino_id)
-    activo = Contrato.query.filter_by(inquilino_id=inquilino.id, estado="activo").first()
+    inquilino = obtener_inquilino_por_id(inquilino_id, cuenta_id=cuenta_id)
+    cuenta_filtro = cuenta_id if cuenta_id is not None else getattr(inquilino, "cuenta_id", None)
+    consulta_contratos = Contrato.query.filter_by(inquilino_id=inquilino.id)
+    if cuenta_filtro is not None:
+        consulta_contratos = consulta_contratos.filter_by(cuenta_id=int(cuenta_filtro))
+    activo = consulta_contratos.filter_by(estado="activo").first()
     if activo is not None:
         raise ValueError(
             "No se puede dar de baja: el inquilino tiene un contrato activo."
         )
     contratos = (
-        Contrato.query.filter_by(inquilino_id=inquilino.id)
+        consulta_contratos
         .order_by(Contrato.id.asc())
         .all()
     )
@@ -174,7 +231,7 @@ def eliminar_inquilino(inquilino_id: int) -> dict:
         )
     eliminados = []
     for contrato in contratos:
-        contrato_service.eliminar_contrato(contrato.id)
+        contrato_service.eliminar_contrato(contrato.id, cuenta_id=cuenta_filtro)
         eliminados.append(contrato.id)
     try:
         db.session.delete(inquilino)

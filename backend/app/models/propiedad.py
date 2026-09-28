@@ -15,6 +15,7 @@ class Propiedad(db.Model):
     __table_args__ = {"mysql_auto_id_cache": "1"}
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    cuenta_id = db.Column(db.Integer, db.ForeignKey("cuentas.id"), nullable=False)
     # Ubicación jerárquica: obligatorias por validación en altas nuevas;
     # NULLABLE para no romper filas históricas previas a esta columna.
     provincia = db.Column(db.String(100), nullable=True)
@@ -32,6 +33,8 @@ class Propiedad(db.Model):
 
     # Relación uno a muchos con contratos.
     contratos = db.relationship("Contrato", back_populates="propiedad", lazy="select")
+    # Tenant propietario: aislamiento estricto por cuenta.
+    cuenta = db.relationship("Cuenta", back_populates="propiedades", lazy="select")
 
     def __repr__(self) -> str:
         """Representación legible de la propiedad."""
@@ -41,6 +44,7 @@ class Propiedad(db.Model):
         """Serializa la propiedad a diccionario apto para JSON."""
         return {
             "id": self.id,
+            "cuenta_id": self.cuenta_id,
             "provincia": self.provincia,
             "localidad": self.localidad,
             "direccion": self.direccion,

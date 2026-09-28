@@ -304,12 +304,13 @@ def _plantillas_recordatorio(
     return texto_plano, html
 
 
-def enviar_recordatorio_vencimiento(contrato_id: int, periodo: str | None = None) -> str:
+def enviar_recordatorio_vencimiento(contrato_id: int, periodo: str | None = None, cuenta_id: int | None = None) -> str:
     """Envía al inquilino el recordatorio de vencimiento del período.
 
     Reutiliza el cálculo RF05/mora de pago_service. Solo lee la base de
     datos: si el envío falla, no se persiste ni se altera ningún
-    saldo. Retorna el email destinatario.
+    saldo. Retorna el email destinatario. Con cuenta_id, el contrato debe
+    pertenecer a esa cuenta (404 multi-tenant).
 
     Lanza ValueError ante reglas de negocio (contrato inexistente/inactivo,
     email faltante o período saldado) y RuntimeError ante falta de
@@ -319,7 +320,12 @@ def enviar_recordatorio_vencimiento(contrato_id: int, periodo: str | None = None
     if not _api_key_resend():
         raise RuntimeError("Falta configurar RESEND_API_KEY en el .env.")
 
-    contrato = db.session.get(Contrato, contrato_id)
+    if cuenta_id is None:
+        contrato = db.session.get(Contrato, contrato_id)
+    else:
+        contrato = Contrato.query.filter_by(
+            id=contrato_id, cuenta_id=int(cuenta_id)
+        ).first()
     if contrato is None:
         raise ValueError(f"Contrato con id {contrato_id} no encontrado.")
     if contrato.estado != "activo":
@@ -342,7 +348,7 @@ def enviar_recordatorio_vencimiento(contrato_id: int, periodo: str | None = None
             "actualizá sus datos antes de enviar el recordatorio."
         )
 
-    estado = obtener_estado_saldo(contrato.id, periodo_normalizado)
+    estado = obtener_estado_saldo(contrato.id, periodo_normalizado, cuenta_id=cuenta_id)
     if estado["saldo_restante"] <= 0:
         raise ValueError(
             f"El período {periodo_normalizado} ya se encuentra totalmente saldado; "

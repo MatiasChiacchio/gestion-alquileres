@@ -14,14 +14,21 @@ DIAS_AVISO_PAGO = 5
 DIAS_AMARILLO_CONTRATO = 30
 
 
-def obtener_alertas() -> dict:
-    """Contratos activos por vencer/vencidos y saldos del período actual."""
+def obtener_alertas(cuenta_id: int | None = None) -> dict:
+    """Contratos activos por vencer/vencidos y saldos del período actual.
+
+    Con cuenta_id solo considera contratos de esa cuenta (multi-tenant).
+    """
     hoy = date.today()
     periodo_actual = hoy.strftime("%Y-%m")
 
+    consulta_base = Contrato.query.filter_by(estado="activo")
+    if cuenta_id is not None:
+        consulta_base = consulta_base.filter_by(cuenta_id=int(cuenta_id))
+
     contratos = []
     for contrato in (
-        Contrato.query.filter_by(estado="activo").order_by(Contrato.fecha_fin.asc()).all()
+        consulta_base.order_by(Contrato.fecha_fin.asc()).all()
     ):
         dias_restantes = (contrato.fecha_fin - hoy).days
         if dias_restantes < 0:
@@ -42,7 +49,10 @@ def obtener_alertas() -> dict:
         })
 
     pagos = []
-    for contrato in Contrato.query.filter_by(estado="activo").all():
+    consulta_pagos = Contrato.query.filter_by(estado="activo")
+    if cuenta_id is not None:
+        consulta_pagos = consulta_pagos.filter_by(cuenta_id=int(cuenta_id))
+    for contrato in consulta_pagos.all():
         canon = Decimal(str(contrato.monto_mensual))
         abonado = _total_abonado_periodo(contrato.id, periodo_actual)
         saldo = canon - abonado

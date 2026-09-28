@@ -16,6 +16,7 @@ class Usuario(db.Model):
     __table_args__ = {"mysql_auto_id_cache": "1"}
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    cuenta_id = db.Column(db.Integer, db.ForeignKey("cuentas.id"), nullable=False)
     username = db.Column(db.String(80), unique=True, nullable=False)
     password_hash = db.Column(db.String(255), nullable=False)
     nombre = db.Column(db.String(120), nullable=False)
@@ -27,6 +28,9 @@ class Usuario(db.Model):
     token_version = db.Column(db.Integer, nullable=False, default=1)
     creado_en = db.Column(db.DateTime, nullable=True, default=datetime.utcnow)
 
+    # Tenant propietario: aislamiento estricto por cuenta.
+    cuenta = db.relationship("Cuenta", back_populates="usuarios", lazy="select")
+
     def __repr__(self) -> str:
         """Representación legible del usuario (sin exponer el hash)."""
         return f"<Usuario {self.id} {self.username}>"
@@ -35,6 +39,7 @@ class Usuario(db.Model):
         """Serializa el usuario a diccionario apto para JSON (sin el hash)."""
         return {
             "id": self.id,
+            "cuenta_id": self.cuenta_id,
             "username": self.username,
             "email": self.email,
             "nombre": self.nombre,

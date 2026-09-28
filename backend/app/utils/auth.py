@@ -48,9 +48,11 @@ def jwt_required(vista):
     """Exige 'Authorization: Bearer <token>' válido, vigente y no revocado.
 
     Expone la entidad completa en ``flask.g.usuario_actual`` (y el id en
-    ``flask.g.usuario_id``). Retorna 401 si falta/es inválido/expiró/fue
-    revocado (cambio de clave o deshabilitación) y 403 si la cuenta está
-    deshabilitada. El preflight CORS (OPTIONS) pasa libre.
+    ``flask.g.usuario_id`` más el tenant en ``flask.g.cuenta_id`` extraído
+    del payload con fallback a la cuenta del usuario). Retorna 401 si
+    falta/es inválido/expiró/fue revocado (cambio de clave o
+    deshabilitación) y 403 si la cuenta está deshabilitada. El preflight
+    CORS (OPTIONS) pasa libre.
     """
     @wraps(vista)
     def envoltura(*args, **kwargs):
@@ -62,9 +64,32 @@ def jwt_required(vista):
             return jsonify({"error": mensaje}), codigo
         g.usuario_id = usuario.id
         g.usuario_actual = usuario
+        g.cuenta_id = _extraer_cuenta_sesion(usuario)
         return vista(*args, **kwargs)
 
     return envoltura
+
+
+def _extraer_cuenta_sesion(usuario: Usuario):
+    """Resuelve el tenant de la sesión: payload JWT o cuenta del usuario.
+
+    Lee el Bearer actual para extraer ``cuenta_id`` del payload (fuente
+    primaria multi-tenant); ante tokens legacy sin cuenta o errores de
+    decodificación, usa la cuenta persistida del usuario.
+    """
+    try:
+        encabezado = request.headers.get("Authorization", "")
+        partes = encabezado.split()
+        if len(partes) == 2 and partes[0].lower() == "bearer" and partes[1]:
+            datos = jwt.decode(
+                partes[1], current_app.config["SECRET_KEY"], algorithms=["HS256"]
+            )
+            cuenta = datos.get("cuenta_id")
+            if cuenta is not None:
+                return int(cuenta)
+    except (jwt.PyJWTError, TypeError, ValueError):
+        pass
+    return getattr(usuario, "cuenta_id", None)
 
 
 def roles_required(*roles_permitidos):

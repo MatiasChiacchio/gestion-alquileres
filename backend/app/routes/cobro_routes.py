@@ -4,7 +4,7 @@ Bandeja operativa proactiva: expone los saldos pendientes del mes sin
 persistir nada. Delega todo el cálculo a pago_service; prohibido usar
 db/session en esta capa.
 """
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 
 from app.services import pago_service
 from app.utils.auth import jwt_required
@@ -35,7 +35,9 @@ def listar_pendientes():
                 return jsonify({"error": "Los parámetros 'mes' (1-12) y 'anio' (2000-2100) están fuera de rango."}), 400
             periodo = f"{anio_entero:04d}-{mes_entero:02d}"
     try:
-        resultado = pago_service.listar_cobros_pendientes(periodo)
+        resultado = pago_service.listar_cobros_pendientes(
+            periodo, cuenta_id=getattr(g, "cuenta_id", None)
+        )
         return jsonify({"data": resultado}), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400

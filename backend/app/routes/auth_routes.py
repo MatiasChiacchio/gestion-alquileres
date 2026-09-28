@@ -53,7 +53,9 @@ def iniciar_sesion():
 def obtener_usuario_actual():
     """Retorna los datos del usuario logueado según el token enviado."""
     try:
-        usuario = auth_service.obtener_usuario_por_id(int(g.usuario_id))
+        usuario = auth_service.obtener_usuario_por_id(
+            int(g.usuario_id), cuenta_id=getattr(g, "cuenta_id", None)
+        )
         return jsonify({"data": usuario.to_dict()}), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 401

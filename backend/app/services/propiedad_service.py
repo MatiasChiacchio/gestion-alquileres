@@ -138,9 +138,38 @@ def _validar_datos(datos: dict, es_actualizacion: bool = False) -> dict:
     return normalizados
 
 
-def listar_propiedades(estado: str | None = None) -> list[Propiedad]:
-    """Lista propiedades, opcionalmente filtradas por estado."""
+def _resolver_cuenta_creacion(cuenta_id) -> int:
+    """Cuenta para altas: explícita, g.cuenta_id o 1 por defecto."""
+    if cuenta_id is not None:
+        try:
+            return int(cuenta_id)
+        except (TypeError, ValueError):
+            raise ValueError("La cuenta es inválida.")
+    try:
+        from flask import g, has_app_context
+
+        if has_app_context():
+            valor = getattr(g, "cuenta_id", None)
+            if valor is not None:
+                return int(valor)
+    except (TypeError, ValueError, RuntimeError):
+        pass
+    return 1
+
+
+def _exigir_cuenta_existente(cuenta_id: int) -> None:
+    """Lanza ValueError si la cuenta propietaria no existe."""
+    from app.models.cuenta import Cuenta
+
+    if db.session.get(Cuenta, int(cuenta_id)) is None:
+        raise ValueError(f"Cuenta con id {cuenta_id} no encontrada.")
+
+
+def listar_propiedades(estado: str | None = None, cuenta_id: int | None = None) -> list[Propiedad]:
+    """Lista propiedades, opcionalmente filtradas por estado y cuenta."""
     consulta = Propiedad.query
+    if cuenta_id is not None:
+        consulta = consulta.filter_by(cuenta_id=int(cuenta_id))
     if estado is not None:
         if estado not in ESTADOS_PROPIEDAD:
             raise ValueError(f"Estado inválido. Permitidos: {', '.join(ESTADOS_PROPIEDAD)}.")
@@ -148,16 +177,29 @@ def listar_propiedades(estado: str | None = None) -> list[Propiedad]:
     return consulta.order_by(Propiedad.id.desc()).all()
 
 
-def obtener_propiedad_por_id(propiedad_id: int) -> Propiedad:
-    """Obtiene una propiedad por id o lanza ValueError si no existe."""
-    propiedad = db.session.get(Propiedad, propiedad_id)
+def obtener_propiedad_por_id(propiedad_id: int, cuenta_id: int | None = None) -> Propiedad:
+    """Obtiene una propiedad por id o lanza ValueError si no existe.
+
+    Con cuenta_id, el registro debe pertenecer a esa cuenta (404 multi-tenant).
+    """
+    if cuenta_id is None:
+        propiedad = db.session.get(Propiedad, propiedad_id)
+    else:
+        propiedad = Propiedad.query.filter_by(
+            id=propiedad_id, cuenta_id=int(cuenta_id)
+        ).first()
     if propiedad is None:
         raise ValueError(f"Propiedad con id {propiedad_id} no encontrada.")
     return propiedad
 
 
-def crear_propiedad(datos: dict) -> Propiedad:
+def crear_propiedad(datos: dict, cuenta_id: int | None = None) -> Propiedad:
     """Crea una propiedad validada con precio en Decimal."""
+    if not isinstance(datos, dict):
+        raise ValueError("Los datos de la propiedad deben ser un diccionario.")
+    datos = {k: v for k, v in datos.items() if k != "cuenta_id"}
+    cuenta_resuelta = _resolver_cuenta_creacion(cuenta_id)
+    _exigir_cuenta_existente(cuenta_resuelta)
     normalizados = _validar_datos(datos, es_actualizacion=False)
     _exigir_datos_departamento(
         normalizados.get("tipo"),
@@ -165,6 +207,7 @@ def crear_propiedad(datos: dict) -> Propiedad:
         normalizados.get("numero_depto"),
     )
     propiedad = Propiedad(
+        cuenta_id=cuenta_resuelta,
         provincia=normalizados["provincia"],
         localidad=normalizados["localidad"],
         direccion=normalizados["direccion"],
@@ -188,9 +231,12 @@ def crear_propiedad(datos: dict) -> Propiedad:
     return propiedad
 
 
-def actualizar_propiedad(propiedad_id: int, datos: dict) -> Propiedad:
+def actualizar_propiedad(propiedad_id: int, datos: dict, cuenta_id: int | None = None) -> Propiedad:
     """Actualiza parcialmente una propiedad existente."""
-    propiedad = obtener_propiedad_por_id(propiedad_id)
+    if not isinstance(datos, dict):
+        raise ValueError("Los datos de la propiedad deben ser un diccionario.")
+    datos = {k: v for k, v in datos.items() if k != "cuenta_id"}
+    propiedad = obtener_propiedad_por_id(propiedad_id, cuenta_id=cuenta_id)
     normalizados = _validar_datos(datos, es_actualizacion=True)
     tipo_final = normalizados.get("tipo", propiedad.tipo)
     # Si el tipo cambia desde departamento hacia otro, se limpian los datos
@@ -207,7 +253,10 @@ def actualizar_propiedad(propiedad_id: int, datos: dict) -> Propiedad:
         raise ValueError("No hay campos válidos para actualizar.")
     # Impedir marcar como disponible una propiedad con contrato activo.
     if normalizados.get("estado") == "disponible":
-        activo = Contrato.query.filter_by(propiedad_id=propiedad.id, estado="activo").first()
+        consulta_activo = Contrato.query.filter_by(propiedad_id=propiedad.id, estado="activo")
+        if cuenta_id is not None:
+            consulta_activo = consulta_activo.filter_by(cuenta_id=int(cuenta_id))
+        activo = consulta_activo.first()
         if activo is not None:
             raise ValueError(
                 "No se puede marcar como disponible: la propiedad tiene un contrato activo."
@@ -225,15 +274,18 @@ def actualizar_propiedad(propiedad_id: int, datos: dict) -> Propiedad:
     return propiedad
 
 
-def eliminar_propiedad(propiedad_id: int) -> None:
+def eliminar_propiedad(propiedad_id: int, cuenta_id: int | None = None) -> None:
     """Elimina una propiedad si no tiene contratos activos ni historial."""
-    propiedad = obtener_propiedad_por_id(propiedad_id)
-    activo = Contrato.query.filter_by(propiedad_id=propiedad.id, estado="activo").first()
+    propiedad = obtener_propiedad_por_id(propiedad_id, cuenta_id=cuenta_id)
+    consulta_base = Contrato.query.filter_by(propiedad_id=propiedad.id)
+    if cuenta_id is not None:
+        consulta_base = consulta_base.filter_by(cuenta_id=int(cuenta_id))
+    activo = consulta_base.filter_by(estado="activo").first()
     if activo is not None:
         raise ValueError(
             "No se puede eliminar: la propiedad tiene un contrato activo."
         )
-    historial = Contrato.query.filter_by(propiedad_id=propiedad.id).first()
+    historial = consulta_base.first()
     if historial is not None:
         raise ValueError(
             "No se puede eliminar: la propiedad tiene contratos asociados en el historial."
@@ -275,8 +327,16 @@ def asegurar_esquema_propiedades() -> None:
         "expensas": "ADD COLUMN expensas NUMERIC(12, 2)"
         if es_sqlite
         else "ADD COLUMN expensas DECIMAL(12, 2) NULL",
+        "cuenta_id": "ADD COLUMN cuenta_id INTEGER DEFAULT 1"
+        if es_sqlite
+        else "ADD COLUMN cuenta_id INT NOT NULL DEFAULT 1",
     }
     for columna, clausula in agregados.items():
         if columna not in existentes:
             db.session.execute(text(f"ALTER TABLE propiedades {clausula}"))
     db.session.commit()
+    try:
+        db.session.execute(text("UPDATE propiedades SET cuenta_id = 1 WHERE cuenta_id IS NULL"))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()

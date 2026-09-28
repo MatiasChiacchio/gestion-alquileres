@@ -3,7 +3,7 @@
 Delega toda la persistencia a propiedad_service; prohibido usar
 db/session en esta capa. Serializa con .to_dict().
 """
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 
 from app.services import propiedad_service
 from app.utils.auth import jwt_required, roles_required
@@ -25,12 +25,14 @@ def _cuerpo_json():
 @propiedad_bp.route("/", methods=["GET"])
 @jwt_required
 def listar_propiedades():
-    """Lista propiedades con filtros opcionales ?estado= y ?tipo=."""
+    """Lista propiedades de la cuenta con filtros opcionales ?estado= y ?tipo=."""
     estado = request.args.get("estado") or None
     tipo = request.args.get("tipo")
     tipo = tipo.strip() if isinstance(tipo, str) and tipo.strip() else None
     try:
-        propiedades = propiedad_service.listar_propiedades(estado=estado)
+        propiedades = propiedad_service.listar_propiedades(
+            estado=estado, cuenta_id=getattr(g, "cuenta_id", None)
+        )
         if tipo is not None:
             propiedades = [p for p in propiedades if (p.tipo or "") == tipo]
         return jsonify({"data": [p.to_dict() for p in propiedades]}), 200
@@ -41,9 +43,11 @@ def listar_propiedades():
 @propiedad_bp.route("/<int:propiedad_id>", methods=["GET"])
 @jwt_required
 def obtener_propiedad(propiedad_id: int):
-    """Retorna el detalle de una propiedad."""
+    """Retorna el detalle de una propiedad de la cuenta (404 si es ajena)."""
     try:
-        propiedad = propiedad_service.obtener_propiedad_por_id(propiedad_id)
+        propiedad = propiedad_service.obtener_propiedad_por_id(
+            propiedad_id, cuenta_id=getattr(g, "cuenta_id", None)
+        )
         return jsonify({"data": propiedad.to_dict()}), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
@@ -52,12 +56,14 @@ def obtener_propiedad(propiedad_id: int):
 @propiedad_bp.route("/", methods=["POST"])
 @jwt_required
 def crear_propiedad():
-    """Crea una propiedad a partir del JSON recibido."""
+    """Crea una propiedad de la cuenta (cuenta_id lo impone la sesión)."""
     datos = _cuerpo_json()
     if datos is None:
         return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
     try:
-        propiedad = propiedad_service.crear_propiedad(datos)
+        propiedad = propiedad_service.crear_propiedad(
+            datos, cuenta_id=getattr(g, "cuenta_id", None)
+        )
         return jsonify({"data": propiedad.to_dict()}), 201
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
@@ -66,12 +72,14 @@ def crear_propiedad():
 @propiedad_bp.route("/<int:propiedad_id>", methods=["PUT"])
 @jwt_required
 def actualizar_propiedad(propiedad_id: int):
-    """Actualiza parcialmente una propiedad existente."""
+    """Actualiza parcialmente una propiedad de la cuenta."""
     datos = _cuerpo_json()
     if datos is None:
         return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
     try:
-        propiedad = propiedad_service.actualizar_propiedad(propiedad_id, datos)
+        propiedad = propiedad_service.actualizar_propiedad(
+            propiedad_id, datos, cuenta_id=getattr(g, "cuenta_id", None)
+        )
         return jsonify({"data": propiedad.to_dict()}), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
@@ -83,7 +91,9 @@ def actualizar_propiedad(propiedad_id: int):
 def eliminar_propiedad(propiedad_id: int):
     """Elimina físicamente si no tiene contratos; 409 si tiene historial/activo."""
     try:
-        propiedad_service.eliminar_propiedad(propiedad_id)
+        propiedad_service.eliminar_propiedad(
+            propiedad_id, cuenta_id=getattr(g, "cuenta_id", None)
+        )
         return jsonify({"data": {"id": propiedad_id, "eliminado": True}}), 200
     except ValueError as exc:
         mensaje = str(exc)

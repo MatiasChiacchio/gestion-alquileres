@@ -3,7 +3,7 @@
 Delega toda la persistencia a inquilino_service; prohibido usar
 db/session en esta capa. Serializa con .to_dict().
 """
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 
 from app.services import inquilino_service
 from app.utils.auth import jwt_required, roles_required
@@ -25,9 +25,11 @@ def _cuerpo_json():
 @inquilino_bp.route("/", methods=["GET"])
 @jwt_required
 def listar_inquilinos():
-    """Lista todos los inquilinos."""
+    """Lista los inquilinos de la cuenta."""
     try:
-        inquilinos = inquilino_service.listar_inquilinos()
+        inquilinos = inquilino_service.listar_inquilinos(
+            cuenta_id=getattr(g, "cuenta_id", None)
+        )
         return jsonify({"data": [i.to_dict() for i in inquilinos]}), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
@@ -36,9 +38,11 @@ def listar_inquilinos():
 @inquilino_bp.route("/<int:inquilino_id>", methods=["GET"])
 @jwt_required
 def obtener_inquilino(inquilino_id: int):
-    """Retorna el detalle de un inquilino."""
+    """Retorna el detalle de un inquilino de la cuenta (404 si es ajeno)."""
     try:
-        inquilino = inquilino_service.obtener_inquilino_por_id(inquilino_id)
+        inquilino = inquilino_service.obtener_inquilino_por_id(
+            inquilino_id, cuenta_id=getattr(g, "cuenta_id", None)
+        )
         return jsonify({"data": inquilino.to_dict()}), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
@@ -47,12 +51,14 @@ def obtener_inquilino(inquilino_id: int):
 @inquilino_bp.route("/", methods=["POST"])
 @jwt_required
 def crear_inquilino():
-    """Crea un inquilino a partir del JSON recibido."""
+    """Crea un inquilino de la cuenta (cuenta_id lo impone la sesión)."""
     datos = _cuerpo_json()
     if datos is None:
         return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
     try:
-        inquilino = inquilino_service.crear_inquilino(datos)
+        inquilino = inquilino_service.crear_inquilino(
+            datos, cuenta_id=getattr(g, "cuenta_id", None)
+        )
         return jsonify({"data": inquilino.to_dict()}), 201
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
@@ -61,12 +67,14 @@ def crear_inquilino():
 @inquilino_bp.route("/<int:inquilino_id>", methods=["PUT"])
 @jwt_required
 def actualizar_inquilino(inquilino_id: int):
-    """Actualiza parcialmente un inquilino existente."""
+    """Actualiza parcialmente un inquilino de la cuenta."""
     datos = _cuerpo_json()
     if datos is None:
         return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
     try:
-        inquilino = inquilino_service.actualizar_inquilino(inquilino_id, datos)
+        inquilino = inquilino_service.actualizar_inquilino(
+            inquilino_id, datos, cuenta_id=getattr(g, "cuenta_id", None)
+        )
         return jsonify({"data": inquilino.to_dict()}), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
@@ -81,7 +89,9 @@ def eliminar_inquilino(inquilino_id: int):
     409 si tiene contrato activo o contratos con pagos registrados.
     """
     try:
-        resultado = inquilino_service.eliminar_inquilino(inquilino_id)
+        resultado = inquilino_service.eliminar_inquilino(
+            inquilino_id, cuenta_id=getattr(g, "cuenta_id", None)
+        )
         return jsonify({"data": {"id": inquilino_id, **resultado}}), 200
     except ValueError as exc:
         mensaje = str(exc)

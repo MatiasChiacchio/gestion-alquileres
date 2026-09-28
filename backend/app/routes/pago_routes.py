@@ -3,7 +3,7 @@
 Delega toda la persistencia a pago_service; prohibido usar
 db/session en esta capa. Serializa con .to_dict().
 """
-from flask import Blueprint, jsonify, request, send_file, url_for
+from flask import Blueprint, g, jsonify, request, send_file, url_for
 
 from app.services import auth_service, email_service, pago_service, pdf_service
 from app.utils.auth import jwt_required, obtener_usuario_autenticado, roles_required
@@ -25,7 +25,7 @@ def _cuerpo_json():
 @pago_bp.route("/", methods=["GET"])
 @jwt_required
 def listar_pagos():
-    """Lista pagos con filtros opcionales ?contrato_id=, ?periodo= (YYYY-MM)
+    """Lista pagos de la cuenta con filtros ?contrato_id=, ?periodo= (YYYY-MM)
     o ?mes= (1-12) combinado con ?anio= (YYYY). Si se envía periodo,
     tiene prioridad sobre mes/anio."""
     contrato_id = request.args.get("contrato_id")
@@ -50,7 +50,11 @@ def listar_pagos():
                 return jsonify({"error": "Los parámetros 'mes' (1-12) y 'anio' (2000-2100) están fuera de rango."}), 400
             periodo = f"{anio_entero:04d}-{mes_entero:02d}"
     try:
-        pagos = pago_service.listar_pagos(contrato_id=contrato_id, periodo=periodo)
+        pagos = pago_service.listar_pagos(
+            contrato_id=contrato_id,
+            periodo=periodo,
+            cuenta_id=getattr(g, "cuenta_id", None),
+        )
         return jsonify({"data": [p.to_dict() for p in pagos]}), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
@@ -59,9 +63,11 @@ def listar_pagos():
 @pago_bp.route("/<int:pago_id>", methods=["GET"])
 @jwt_required
 def obtener_pago(pago_id: int):
-    """Retorna el detalle de un pago."""
+    """Retorna el detalle de un pago de la cuenta (404 si es ajeno)."""
     try:
-        pago = pago_service.obtener_pago_por_id(pago_id)
+        pago = pago_service.obtener_pago_por_id(
+            pago_id, cuenta_id=getattr(g, "cuenta_id", None)
+        )
         return jsonify({"data": pago.to_dict()}), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
@@ -70,7 +76,7 @@ def obtener_pago(pago_id: int):
 @pago_bp.route("/", methods=["POST"])
 @jwt_required
 def registrar_pago():
-    """Registra un pago asociado a un contrato activo.
+    """Registra un pago de la cuenta asociado a un contrato activo.
 
     Acepta `incluir_mora` booleano opcional (default True): en False el
     interés punitorio se bonifica (0) aunque haya días de atraso.
@@ -86,6 +92,7 @@ def registrar_pago():
             periodo=datos.get("periodo"),
             medio_pago=datos.get("medio_pago"),
             incluir_mora=datos.get("incluir_mora", True),
+            cuenta_id=getattr(g, "cuenta_id", None),
         )
         return jsonify({"data": pago.to_dict()}), 201
     except ValueError as exc:
@@ -95,7 +102,7 @@ def registrar_pago():
 @pago_bp.route("/recordatorio/<int:contrato_id>", methods=["POST"])
 @jwt_required
 def enviar_recordatorio(contrato_id: int):
-    """Envía por email el recordatorio de vencimiento del período.
+    """Envía por email el recordatorio de vencimiento del período de la cuenta.
 
     Acepta {"periodo": "YYYY-MM"} opcional en el cuerpo (default: mes
     corriente). No persiste ni altera saldos; solo lectura + envío de correo.
@@ -103,7 +110,9 @@ def enviar_recordatorio(contrato_id: int):
     datos = _cuerpo_json() or {}
     try:
         email = email_service.enviar_recordatorio_vencimiento(
-            contrato_id, datos.get("periodo")
+            contrato_id,
+            datos.get("periodo"),
+            cuenta_id=getattr(g, "cuenta_id", None),
         )
         return jsonify({"success": True, "message": f"Recordatorio enviado a {email}"}), 200
     except ValueError as exc:
@@ -115,13 +124,15 @@ def enviar_recordatorio(contrato_id: int):
 @pago_bp.route("/<int:pago_id>/recibo-token", methods=["GET"])
 @jwt_required
 def generar_enlace_recibo(pago_id: int):
-    """Emite el token firmado y la URL pública del recibo para compartir.
+    """Emite el token firmado y la URL pública del recibo de la cuenta.
 
     La URL es absoluta (respeta X-Forwarded-Proto tras el proxy de Render) y
     solo expone ese comprobante: no otorga acceso al resto de la API.
     """
     try:
-        pago_service.obtener_pago_por_id(pago_id)
+        pago_service.obtener_pago_por_id(
+            pago_id, cuenta_id=getattr(g, "cuenta_id", None)
+        )
         token = auth_service.generar_token_recibo(pago_id)
         esquema = (
             (request.headers.get("X-Forwarded-Proto") or request.scheme or "https")
@@ -141,10 +152,11 @@ def descargar_recibo(pago_id: int):
     """Retorna el recibo PDF del pago para previsualización inline.
 
     Doble vía de acceso: sesión interna (header Authorization, usada por el
-    botón Ver/Descargar del sistema) o enlace compartido con token firmado de
-    un solo propósito (?token=, emitido por GET /<id>/recibo-token). Sin
-    credenciales → 401; token válido de otro pago → 403; pago
-    inexistente/anulado → 404 (la anulación revoca el enlace).
+    botón Ver/Descargar del sistema y filtrada por cuenta) o enlace
+    compartido con token firmado de un solo propósito (?token=, emitido por
+    GET /<id>/recibo-token y sin requerir sesión). Sin credenciales → 401;
+    token válido de otro pago → 403; pago inexistente/anulado → 404 (la
+    anulación revoca el enlace).
     """
     usuario, _ = obtener_usuario_autenticado()
     if usuario is None:
@@ -154,8 +166,13 @@ def descargar_recibo(pago_id: int):
             return jsonify({"error": "Falta el token de autenticación."}), 401
         if int(pago_autorizado) != int(pago_id):
             return jsonify({"error": "El enlace no corresponde a este recibo."}), 403
+    else:
+        cuenta_sesion = getattr(usuario, "cuenta_id", None)
     try:
-        pago = pago_service.obtener_pago_por_id(pago_id)
+        if usuario is None:
+            pago = pago_service.obtener_pago_por_id(pago_id)
+        else:
+            pago = pago_service.obtener_pago_por_id(pago_id, cuenta_id=cuenta_sesion)
         buffer = pdf_service.generar_recibo_pdf_bytes(pago)
         return send_file(
             buffer,
@@ -170,7 +187,7 @@ def descargar_recibo(pago_id: int):
 @pago_bp.route("/<int:pago_id>", methods=["PUT"])
 @jwt_required
 def actualizar_pago(pago_id: int):
-    """Actualiza monto, fecha_pago, periodo y medio_pago de un pago existente.
+    """Actualiza monto, fecha_pago, periodo y medio_pago de un pago de la cuenta.
 
     Acepta además "incluir_mora" opcional (default True): en False bonifica
     el interés punitorio al recalcular, conservando los días de atraso.
@@ -179,7 +196,9 @@ def actualizar_pago(pago_id: int):
     if datos is None:
         return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
     try:
-        pago = pago_service.actualizar_pago(pago_id, datos)
+        pago = pago_service.actualizar_pago(
+            pago_id, datos, cuenta_id=getattr(g, "cuenta_id", None)
+        )
         return jsonify({"data": pago.to_dict()}), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
@@ -189,9 +208,9 @@ def actualizar_pago(pago_id: int):
 @jwt_required
 @roles_required("ADMIN")
 def eliminar_pago(pago_id: int):
-    """Anula un pago registrado eliminándolo por id."""
+    """Anula un pago de la cuenta eliminándolo por id."""
     try:
-        pago_service.eliminar_pago(pago_id)
+        pago_service.eliminar_pago(pago_id, cuenta_id=getattr(g, "cuenta_id", None))
         return jsonify({"data": {"id": pago_id, "eliminado": True}}), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)

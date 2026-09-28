@@ -82,9 +82,41 @@ def _normalizar_incluir_mora(valor) -> bool:
     raise ValueError("El campo 'incluir_mora' debe ser verdadero o falso.")
 
 
-def _exigir_contrato_activo(contrato_id: int) -> Contrato:
-    """Retorna el contrato si existe y está activo, sino lanza ValueError."""
-    contrato = db.session.get(Contrato, contrato_id)
+def _resolver_cuenta_creacion(cuenta_id) -> int:
+    """Cuenta para altas: explícita, g.cuenta_id o 1 por defecto."""
+    if cuenta_id is not None:
+        try:
+            return int(cuenta_id)
+        except (TypeError, ValueError):
+            raise ValueError("La cuenta es inválida.")
+    try:
+        from flask import g, has_app_context
+
+        if has_app_context():
+            valor = getattr(g, "cuenta_id", None)
+            if valor is not None:
+                return int(valor)
+    except (TypeError, ValueError, RuntimeError):
+        pass
+    return 1
+
+
+def _exigir_cuenta_existente(cuenta_id: int) -> None:
+    """Lanza ValueError si la cuenta propietaria no existe."""
+    from app.models.cuenta import Cuenta
+
+    if db.session.get(Cuenta, int(cuenta_id)) is None:
+        raise ValueError(f"Cuenta con id {cuenta_id} no encontrada.")
+
+
+def _exigir_contrato_activo(contrato_id: int, cuenta_id: int | None = None) -> Contrato:
+    """Retorna el contrato si existe, pertenece a la cuenta y está activo."""
+    if cuenta_id is None:
+        contrato = db.session.get(Contrato, contrato_id)
+    else:
+        contrato = Contrato.query.filter_by(
+            id=contrato_id, cuenta_id=int(cuenta_id)
+        ).first()
     if contrato is None:
         raise ValueError(f"Contrato con id {contrato_id} no encontrado.")
     if contrato.estado != "activo":
@@ -198,10 +230,19 @@ def _interes_mora(monto_base: Decimal, tasa_diaria: Decimal, dias: int) -> Decim
 
 
 def listar_pagos(
-    contrato_id: int | None = None, periodo: str | None = None
+    contrato_id: int | None = None,
+    periodo: str | None = None,
+    cuenta_id: int | None = None,
 ) -> list[Pago]:
-    """Lista pagos con filtros opcionales por contrato y período."""
+    """Lista pagos con filtros opcionales por contrato, período y cuenta."""
     consulta = Pago.query
+    if cuenta_id is not None:
+        cuenta = int(cuenta_id)
+        if contrato_id is not None:
+            contrato = Contrato.query.filter_by(id=contrato_id, cuenta_id=cuenta).first()
+            if contrato is None:
+                raise ValueError(f"Contrato con id {contrato_id} no encontrado.")
+        consulta = consulta.filter_by(cuenta_id=cuenta)
     if contrato_id is not None:
         consulta = consulta.filter_by(contrato_id=contrato_id)
     if periodo is not None:
@@ -250,9 +291,14 @@ def _validar_saldo_disponible(
         )
 
 
-def obtener_estado_saldo(contrato_id: int, periodo: str) -> dict:
+def obtener_estado_saldo(contrato_id: int, periodo: str, cuenta_id: int | None = None) -> dict:
     """Retorna canon, acumulado, saldo, vencimiento y mora estimada (RF05)."""
-    contrato = db.session.get(Contrato, contrato_id)
+    if cuenta_id is None:
+        contrato = db.session.get(Contrato, contrato_id)
+    else:
+        contrato = Contrato.query.filter_by(
+            id=contrato_id, cuenta_id=int(cuenta_id)
+        ).first()
     if contrato is None:
         raise ValueError(f"Contrato con id {contrato_id} no encontrado.")
     periodo_normalizado = _validar_periodo(periodo)
@@ -285,19 +331,21 @@ def periodo_corriente() -> str:
     return f"{hoy.year:04d}-{hoy.month:02d}"
 
 
-def listar_cobros_pendientes(periodo: str | None = None) -> dict:
+def listar_cobros_pendientes(periodo: str | None = None, cuenta_id: int | None = None) -> dict:
     """Bandeja operativa de cobranzas del período (contratos activos con saldo).
 
     Para cada contrato activo calcula canon base, pagos base ya registrados,
     saldo_pendiente = max(0, canon - pagos_base) y, si hay saldo, estima
     días de mora e interés punitorio a la fecha actual. Solo retorna filas
     con saldo_pendiente > 0. No persiste nada; reutiliza RF05 y mora Decimal.
+    Con cuenta_id solo considera contratos de esa cuenta.
     """
     periodo_normalizado = _validar_periodo(periodo) if periodo else periodo_corriente()
     hoy = date.today()
-    contratos = (
-        Contrato.query.filter_by(estado="activo").order_by(Contrato.id.asc()).all()
-    )
+    consulta = Contrato.query.filter_by(estado="activo")
+    if cuenta_id is not None:
+        consulta = consulta.filter_by(cuenta_id=int(cuenta_id))
+    contratos = consulta.order_by(Contrato.id.asc()).all()
     pendientes = []
     for contrato in contratos:
         # El contrato aún no existía en el período evaluado: no genera cobro.
@@ -346,9 +394,16 @@ def listar_cobros_pendientes(periodo: str | None = None) -> dict:
     return {"periodo": periodo_normalizado, "pendientes": pendientes}
 
 
-def obtener_pago_por_id(pago_id: int) -> Pago:
-    """Obtiene un pago por id o lanza ValueError si no existe."""
-    pago = db.session.get(Pago, pago_id)
+def obtener_pago_por_id(pago_id: int, cuenta_id: int | None = None) -> Pago:
+    """Obtiene un pago por id o lanza ValueError si no existe.
+
+    Con cuenta_id, el registro debe pertenecer a esa cuenta (404 multi-tenant).
+    Sin cuenta_id retorna por id (excepción de recibo público por token).
+    """
+    if cuenta_id is None:
+        pago = db.session.get(Pago, pago_id)
+    else:
+        pago = Pago.query.filter_by(id=pago_id, cuenta_id=int(cuenta_id)).first()
     if pago is None:
         raise ValueError(f"Pago con id {pago_id} no encontrado.")
     return pago
@@ -361,6 +416,7 @@ def registrar_pago(
     periodo: str,
     medio_pago: str,
     incluir_mora=True,
+    cuenta_id: int | None = None,
 ) -> Pago:
     """Registra un pago calculando mora por día de vencimiento (RF05 + mora).
 
@@ -369,7 +425,9 @@ def registrar_pago(
     para bonificar o diferir la mora); los días de atraso siempre se
     persisten como trazabilidad fáctica del pago tardío.
     """
-    contrato = _exigir_contrato_activo(contrato_id)
+    cuenta_resuelta = _resolver_cuenta_creacion(cuenta_id)
+    contrato = _exigir_contrato_activo(contrato_id, cuenta_id=cuenta_resuelta)
+    _exigir_cuenta_existente(cuenta_resuelta)
     base = _convertir_monto(monto)
     fecha = _convertir_fecha_pago(fecha_pago)
     periodo_normalizado = _validar_periodo(periodo)
@@ -384,7 +442,8 @@ def registrar_pago(
     )
 
     pago = Pago(
-        contrato_id=contrato_id,
+        cuenta_id=contrato.cuenta_id,
+        contrato_id=contrato.id,
         monto=base + interes,
         fecha_pago=fecha,
         periodo=periodo_normalizado,
@@ -404,16 +463,18 @@ def registrar_pago(
     return pago
 
 
-def actualizar_pago(pago_id: int, datos: dict) -> Pago:
+def actualizar_pago(pago_id: int, datos: dict, cuenta_id: int | None = None) -> Pago:
     """Actualiza el pago recalculando la mora si cambian base/fecha/período.
 
     Acepta `incluir_mora` opcional (default True): en False el interés
     punitorio se bonifica (0) aunque haya días de atraso; los días siempre
-    se persisten como trazabilidad fáctica del pago tardío.
+    se persisten como trazabilidad fáctica del pago tardío. El campo
+    `cuenta_id` del cuerpo se ignora (el tenant lo impone la sesión).
     """
     if not isinstance(datos, dict):
         raise ValueError("Los datos del pago deben ser un diccionario.")
-    pago = obtener_pago_por_id(pago_id)
+    datos = {k: v for k, v in datos.items() if k != "cuenta_id"}
+    pago = obtener_pago_por_id(pago_id, cuenta_id=cuenta_id)
     normalizados = {}
 
     base_actual = Decimal(str(pago.monto or 0)) - Decimal(str(pago.interes_mora or 0))
@@ -469,7 +530,7 @@ def actualizar_pago(pago_id: int, datos: dict) -> Pago:
 
 
 def asegurar_esquema_pagos() -> None:
-    """Migración defensiva: agrega mora contable si falta en 'pagos'."""
+    """Migración defensiva: agrega mora contable y cuenta si faltan en 'pagos'."""
     from sqlalchemy import inspect, text
 
     inspector = inspect(db.engine)
@@ -482,16 +543,24 @@ def asegurar_esquema_pagos() -> None:
         "interes_mora": "ADD COLUMN interes_mora NUMERIC(12, 2) DEFAULT 0"
         if es_sqlite
         else "ADD COLUMN interes_mora DECIMAL(12, 2) NOT NULL DEFAULT 0.00",
+        "cuenta_id": "ADD COLUMN cuenta_id INTEGER DEFAULT 1"
+        if es_sqlite
+        else "ADD COLUMN cuenta_id INT NOT NULL DEFAULT 1",
     }
     for columna, clausula in agregados.items():
         if columna not in existentes:
             db.session.execute(text(f"ALTER TABLE pagos {clausula}"))
     db.session.commit()
+    try:
+        db.session.execute(text("UPDATE pagos SET cuenta_id = 1 WHERE cuenta_id IS NULL"))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
 
 
-def eliminar_pago(pago_id: int) -> None:
-    """Anula un pago registrado eliminándolo por id."""
-    pago = obtener_pago_por_id(pago_id)
+def eliminar_pago(pago_id: int, cuenta_id: int | None = None) -> None:
+    """Anula un pago registrado eliminándolo por id (filtrado por cuenta)."""
+    pago = obtener_pago_por_id(pago_id, cuenta_id=cuenta_id)
     try:
         db.session.delete(pago)
         db.session.commit()

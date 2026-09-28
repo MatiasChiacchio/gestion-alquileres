@@ -76,13 +76,43 @@ def _validar_porcentaje_mora(valor) -> Decimal:
     return porcentaje
 
 
+def _resolver_cuenta_creacion(cuenta_id) -> int:
+    """Cuenta para altas: explícita, g.cuenta_id o 1 por defecto."""
+    if cuenta_id is not None:
+        try:
+            return int(cuenta_id)
+        except (TypeError, ValueError):
+            raise ValueError("La cuenta es inválida.")
+    try:
+        from flask import g, has_app_context
+
+        if has_app_context():
+            valor = getattr(g, "cuenta_id", None)
+            if valor is not None:
+                return int(valor)
+    except (TypeError, ValueError, RuntimeError):
+        pass
+    return 1
+
+
+def _exigir_cuenta_existente(cuenta_id: int) -> None:
+    """Lanza ValueError si la cuenta propietaria no existe."""
+    from app.models.cuenta import Cuenta
+
+    if db.session.get(Cuenta, int(cuenta_id)) is None:
+        raise ValueError(f"Cuenta con id {cuenta_id} no encontrada.")
+
+
 def listar_contratos(
     estado: str | None = None,
     propiedad_id: int | None = None,
     inquilino_id: int | None = None,
+    cuenta_id: int | None = None,
 ) -> list[Contrato]:
-    """Lista contratos con filtros opcionales por estado, propiedad e inquilino."""
+    """Lista contratos con filtros opcionales por estado, propiedad, inquilino y cuenta."""
     consulta = Contrato.query
+    if cuenta_id is not None:
+        consulta = consulta.filter_by(cuenta_id=int(cuenta_id))
     if estado is not None:
         if estado not in ESTADOS_CONTRATO:
             raise ValueError(f"Estado inválido. Permitidos: {', '.join(ESTADOS_CONTRATO)}.")
@@ -94,9 +124,17 @@ def listar_contratos(
     return consulta.order_by(Contrato.id.desc()).all()
 
 
-def obtener_contrato_por_id(contrato_id: int) -> Contrato:
-    """Obtiene un contrato por id o lanza ValueError si no existe."""
-    contrato = db.session.get(Contrato, contrato_id)
+def obtener_contrato_por_id(contrato_id: int, cuenta_id: int | None = None) -> Contrato:
+    """Obtiene un contrato por id o lanza ValueError si no existe.
+
+    Con cuenta_id, el registro debe pertenecer a esa cuenta (404 multi-tenant).
+    """
+    if cuenta_id is None:
+        contrato = db.session.get(Contrato, contrato_id)
+    else:
+        contrato = Contrato.query.filter_by(
+            id=contrato_id, cuenta_id=int(cuenta_id)
+        ).first()
     if contrato is None:
         raise ValueError(f"Contrato con id {contrato_id} no encontrado.")
     return contrato
@@ -110,19 +148,28 @@ def crear_contrato(
     monto_mensual,
     dia_pago=None,
     porcentaje_mora_diaria=None,
+    cuenta_id: int | None = None,
 ) -> Contrato:
     """Crea un contrato activo y marca la propiedad como alquilada (atómico)."""
-    propiedad = db.session.get(Propiedad, propiedad_id)
+    cuenta_resuelta = _resolver_cuenta_creacion(cuenta_id)
+    _exigir_cuenta_existente(cuenta_resuelta)
+    propiedad = Propiedad.query.filter_by(
+        id=propiedad_id, cuenta_id=cuenta_resuelta
+    ).first()
     if propiedad is None:
         raise ValueError(f"Propiedad con id {propiedad_id} no encontrada.")
-    inquilino = db.session.get(Inquilino, inquilino_id)
+    inquilino = Inquilino.query.filter_by(
+        id=inquilino_id, cuenta_id=cuenta_resuelta
+    ).first()
     if inquilino is None:
         raise ValueError(f"Inquilino con id {inquilino_id} no encontrado.")
     if propiedad.estado != "disponible":
         raise ValueError(
             f"La propiedad {propiedad_id} no está disponible (estado actual: {propiedad.estado})."
         )
-    existente = Contrato.query.filter_by(propiedad_id=propiedad_id, estado="activo").first()
+    existente = Contrato.query.filter_by(
+        propiedad_id=propiedad_id, estado="activo", cuenta_id=cuenta_resuelta
+    ).first()
     if existente is not None:
         raise ValueError(
             f"La propiedad {propiedad_id} ya tiene un contrato activo (id {existente.id})."
@@ -135,6 +182,7 @@ def crear_contrato(
     monto = _convertir_monto(monto_mensual)
 
     contrato = Contrato(
+        cuenta_id=cuenta_resuelta,
         propiedad_id=propiedad.id,
         inquilino_id=inquilino.id,
         fecha_inicio=inicio,
@@ -209,27 +257,27 @@ def _liberar_propiedad(
     return contrato
 
 
-def finalizar_contrato(contrato_id: int) -> Contrato:
+def finalizar_contrato(contrato_id: int, cuenta_id: int | None = None) -> Contrato:
     """Finaliza un contrato activo y libera la propiedad a 'disponible'."""
-    contrato = obtener_contrato_por_id(contrato_id)
+    contrato = obtener_contrato_por_id(contrato_id, cuenta_id=cuenta_id)
     return _liberar_propiedad(contrato, "finalizado")
 
 
 def rescindir_contrato(
-    contrato_id: int, fecha_rescision=None, motivo_rescision=None
+    contrato_id: int, fecha_rescision=None, motivo_rescision=None, cuenta_id: int | None = None
 ) -> Contrato:
     """Rescinde un contrato activo registrando fecha/motivo y liberando la propiedad."""
-    contrato = obtener_contrato_por_id(contrato_id)
+    contrato = obtener_contrato_por_id(contrato_id, cuenta_id=cuenta_id)
     return _liberar_propiedad(
         contrato, "rescindido", fecha_rescision, motivo_rescision
     )
 
 
 def actualizar_estado_contrato(
-    contrato_id: int, nuevo_estado: str, fecha_rescision=None, motivo_rescision=None
+    contrato_id: int, nuevo_estado: str, fecha_rescision=None, motivo_rescision=None, cuenta_id: int | None = None
 ) -> Contrato:
     """Actualiza activo -> finalizado/rescindido liberando propiedad (atómico)."""
-    contrato = obtener_contrato_por_id(contrato_id)
+    contrato = obtener_contrato_por_id(contrato_id, cuenta_id=cuenta_id)
     if not isinstance(nuevo_estado, str) or not nuevo_estado.strip():
         raise ValueError("El estado es obligatorio ('finalizado' o 'rescindido').")
     normalizado = nuevo_estado.strip().lower()
@@ -238,11 +286,11 @@ def actualizar_estado_contrato(
     return _liberar_propiedad(contrato, normalizado, fecha_rescision, motivo_rescision)
 
 
-def eliminar_contrato(contrato_id: int) -> None:
+def eliminar_contrato(contrato_id: int, cuenta_id: int | None = None) -> None:
     """Elimina un contrato no activo sin pagos; libera la propiedad (atómico)."""
     from app.models.pago import Pago
 
-    contrato = obtener_contrato_por_id(contrato_id)
+    contrato = obtener_contrato_por_id(contrato_id, cuenta_id=cuenta_id)
     if contrato.estado == "activo":
         raise ValueError(
             "No se puede eliminar un contrato activo. Finalícelo o rescándalo primero."
@@ -253,12 +301,16 @@ def eliminar_contrato(contrato_id: int) -> None:
             "No se puede eliminar: el contrato tiene pagos asociados en el historial."
         )
     propiedad_id = contrato.propiedad_id
+    cuenta_contrato = getattr(contrato, "cuenta_id", cuenta_id)
     try:
         db.session.delete(contrato)
         db.session.flush()
-        otro_activo = Contrato.query.filter_by(
+        consulta_otro = Contrato.query.filter_by(
             propiedad_id=propiedad_id, estado="activo"
-        ).first()
+        )
+        if cuenta_contrato is not None:
+            consulta_otro = consulta_otro.filter_by(cuenta_id=int(cuenta_contrato))
+        otro_activo = consulta_otro.first()
         if otro_activo is None:
             propiedad = db.session.get(Propiedad, propiedad_id)
             if propiedad is not None and propiedad.estado != "disponible":
@@ -279,6 +331,7 @@ def renovar_contrato(
     monto_mensual,
     dia_pago=None,
     porcentaje_mora_diaria=None,
+    cuenta_id: int | None = None,
 ) -> dict:
     """Finaliza el contrato activo y crea su renovación (atómico).
 
@@ -286,7 +339,7 @@ def renovar_contrato(
     propiedad e inquilino y toma día de pago / mora nuevos o los vigentes.
     Retorna {"anterior": ..., "nuevo": ...}.
     """
-    previo = obtener_contrato_por_id(contrato_id)
+    previo = obtener_contrato_por_id(contrato_id, cuenta_id=cuenta_id)
     if previo.estado != "activo":
         raise ValueError(
             f"Solo se puede renovar un contrato activo (estado actual: {previo.estado})."
@@ -305,6 +358,7 @@ def renovar_contrato(
         else porcentaje_mora_diaria
     )
     nuevo = Contrato(
+        cuenta_id=previo.cuenta_id,
         propiedad_id=previo.propiedad_id,
         inquilino_id=previo.inquilino_id,
         fecha_inicio=inicio,
@@ -350,14 +404,22 @@ def asegurar_esquema_contratos() -> None:
         "motivo_rescision": "ADD COLUMN motivo_rescision VARCHAR(255)"
         if es_sqlite
         else "ADD COLUMN motivo_rescision VARCHAR(255) NULL",
+        "cuenta_id": "ADD COLUMN cuenta_id INTEGER DEFAULT 1"
+        if es_sqlite
+        else "ADD COLUMN cuenta_id INT NOT NULL DEFAULT 1",
     }
     for columna, clausula in agregados.items():
         if columna not in existentes:
             db.session.execute(text(f"ALTER TABLE contratos {clausula}"))
     db.session.commit()
+    try:
+        db.session.execute(text("UPDATE contratos SET cuenta_id = 1 WHERE cuenta_id IS NULL"))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
 
 
-def procesar_vencimientos_contratos(dias_anticipacion: int = 30) -> dict:
+def procesar_vencimientos_contratos(dias_anticipacion: int = 30, cuenta_id: int | None = None) -> dict:
     """Notifica en lote los contratos activos que vencen dentro del plazo.
 
     Criterio: estado 'activo', flag de aviso en False, inquilino con email
@@ -379,16 +441,15 @@ def procesar_vencimientos_contratos(dias_anticipacion: int = 30) -> dict:
 
     hoy = date.today()
     limite = hoy + timedelta(days=anticipacion)
-    candidatos = (
-        Contrato.query.filter(
-            Contrato.estado == "activo",
-            Contrato.notificado_vencimiento_30d.is_(False),
-            Contrato.fecha_fin >= hoy,
-            Contrato.fecha_fin <= limite,
-        )
-        .order_by(Contrato.fecha_fin.asc())
-        .all()
+    consulta = Contrato.query.filter(
+        Contrato.estado == "activo",
+        Contrato.notificado_vencimiento_30d.is_(False),
+        Contrato.fecha_fin >= hoy,
+        Contrato.fecha_fin <= limite,
     )
+    if cuenta_id is not None:
+        consulta = consulta.filter(Contrato.cuenta_id == int(cuenta_id))
+    candidatos = consulta.order_by(Contrato.fecha_fin.asc()).all()
     encontrados = 0
     enviados = 0
     errores = 0

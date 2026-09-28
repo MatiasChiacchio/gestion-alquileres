@@ -14,6 +14,7 @@ class Pago(db.Model):
     __table_args__ = {"mysql_auto_id_cache": "1"}
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    cuenta_id = db.Column(db.Integer, db.ForeignKey("cuentas.id"), nullable=False)
     contrato_id = db.Column(db.Integer, db.ForeignKey("contratos.id"), nullable=False)
     monto = db.Column(db.Numeric(12, 2), nullable=False)
     fecha_pago = db.Column(db.Date, nullable=False)
@@ -26,6 +27,8 @@ class Pago(db.Model):
 
     # Relación muchos a uno con contrato.
     contrato = db.relationship("Contrato", back_populates="pagos", lazy="select")
+    # Tenant propietario: aislamiento estricto por cuenta.
+    cuenta = db.relationship("Cuenta", back_populates="pagos", lazy="select")
 
     def __repr__(self) -> str:
         """Representación legible del pago."""
@@ -35,6 +38,7 @@ class Pago(db.Model):
         """Serializa el pago a diccionario apto para JSON."""
         return {
             "id": self.id,
+            "cuenta_id": self.cuenta_id,
             "contrato_id": self.contrato_id,
             "monto": float(self.monto) if self.monto is not None else None,
             "fecha_pago": self.fecha_pago.isoformat() if self.fecha_pago else None,

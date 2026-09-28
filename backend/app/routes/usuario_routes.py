@@ -21,8 +21,8 @@ def _cuerpo_json():
 @jwt_required
 @roles_required("ADMIN")
 def listar_usuarios():
-    """Lista todos los usuarios con sus estados y roles."""
-    usuarios = auth_service.listar_usuarios()
+    """Lista los usuarios de la cuenta con sus estados y roles."""
+    usuarios = auth_service.listar_usuarios(cuenta_id=getattr(g, "cuenta_id", None))
     return jsonify({"data": [u.to_dict() for u in usuarios]}), 200
 
 
@@ -30,7 +30,7 @@ def listar_usuarios():
 @jwt_required
 @roles_required("ADMIN")
 def crear_usuario():
-    """Crea un usuario nuevo por parte del administrador."""
+    """Crea un usuario nuevo de la cuenta por parte del administrador."""
     datos = _cuerpo_json()
     if datos is None:
         return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
@@ -41,6 +41,7 @@ def crear_usuario():
             nombre=datos.get("nombre"),
             email=datos.get("email"),
             rol=datos.get("rol", "OPERADOR"),
+            cuenta_id=getattr(g, "cuenta_id", None),
         )
         return jsonify({"message": "Usuario creado con éxito.", "usuario": usuario.to_dict()}), 201
     except ValueError as exc:
@@ -53,12 +54,17 @@ def crear_usuario():
 @jwt_required
 @roles_required("ADMIN")
 def cambiar_estado_usuario(usuario_id: int):
-    """Conmuta el estado activo (baja lógica) de un usuario."""
+    """Conmuta el estado activo (baja lógica) de un usuario de la cuenta."""
     datos = _cuerpo_json()
     if datos is None or "activo" not in datos:
         return jsonify({"error": "Se requiere el campo 'activo' (true/false)."}), 400
     try:
-        usuario = auth_service.cambiar_estado_usuario(g.usuario_id, usuario_id, datos.get("activo"))
+        usuario = auth_service.cambiar_estado_usuario(
+            g.usuario_id,
+            usuario_id,
+            datos.get("activo"),
+            cuenta_id=getattr(g, "cuenta_id", None),
+        )
         return jsonify({"data": usuario.to_dict()}), 200
     except ValueError as exc:
         mensaje = str(exc)
@@ -70,12 +76,14 @@ def cambiar_estado_usuario(usuario_id: int):
 @jwt_required
 @roles_required("ADMIN")
 def cambiar_rol_usuario(usuario_id: int):
-    """Actualiza el rol de un usuario ('ADMIN' <-> 'OPERADOR')."""
+    """Actualiza el rol de un usuario de la cuenta ('ADMIN' <-> 'OPERADOR')."""
     datos = _cuerpo_json()
     if datos is None:
         return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
     try:
-        usuario = auth_service.cambiar_rol_usuario(usuario_id, datos.get("rol"))
+        usuario = auth_service.cambiar_rol_usuario(
+            usuario_id, datos.get("rol"), cuenta_id=getattr(g, "cuenta_id", None)
+        )
         return jsonify({"data": usuario.to_dict()}), 200
     except ValueError as exc:
         mensaje = str(exc)
@@ -87,14 +95,16 @@ def cambiar_rol_usuario(usuario_id: int):
 @jwt_required
 @roles_required("ADMIN")
 def restablecer_clave_empleado(usuario_id: int):
-    """El administrador asigna una nueva clave a un empleado."""
+    """El administrador asigna una nueva clave a un empleado de su cuenta."""
     datos = _cuerpo_json()
     if datos is None:
         return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
     if not datos.get("new_password"):
         return jsonify({"error": "Se requiere la nueva contraseña."}), 400
     try:
-        usuario = auth_service.obtener_usuario_por_id(usuario_id)
+        usuario = auth_service.obtener_usuario_por_id(
+            usuario_id, cuenta_id=getattr(g, "cuenta_id", None)
+        )
         auth_service.restablecer_clave(usuario, datos.get("new_password"))
         return jsonify({"message": "Contraseña actualizada exitosamente."}), 200
     except ValueError as exc:

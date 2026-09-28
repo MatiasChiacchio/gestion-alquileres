@@ -26,6 +26,7 @@ def generar_token(usuario: Usuario) -> str:
     datos = {
         "sub": str(usuario.id),
         "username": usuario.username,
+        "cuenta_id": getattr(usuario, "cuenta_id", None),
         "token_version": usuario.token_version or 1,
         "exp": datetime.utcnow() + timedelta(hours=HORAS_VIGENCIA_TOKEN),
     }
@@ -44,9 +45,20 @@ def autenticar_usuario(username: str, password: str) -> Usuario:
     return usuario
 
 
-def obtener_usuario_por_id(usuario_id: int) -> Usuario:
-    """Retorna el usuario por id; lanza ValueError si no existe."""
-    usuario = Usuario.query.get(usuario_id)
+def obtener_usuario_por_id(usuario_id: int, cuenta_id: int | None = None) -> Usuario:
+    """Retorna el usuario por id; lanza ValueError si no existe.
+
+    Con cuenta_id, el registro debe pertenecer a esa cuenta (404 multi-tenant).
+    Sin cuenta_id retorna por id (compatibilidad con cron y recibo público).
+    """
+    if cuenta_id is None:
+        usuario = Usuario.query.get(usuario_id)
+    else:
+        try:
+            cuenta = int(cuenta_id)
+        except (TypeError, ValueError):
+            raise ValueError("Usuario no encontrado.")
+        usuario = Usuario.query.filter_by(id=usuario_id, cuenta_id=cuenta).first()
     if usuario is None:
         raise ValueError("Usuario no encontrado.")
     return usuario
@@ -157,7 +169,7 @@ def restablecer_clave(usuario: Usuario, nueva_clave: str) -> Usuario:
     return usuario
 
 
-def registrar_usuario(username: str, password: str, nombre: str, email: str, rol: str = "OPERADOR") -> Usuario:
+def registrar_usuario(username: str, password: str, nombre: str, email: str, rol: str = "OPERADOR", cuenta_id: int | None = None) -> Usuario:
     """Valida y crea un usuario nuevo; lanza ValueError con el detalle."""
     from app.models.usuario import ROLES_VALIDOS
 
@@ -177,7 +189,10 @@ def registrar_usuario(username: str, password: str, nombre: str, email: str, rol
         raise ValueError("El nombre de usuario ya está en uso.")
     if Usuario.query.filter(db.func.lower(Usuario.email) == correo.lower()).first() is not None:
         raise ValueError("El correo ya está en uso.")
+    cuenta_resuelta = _resolver_cuenta_creacion(cuenta_id)
+    _exigir_cuenta_existente(cuenta_resuelta)
     usuario = Usuario(
+        cuenta_id=cuenta_resuelta,
         username=nombre_usuario,
         password_hash=generate_password_hash(password),
         nombre=nombre_completo,
@@ -190,21 +205,52 @@ def registrar_usuario(username: str, password: str, nombre: str, email: str, rol
     return usuario
 
 
-def listar_usuarios() -> list:
-    """Retorna todos los usuarios ordenados por id."""
-    return Usuario.query.order_by(Usuario.id).all()
+def _resolver_cuenta_creacion(cuenta_id: int | None = None) -> int:
+    """Resuelve la cuenta para altas: explícita, g.cuenta_id o 1 por defecto."""
+    if cuenta_id is not None:
+        try:
+            return int(cuenta_id)
+        except (TypeError, ValueError):
+            raise ValueError("La cuenta es inválida.")
+    try:
+        from flask import g, has_app_context
+
+        if has_app_context():
+            valor = getattr(g, "cuenta_id", None)
+            if valor is not None:
+                return int(valor)
+    except (TypeError, ValueError, RuntimeError):
+        pass
+    return 1
 
 
-def cambiar_estado_usuario(admin_id: int, usuario_id: int, activo: bool) -> Usuario:
+def _exigir_cuenta_existente(cuenta_id: int) -> None:
+    """Lanza ValueError si la cuenta propietaria no existe."""
+    from app.models.cuenta import Cuenta
+
+    if db.session.get(Cuenta, int(cuenta_id)) is None:
+        raise ValueError(f"Cuenta con id {cuenta_id} no encontrada.")
+
+
+def listar_usuarios(cuenta_id: int | None = None) -> list:
+    """Retorna usuarios ordenados por id, filtrados por cuenta si se indica."""
+    consulta = Usuario.query
+    if cuenta_id is not None:
+        consulta = consulta.filter_by(cuenta_id=int(cuenta_id))
+    return consulta.order_by(Usuario.id).all()
+
+
+def cambiar_estado_usuario(admin_id: int, usuario_id: int, activo: bool, cuenta_id: int | None = None) -> Usuario:
     """Conmuta la baja lógica; impide que el admin se desactive a sí mismo.
 
     Al deshabilitar incrementa token_version para revocar sesiones en vuelo
     y tokens de recupero pendientes de inmediato. Rechaza desactivar al único
-    administrador activo del sistema.
+    administrador activo del sistema. Con cuenta_id, el objetivo debe
+    pertenecer a esa cuenta (404 multi-tenant).
     """
     if int(admin_id) == int(usuario_id) and not activo:
         raise ValueError("No puede desactivar su propia cuenta.")
-    usuario = obtener_usuario_por_id(usuario_id)
+    usuario = obtener_usuario_por_id(usuario_id, cuenta_id=cuenta_id)
     if not bool(activo) and _es_unico_admin_activo(usuario):
         raise ValueError("No es posible degradar ni desactivar al único administrador activo del sistema.")
     usuario.activo = bool(activo)
@@ -215,23 +261,28 @@ def cambiar_estado_usuario(admin_id: int, usuario_id: int, activo: bool) -> Usua
 
 
 def _es_unico_admin_activo(usuario: Usuario) -> bool:
-    """Indica si el usuario es el único ADMIN activo (protección anti-bloqueo)."""
+    """Indica si el usuario es el único ADMIN activo de su cuenta (anti-bloqueo)."""
     if str(usuario.rol or "").upper() != "ADMIN" or not usuario.activo:
         return False
-    return Usuario.query.filter_by(rol="ADMIN", activo=True).count() <= 1
+    consulta = Usuario.query.filter_by(rol="ADMIN", activo=True)
+    cuenta = getattr(usuario, "cuenta_id", None)
+    if cuenta is not None:
+        consulta = consulta.filter_by(cuenta_id=cuenta)
+    return consulta.count() <= 1
 
 
-def cambiar_rol_usuario(usuario_id: int, rol: str) -> Usuario:
+def cambiar_rol_usuario(usuario_id: int, rol: str, cuenta_id: int | None = None) -> Usuario:
     """Actualiza el rol del usuario; lanza ValueError si el rol es inválido.
 
-    Rechaza degradar al único administrador activo del sistema.
+    Rechaza degradar al único administrador activo del sistema. Con
+    cuenta_id, el objetivo debe pertenecer a esa cuenta (404 multi-tenant).
     """
     from app.models.usuario import ROLES_VALIDOS
 
     rol_normalizado = (rol or "").strip().upper()
     if rol_normalizado not in ROLES_VALIDOS:
         raise ValueError("Rol inválido. Permitidos: ADMIN, OPERADOR.")
-    usuario = obtener_usuario_por_id(usuario_id)
+    usuario = obtener_usuario_por_id(usuario_id, cuenta_id=cuenta_id)
     if rol_normalizado != "ADMIN" and _es_unico_admin_activo(usuario):
         raise ValueError("No es posible degradar ni desactivar al único administrador activo del sistema.")
     usuario.rol = rol_normalizado
@@ -258,11 +309,61 @@ def asegurar_esquema_usuarios() -> None:
         "token_version": "ADD COLUMN token_version INTEGER DEFAULT 1"
         if es_sqlite
         else "ADD COLUMN token_version INT NOT NULL DEFAULT 1",
+        "cuenta_id": "ADD COLUMN cuenta_id INTEGER DEFAULT 1"
+        if es_sqlite
+        else "ADD COLUMN cuenta_id INT NOT NULL DEFAULT 1",
     }
     for columna, clausula in agregados.items():
         if columna not in existentes:
             db.session.execute(text(f"ALTER TABLE usuarios {clausula}"))
     db.session.commit()
+
+
+def asegurar_esquema_cuentas() -> None:
+    """Migración defensiva multi-tenant: crea 'cuentas' y backfillea cuenta_id.
+
+    Idempotente en SQLite y MySQL/TiDB: agrega cuenta_id INT donde falte en
+    usuarios, propiedades, inquilinos, contratos y pagos, crea la cuenta
+    inicial id=1 y asigna cuenta_id=1 a los NULL históricos.
+    """
+    from sqlalchemy import inspect, text
+
+    # Las tablas nuevas se crean vía db.create_all() del factory; aquí solo
+    # se asegura la columna y el backfill para bases preexistentes.
+    inspector = inspect(db.engine)
+    tablas = set(inspector.get_table_names())
+    es_sqlite = db.engine.dialect.name == "sqlite"
+    for tabla in ("usuarios", "propiedades", "inquilinos", "contratos", "pagos"):
+        if tabla not in tablas:
+            continue
+        existentes = [c["name"] for c in inspector.get_columns(tabla)]
+        if "cuenta_id" not in existentes:
+            clausula = (
+                "ADD COLUMN cuenta_id INTEGER DEFAULT 1"
+                if es_sqlite
+                else "ADD COLUMN cuenta_id INT NOT NULL DEFAULT 1"
+            )
+            db.session.execute(text(f"ALTER TABLE {tabla} {clausula}"))
+    db.session.commit()
+    if "cuentas" in set(inspect(db.engine).get_table_names()):
+        db.session.execute(
+            text(
+                "INSERT OR IGNORE INTO cuentas (id, nombre, activo) VALUES (1, 'Propietario Principal', 1)"
+                if es_sqlite
+                else "INSERT IGNORE INTO cuentas (id, nombre, activo) VALUES (1, 'Propietario Principal', TRUE)"
+            )
+        )
+        # Ante duplicado se ignora silenciosamente.
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+        for tabla in ("usuarios", "propiedades", "inquilinos", "contratos", "pagos"):
+            try:
+                db.session.execute(text(f"UPDATE {tabla} SET cuenta_id = 1 WHERE cuenta_id IS NULL"))
+                db.session.commit()
+            except Exception:
+                db.session.rollback()
 
 
 def asegurar_columna_email() -> bool:
@@ -278,10 +379,22 @@ def asegurar_usuario_inicial() -> Usuario | None:
     ante cualquier faltante, correo inválido o clave menor a 12 caracteres registra
     la advertencia y no crea ningún usuario (sin credenciales por defecto).
     """
+    from app.models.cuenta import Cuenta
+
+    # La cuenta inicial debe existir antes que cualquier usuario.
+    if db.session.get(Cuenta, 1) is None:
+        db.session.add(Cuenta(id=1, nombre="Propietario Principal", activo=True))
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
     email_entorno = (os.getenv("ADMIN_EMAIL") or "").strip()
     existente = Usuario.query.first()
     if existente is not None:
         cambios = False
+        if getattr(existente, "cuenta_id", None) is None:
+            existente.cuenta_id = 1
+            cambios = True
         if not existente.email and email_entorno:
             existente.email = email_entorno
             cambios = True
@@ -314,6 +427,7 @@ def asegurar_usuario_inicial() -> Usuario | None:
         security_logger.warning("Seeder admin omitido: ADMIN_PASSWORD debe tener al menos 12 caracteres.")
         return None
     usuario = Usuario(
+        cuenta_id=1,
         username=nombre_usuario,
         password_hash=generate_password_hash(clave_admin),
         nombre=(os.getenv("ADMIN_NOMBRE") or "").strip() or nombre_usuario,

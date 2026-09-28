@@ -3,7 +3,7 @@
 Delega toda la persistencia a contrato_service; prohibido usar
 db/session en esta capa. Serializa con .to_dict().
 """
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 
 from app.services import contrato_service, pago_service
 from app.utils.auth import jwt_required, roles_required
@@ -36,12 +36,13 @@ def _entero_query(nombre: str):
 @contrato_bp.route("/", methods=["GET"])
 @jwt_required
 def listar_contratos():
-    """Lista contratos con filtros opcionales ?estado=, ?propiedad_id= e ?inquilino_id=."""
+    """Lista contratos de la cuenta con filtros ?estado=, ?propiedad_id= e ?inquilino_id=."""
     try:
         contratos = contrato_service.listar_contratos(
             estado=request.args.get("estado") or None,
             propiedad_id=_entero_query("propiedad_id"),
             inquilino_id=_entero_query("inquilino_id"),
+            cuenta_id=getattr(g, "cuenta_id", None),
         )
         return jsonify({"data": [c.to_dict() for c in contratos]}), 200
     except ValueError as exc:
@@ -51,9 +52,11 @@ def listar_contratos():
 @contrato_bp.route("/<int:contrato_id>", methods=["GET"])
 @jwt_required
 def obtener_contrato(contrato_id: int):
-    """Retorna el detalle de un contrato."""
+    """Retorna el detalle de un contrato de la cuenta (404 si es ajeno)."""
     try:
-        contrato = contrato_service.obtener_contrato_por_id(contrato_id)
+        contrato = contrato_service.obtener_contrato_por_id(
+            contrato_id, cuenta_id=getattr(g, "cuenta_id", None)
+        )
         return jsonify({"data": contrato.to_dict()}), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
@@ -62,7 +65,7 @@ def obtener_contrato(contrato_id: int):
 @contrato_bp.route("/", methods=["POST"])
 @jwt_required
 def crear_contrato():
-    """Crea un contrato atómico (propiedad pasa a 'alquilada')."""
+    """Crea un contrato de la cuenta (propiedad pasa a 'alquilada')."""
     datos = _cuerpo_json()
     if datos is None:
         return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
@@ -75,6 +78,7 @@ def crear_contrato():
             monto_mensual=datos.get("monto_mensual"),
             dia_pago=datos.get("dia_pago"),
             porcentaje_mora_diaria=datos.get("porcentaje_mora_diaria"),
+            cuenta_id=getattr(g, "cuenta_id", None),
         )
         return jsonify({"data": contrato.to_dict()}), 201
     except ValueError as exc:
@@ -84,7 +88,7 @@ def crear_contrato():
 @contrato_bp.route("/procesar-vencimientos", methods=["POST"])
 @jwt_required
 def procesar_vencimientos():
-    """Disparo manual: notifica vencimientos a 30 días.
+    """Disparo manual: notifica vencimientos a 30 días de la cuenta.
 
     Retorna métricas {encontrados, enviados, errores} más la lista
     de ids notificados ("notificados"). Nunca 500 por SMTP: los fallos
@@ -93,7 +97,8 @@ def procesar_vencimientos():
     datos = _cuerpo_json() or {}
     try:
         metricas = contrato_service.procesar_vencimientos_contratos(
-            dias_anticipacion=datos.get("dias", 30)
+            dias_anticipacion=datos.get("dias", 30),
+            cuenta_id=getattr(g, "cuenta_id", None),
         )
         return jsonify({"data": metricas}), 200
     except ValueError as exc:
@@ -105,7 +110,9 @@ def procesar_vencimientos():
 def estado_saldo_periodo(contrato_id: int, periodo: str):
     """Retorna canon pactado, total abonado, saldo y estado del período (RF05)."""
     try:
-        estado = pago_service.obtener_estado_saldo(contrato_id, periodo)
+        estado = pago_service.obtener_estado_saldo(
+            contrato_id, periodo, cuenta_id=getattr(g, "cuenta_id", None)
+        )
         return jsonify({"data": estado}), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
@@ -114,9 +121,11 @@ def estado_saldo_periodo(contrato_id: int, periodo: str):
 @contrato_bp.route("/<int:contrato_id>/finalizar", methods=["POST"])
 @jwt_required
 def finalizar_contrato(contrato_id: int):
-    """Finaliza un contrato activo y libera la propiedad a 'disponible'."""
+    """Finaliza un contrato activo de la cuenta y libera la propiedad."""
     try:
-        contrato = contrato_service.finalizar_contrato(contrato_id)
+        contrato = contrato_service.finalizar_contrato(
+            contrato_id, cuenta_id=getattr(g, "cuenta_id", None)
+        )
         return jsonify({"data": contrato.to_dict()}), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
@@ -125,7 +134,7 @@ def finalizar_contrato(contrato_id: int):
 @contrato_bp.route("/<int:contrato_id>/rescindir", methods=["POST"])
 @jwt_required
 def rescindir_contrato(contrato_id: int):
-    """Rescinde un contrato activo, registra fecha/motivo y libera la propiedad.
+    """Rescinde un contrato activo de la cuenta, registra fecha/motivo y libera.
 
     Cuerpo JSON opcional: {"fecha_rescision": "YYYY-MM-DD" (hoy por defecto),
     "motivo_rescision": "texto libre opcional hasta 255 caracteres"}.
@@ -136,6 +145,7 @@ def rescindir_contrato(contrato_id: int):
             contrato_id,
             fecha_rescision=datos.get("fecha_rescision"),
             motivo_rescision=datos.get("motivo_rescision"),
+            cuenta_id=getattr(g, "cuenta_id", None),
         )
         return jsonify({"data": contrato.to_dict()}), 200
     except ValueError as exc:
@@ -162,6 +172,7 @@ def actualizar_estado_contrato(contrato_id: int):
             estado,
             fecha_rescision=datos.get("fecha_rescision"),
             motivo_rescision=datos.get("motivo_rescision"),
+            cuenta_id=getattr(g, "cuenta_id", None),
         )
         return jsonify({"data": contrato.to_dict()}), 200
     except ValueError as exc:
@@ -171,7 +182,7 @@ def actualizar_estado_contrato(contrato_id: int):
 @contrato_bp.route("/<int:contrato_id>/renovar", methods=["POST"])
 @jwt_required
 def renovar_contrato(contrato_id: int):
-    """Finaliza el contrato activo y crea su renovación con nuevos valores."""
+    """Finaliza el contrato activo de la cuenta y crea su renovación."""
     datos = _cuerpo_json()
     if datos is None:
         return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
@@ -183,6 +194,7 @@ def renovar_contrato(contrato_id: int):
             monto_mensual=datos.get("monto_mensual"),
             dia_pago=datos.get("dia_pago"),
             porcentaje_mora_diaria=datos.get("porcentaje_mora_diaria"),
+            cuenta_id=getattr(g, "cuenta_id", None),
         )
         return jsonify({
             "data": {
@@ -198,9 +210,11 @@ def renovar_contrato(contrato_id: int):
 @jwt_required
 @roles_required("ADMIN")
 def eliminar_contrato(contrato_id: int):
-    """Elimina un contrato no activo sin pagos; 409 si tiene pagos o está activo."""
+    """Elimina un contrato no activo sin pagos de la cuenta; 409 si tiene pagos o está activo."""
     try:
-        contrato_service.eliminar_contrato(contrato_id)
+        contrato_service.eliminar_contrato(
+            contrato_id, cuenta_id=getattr(g, "cuenta_id", None)
+        )
         return jsonify({"data": {"id": contrato_id, "eliminado": True}}), 200
     except ValueError as exc:
         mensaje = str(exc)

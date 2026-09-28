@@ -14,6 +14,7 @@ class Contrato(db.Model):
     __table_args__ = {"mysql_auto_id_cache": "1"}
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    cuenta_id = db.Column(db.Integer, db.ForeignKey("cuentas.id"), nullable=False)
     propiedad_id = db.Column(db.Integer, db.ForeignKey("propiedades.id"), nullable=False)
     inquilino_id = db.Column(db.Integer, db.ForeignKey("inquilinos.id"), nullable=False)
     fecha_inicio = db.Column(db.Date, nullable=False)
@@ -33,6 +34,8 @@ class Contrato(db.Model):
     # Relaciones muchos a uno con propiedad e inquilino.
     propiedad = db.relationship("Propiedad", back_populates="contratos", lazy="select")
     inquilino = db.relationship("Inquilino", back_populates="contratos", lazy="select")
+    # Tenant propietario: aislamiento estricto por cuenta.
+    cuenta = db.relationship("Cuenta", back_populates="contratos", lazy="select")
     # Relación uno a muchos con pagos.
     pagos = db.relationship(
         "Pago",
@@ -49,6 +52,7 @@ class Contrato(db.Model):
         """Serializa el contrato a diccionario apto para JSON."""
         return {
             "id": self.id,
+            "cuenta_id": self.cuenta_id,
             "propiedad_id": self.propiedad_id,
             "inquilino_id": self.inquilino_id,
             "fecha_inicio": self.fecha_inicio.isoformat() if self.fecha_inicio else None,
