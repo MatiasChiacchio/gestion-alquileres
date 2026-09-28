@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Bell, CheckCircle, FileCheck, History, RefreshCw, Search, X, XCircle } from 'lucide-react';
+import { Bell, FileCheck, History, RefreshCw, Search, X, XCircle } from 'lucide-react';
 import { cambiarEstadoContrato, createContrato, deleteContrato, getContratos, procesarVencimientosContratos, renovarContrato } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { getPropiedades } from '../api/propiedadService';
@@ -7,7 +7,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import BadgeEstado from '../components/ui/BadgeEstado.jsx';
 import BotonEliminar from '../components/ui/BotonEliminar.jsx';
-import { estaProximoAVencer } from '../utils/vencimientos.js';
+import { estaProximoAVencer, estaVencido } from '../utils/vencimientos.js';
 import ModalAlerta from '../components/ModalAlerta.jsx';
 import { formatearDireccionCompleta } from '../utils/propiedades.js';
 import { fechaHoy } from '../utils/pagos.js';
@@ -68,6 +68,9 @@ const claseCampoContrato = (hayError) =>
 
 const insigniaContrato = (contrato) => {
   if (contrato.estado === 'activo') {
+    if (estaVencido(contrato.fecha_fin)) {
+      return <BadgeEstado tono="gris" texto="Vencido" />;
+    }
     if (estaProximoAVencer(contrato.fecha_fin, 30)) {
       return <BadgeEstado tono="ambar" texto="Por vencer" pulsante />;
     }
@@ -76,6 +79,12 @@ const insigniaContrato = (contrato) => {
   if (contrato.estado === 'rescindido') return <BadgeEstado tono="rojo" texto="rescindido" />;
   return <BadgeEstado tono="gris" texto={contrato.estado} />;
 };
+
+// Vigencia automática sin acción manual: vigente = estado 'activo' con
+// fecha de fin hoy o futura; vencido (fin pasada) va al historial aunque
+// el backend aún lo tenga como 'activo'.
+const esContratoVigente = (contrato) =>
+  contrato.estado === 'activo' && !estaVencido(contrato.fecha_fin);
 
 // "2026-08-01" -> "01/08/2026" (corte a 10 chars, sin conversiones de zona horaria).
 const formatearFecha = (fechaISO) => {
@@ -99,7 +108,6 @@ export default function ContratosPage() {
   const [errorFormulario, setErrorFormulario] = useState(null);
   const [errores, setErrores] = useState({});
   const [accionandoId, setAccionandoId] = useState(null);
-  const [contratoPendiente, setContratoPendiente] = useState(null);
   // Borrado de historial: solo contratos sin pagos (el backend lo exige).
   const [contratoAEliminar, setContratoAEliminar] = useState(null);
   // Rescisión formal: modal propio con fecha (hoy por defecto) y motivo opcional.
@@ -243,17 +251,7 @@ export default function ContratosPage() {
     }
   };
 
-  const solicitarCambioEstado = (contrato, nuevoEstado) => {
-    // La rescisión pide fecha y motivo en su propio modal formal.
-    if (nuevoEstado === 'rescindido') {
-      abrirRescision(contrato);
-      return;
-    }
-    setContratoPendiente({ contrato, nuevoEstado });
-  };
-
   const abrirRescision = (contrato) => {
-    setContratoPendiente(null);
     setRescisionPendiente(contrato);
     setFormRescision({ fecha_rescision: fechaHoy(), motivo_rescision: '' });
     setErrorRescision(null);
@@ -371,28 +369,6 @@ export default function ContratosPage() {
     }
   };
 
-  const confirmarCambioEstado = async () => {
-    if (!contratoPendiente) return;
-    const { contrato, nuevoEstado } = contratoPendiente;
-    const accion = nuevoEstado === 'finalizado' ? 'Finalizar' : 'Rescindir';
-    try {
-      setAccionandoId(contrato.id);
-      await cambiarEstadoContrato(contrato.id, nuevoEstado);
-      setContratoPendiente(null);
-      await cargarDatos();
-    } catch (err) {
-      console.error(`Error al ${accion.toLowerCase()} contrato:`, err);
-      const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
-      setContratoPendiente(null);
-      setAlerta({
-        titulo: `No se puede ${accion.toLowerCase()} el contrato`,
-        mensaje: mensajeBackend || `No se pudo ${accion.toLowerCase()} el contrato. Intentá de nuevo.`,
-      });
-    } finally {
-      setAccionandoId(null);
-    }
-  };
-
   const confirmarEliminarContrato = async () => {
     if (!contratoAEliminar) return;
     const contrato = contratoAEliminar;
@@ -448,22 +424,22 @@ export default function ContratosPage() {
 
   const tipoPropiedad = (contrato) => propiedadPorId[contrato.propiedad_id]?.tipo ?? null;
 
-  // Clasificación por pestaña: vigentes = estado 'activo'; historial =
-  // cualquier estado no activo (finalizado, rescindido). El backend ya
-  // expone ?estado= en GET /api/contratos/, pero una sola carga y el
+  // Clasificación por pestaña: vigentes = estado 'activo' con fin no
+  // pasada; historial = finalizado, rescindido o activo vencido. El backend
+  // ya expone ?estado= en GET /api/contratos/, pero una sola carga y el
   // filtrado en memoria evitan refetch al cambiar de pestaña.
   const contratosEnPestana = useMemo(() => (
     pestanaContratos === 'historial'
-      ? contratos.filter((contrato) => contrato.estado !== 'activo')
-      : contratos.filter((contrato) => contrato.estado === 'activo')
+      ? contratos.filter((contrato) => !esContratoVigente(contrato))
+      : contratos.filter((contrato) => esContratoVigente(contrato))
   ), [contratos, pestanaContratos]);
 
   const conteoVigentes = useMemo(
-    () => contratos.filter((contrato) => contrato.estado === 'activo').length,
+    () => contratos.filter((contrato) => esContratoVigente(contrato)).length,
     [contratos],
   );
   const conteoHistorial = useMemo(
-    () => contratos.filter((contrato) => contrato.estado !== 'activo').length,
+    () => contratos.filter((contrato) => !esContratoVigente(contrato)).length,
     [contratos],
   );
 
@@ -547,18 +523,7 @@ export default function ContratosPage() {
         </button>
         <button
           type="button"
-          onClick={() => solicitarCambioEstado(contrato, 'finalizado')}
-          disabled={deshabilitado}
-          title="Finalizar"
-          aria-label={`Finalizar contrato ${contrato.id}`}
-          className={`${claseBase} text-emerald-400`}
-        >
-          <CheckCircle size={16} />
-          {tamano !== 'compacto' && 'Finalizar'}
-        </button>
-        <button
-          type="button"
-          onClick={() => solicitarCambioEstado(contrato, 'rescindido')}
+          onClick={() => abrirRescision(contrato)}
           disabled={deshabilitado}
           title="Rescindir"
           aria-label={`Rescindir contrato ${contrato.id}`}
@@ -834,7 +799,7 @@ export default function ContratosPage() {
             {contratosEnPestana.length === 0 ? (
               <p>
                 {pestanaContratos === 'historial'
-                  ? 'No hay contratos finalizados ni rescindidos en el historial.'
+                  ? 'No hay contratos vencidos, finalizados ni rescindidos en el historial.'
                   : 'No hay contratos vigentes.'}
               </p>
             ) : (
@@ -1085,22 +1050,6 @@ export default function ContratosPage() {
           </div>
         </div>
       )}
-
-      <ConfirmModal
-        isOpen={!!contratoPendiente}
-        title={contratoPendiente?.nuevoEstado === 'finalizado' ? 'Finalizar contrato' : 'Rescindir contrato'}
-        message={
-          contratoPendiente
-            ? `¿${contratoPendiente.nuevoEstado === 'finalizado' ? 'Finalizar' : 'Rescindir'} el contrato #${contratoPendiente.contrato.id}? La propiedad volverá a estar disponible. Esta acción no se puede deshacer.`
-            : ''
-        }
-        confirmText={contratoPendiente?.nuevoEstado === 'finalizado' ? 'Finalizar' : 'Rescindir'}
-        cancelText="Cancelar"
-        variant="danger"
-        loading={contratoPendiente ? accionandoId === contratoPendiente.contrato.id : false}
-        onConfirm={confirmarCambioEstado}
-        onClose={() => { if (!accionandoId) setContratoPendiente(null); }}
-      />
 
       <ConfirmModal
         isOpen={!!contratoAEliminar}
