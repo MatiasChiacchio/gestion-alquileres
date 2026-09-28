@@ -76,6 +76,7 @@ def create_app(config_class=Config):
             print(f"Aviso: no se pudo inicializar la base de datos: {exc}")
 
     @app.route("/api/health", methods=["GET"])
+    @limiter.exempt
     def health_check():
         try:
             db.session.execute(text("SELECT 1"))
@@ -84,12 +85,7 @@ def create_app(config_class=Config):
             app.logger.error("Healthcheck: base de datos no disponible: %s", exc)
             return jsonify({"status": "down", "database": "disconnected"}), 503
 
-        return jsonify({
-            "status": "ok",
-            "backend": "activo",
-            "database": "conectada",
-            "message": "Servidor Flask y MariaDB conectados exitosamente"
-        }), 200
+        return jsonify({"status": "ok"}), 200
 
     @app.after_request
     def registrar_eventos_seguridad(respuesta):
