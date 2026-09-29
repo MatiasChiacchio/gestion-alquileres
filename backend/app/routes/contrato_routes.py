@@ -139,6 +139,22 @@ def estado_saldo_periodo(contrato_id: int, periodo: str):
         return jsonify({"error": str(exc)}), _codigo_error(exc)
 
 
+@contrato_bp.route("/depositos-pendientes", methods=["GET"])
+@jwt_required
+def depositos_pendientes_liquidacion():
+    """Contratos no activos con depósito en custodia sin liquidar.
+
+    Alimenta el Dashboard (badge, tarjeta de alertas y total en
+    custodia). Campos: contrato_id, estado_contrato, propiedad,
+    inquilino, fecha_fin, deposito_monto, total_cobrado y
+    deposito_estado, más resumen cantidad/total_en_custodia.
+    """
+    resultado = pago_service.obtener_depositos_pendientes_liquidacion(
+        cuenta_id=getattr(g, "cuenta_id", None)
+    )
+    return jsonify({"data": resultado}), 200
+
+
 @contrato_bp.route("/<int:contrato_id>/deposito", methods=["GET"])
 @jwt_required
 def estado_deposito(contrato_id: int):

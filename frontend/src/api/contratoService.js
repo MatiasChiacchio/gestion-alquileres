@@ -59,6 +59,13 @@ export const actualizarDeposito = async (id, depositoEstado) => {
   return response.data.data;
 };
 
+// Depósitos en custodia de contratos no activos pendientes de
+// liquidación (Dashboard: badge, tarjeta de alertas y total en custodia).
+export const getDepositosPendientes = async () => {
+  const response = await api.get('/contratos/depositos-pendientes');
+  return response.data.data;
+};
+
 // Adjunto digitalizado: subida multipart y descarga autenticada por blob
 // (el JWT viaja en el header, así que la pestaña nueva se abre desde un
 // object URL en lugar de la URL cruda del endpoint).

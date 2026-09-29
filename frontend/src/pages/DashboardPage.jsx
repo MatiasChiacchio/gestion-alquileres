@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, Banknote, Bell, DollarSign, FileText, Home, PlusCircle } from 'lucide-react';
+import { AlertTriangle, Banknote, Bell, DollarSign, FileText, Home, PlusCircle, Scale } from 'lucide-react';
 import { getAlertas } from '../api/alertaService';
-import { getContratos } from '../api/contratoService';
+import { getContratos, getDepositosPendientes } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { getCobrosPendientes, getPagos } from '../api/pagoService';
 import { getPropiedades } from '../api/propiedadService';
@@ -33,6 +33,9 @@ export default function DashboardPage() {
   const [pagos, setPagos] = useState([]);
   const [cobrosPendientes, setCobrosPendientes] = useState([]);
   const [alertas, setAlertas] = useState({ contratos: [], pagos: [], resumen: { rojas: 0 } });
+  // Depósitos en custodia de contratos no activos pendientes de
+  // liquidación (endpoint dedicado, best effort como las alertas).
+  const [depositos, setDepositos] = useState({ pendientes: [], cantidad: 0, total_en_custodia: 0 });
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
   const mesActual = useMemo(() => mesActualLocal(), []);
@@ -63,6 +66,16 @@ export default function DashboardPage() {
           });
         } catch (errAlertas) {
           console.error('Error al traer alertas:', errAlertas);
+        }
+        try {
+          const datosDepositos = await getDepositosPendientes();
+          setDepositos({
+            pendientes: Array.isArray(datosDepositos?.pendientes) ? datosDepositos.pendientes : [],
+            cantidad: Number(datosDepositos?.cantidad) || 0,
+            total_en_custodia: Number(datosDepositos?.total_en_custodia) || 0,
+          });
+        } catch (errDepositos) {
+          console.error('Error al traer depósitos pendientes:', errDepositos);
         }
       } catch (err) {
         console.error('Error al cargar el dashboard:', err);
@@ -370,6 +383,52 @@ export default function DashboardPage() {
                   </span>
                   <span className={claseInsigniaSeveridad(alerta.severidad)}>
                     <AlertTriangle size={14} /> {alerta.severidad === 'roja' ? 'En mora' : 'Próximo'}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="overflow-hidden rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md lg:col-span-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-4">
+            <h2 className="inline-flex items-center gap-2 text-lg font-semibold tracking-tight text-slate-100">
+              <Scale size={18} /> Depósitos por liquidar
+              {depositos.cantidad > 0 && (
+                <span className="rounded-full border border-amber-800/60 bg-amber-950/60 px-2.5 py-0.5 text-xs font-bold tabular-nums text-amber-300">
+                  {depositos.cantidad}
+                </span>
+              )}
+            </h2>
+            {!isOperador && depositos.cantidad > 0 && (
+              <p className="text-sm text-slate-300">
+                En custodia: <span className="font-bold tabular-nums text-amber-300">{formatCurrency(depositos.total_en_custodia)}</span>
+              </p>
+            )}
+          </div>
+          {depositos.cantidad === 0 ? (
+            <p className="px-5 pb-5 pt-3 text-sm text-slate-400">Sin depósitos en custodia pendientes de liquidación.</p>
+          ) : (
+            <ul className="space-y-2 px-5 pb-5 pt-3">
+              {depositos.pendientes.map((item) => (
+                <li key={`d-${item.contrato_id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-800/40 bg-slate-950/50 px-4 py-2.5 text-sm">
+                  <span className="text-slate-200">
+                    Contrato #{item.contrato_id} · {item.propiedad ?? `Propiedad ${item.propiedad_id}`} · {item.inquilino ?? `Inquilino ${item.inquilino_id}`} — cierre {formatearFecha(item.fecha_rescision ?? item.fecha_fin)}
+                    {!isOperador && (
+                      <> · en custodia <span className="font-semibold tabular-nums text-amber-300">{formatCurrency(item.total_cobrado)}</span></>
+                    )}
+                  </span>
+                  <span className="inline-flex items-center gap-2">
+                    <span className={claseInsigniaSeveridad('amarilla')}>
+                      <AlertTriangle size={14} /> Depósito pendiente
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/contratos', { state: { pestana: 'historial' } })}
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-800/60 bg-amber-950/40 px-2 py-1 text-xs font-medium text-amber-300 transition-all hover:bg-amber-900/40"
+                    >
+                      <Scale size={14} /> Liquidar
+                    </button>
                   </span>
                 </li>
               ))}

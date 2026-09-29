@@ -301,7 +301,33 @@ def _liberar_propiedad(
     except Exception:
         db.session.rollback()
         raise
+    # Aviso de liquidación al admin si quedó depósito en custodia: se
+    # dispara tras el commit y jamás revierte la finalización/rescisión.
+    _notificar_liquidacion_deposito(contrato)
     return contrato
+
+
+def _notificar_liquidacion_deposito(contrato: Contrato) -> None:
+    """Envía el aviso de depósito en custodia al admin (best effort).
+
+    Solo actúa si el contrato quedó con dinero en garantía sin liquidar
+    (total o parcial, no DEVUELTO/RETENIDO). Cualquier fallo (sin API
+    key, sin email de admin, error de Resend) se loguea con warning sin
+    propagar excepciones: la transacción ya está confirmada.
+    """
+    from app.services import email_service
+    from app.services import pago_service
+
+    try:
+        if not pago_service.requiere_liquidacion_deposito(contrato):
+            return
+        email_service.enviar_aviso_liquidacion_deposito(contrato)
+    except Exception as exc:
+        logger.warning(
+            "Aviso de liquidación de depósito omitido (contrato %s): %s",
+            getattr(contrato, "id", "?"),
+            exc,
+        )
 
 
 def finalizar_contrato(contrato_id: int, cuenta_id: int | None = None) -> Contrato:

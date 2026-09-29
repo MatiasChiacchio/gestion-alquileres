@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Bell, FileCheck, FileText, HandCoins, History, Paperclip, RefreshCw, Search, X, XCircle } from 'lucide-react';
-import { cambiarEstadoContrato, cobrarDeposito, createContrato, deleteContrato, getContratos, getDeposito, obtenerAdjuntoContrato, procesarVencimientosContratos, renovarContrato, subirAdjuntoContrato } from '../api/contratoService';
+import { useLocation } from 'react-router-dom';
+import { Bell, FileCheck, FileText, HandCoins, History, Paperclip, RefreshCw, Scale, Search, X, XCircle } from 'lucide-react';
+import { actualizarDeposito, cambiarEstadoContrato, cobrarDeposito, createContrato, deleteContrato, getContratos, getDeposito, obtenerAdjuntoContrato, procesarVencimientosContratos, renovarContrato, subirAdjuntoContrato } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { getPropiedades } from '../api/propiedadService';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -145,7 +146,12 @@ export default function ContratosPage() {
   const [busquedaContrato, setBusquedaContrato] = useState('');
   // Pestaña de vigencia: 'vigentes' (activo, predeterminada) o
   // 'historial' (finalizado/rescindido, con borrado admin si no tiene pagos).
-  const [pestanaContratos, setPestanaContratos] = useState('vigentes');
+  // El Dashboard puede pedir el historial vía navigate('/contratos',
+  // { state: { pestana: 'historial' } }) para liquidar depósitos.
+  const ubicacion = useLocation();
+  const [pestanaContratos, setPestanaContratos] = useState(
+    ubicacion?.state?.pestana === 'historial' ? 'historial' : 'vigentes'
+  );
   // Indica si el monto actual proviene del autocompletado (precio base).
   // Se apaga ante edición manual para respetar el valor del usuario.
   const [montoSugerido, setMontoSugerido] = useState(false);
@@ -494,6 +500,51 @@ export default function ContratosPage() {
     contrato.deposito_monto !== null &&
     contrato.deposito_monto !== undefined &&
     (contrato.deposito_estado ?? 'PENDIENTE') === 'PENDIENTE';
+
+  // Liquidación pendiente: contrato no activo con dinero en custodia
+  // (PAGADO sin DEVUELTO/RETENIDO). Muestra badge de alerta y el botón
+  // directo al modal de liquidación (devolución total o retención).
+  const requiereLiquidacionDeposito = (contrato) =>
+    (contrato.estado === 'finalizado' || contrato.estado === 'rescindido') &&
+    contrato.deposito_monto !== null &&
+    contrato.deposito_monto !== undefined &&
+    contrato.deposito_estado === 'PAGADO';
+
+  const [liquidacionDeposito, setLiquidacionDeposito] = useState(null);
+  const [liquidandoDeposito, setLiquidandoDeposito] = useState(false);
+  const [errorLiquidacion, setErrorLiquidacion] = useState(null);
+
+  const abrirLiquidacionDeposito = (contrato) => {
+    setLiquidacionDeposito({ contrato });
+    setErrorLiquidacion(null);
+  };
+
+  const cerrarLiquidacionDeposito = () => {
+    if (liquidandoDeposito) return;
+    setLiquidacionDeposito(null);
+    setErrorLiquidacion(null);
+  };
+
+  const confirmarLiquidacionDeposito = async (destino) => {
+    if (!liquidacionDeposito?.contrato || liquidandoDeposito) return;
+    const contrato = liquidacionDeposito.contrato;
+    try {
+      setLiquidandoDeposito(true);
+      setErrorLiquidacion(null);
+      await actualizarDeposito(contrato.id, destino);
+      setLiquidacionDeposito(null);
+      await cargarDatos();
+      setAlerta({
+        titulo: destino === 'DEVUELTO' ? 'Depósito devuelto' : 'Depósito retenido',
+        mensaje: `El depósito del contrato #${contrato.id} se registró como ${destino === 'DEVUELTO' ? 'devuelto' : 'retenido'}.`,
+        variante: 'exito',
+      });
+    } catch (err) {
+      setErrorLiquidacion(err.response?.data?.error || 'No se pudo liquidar el depósito.');
+    } finally {
+      setLiquidandoDeposito(false);
+    }
+  };
 
   const abrirCobroDeposito = async (contrato) => {
     setCobroDeposito({ contrato, saldo: null });
@@ -1170,6 +1221,22 @@ export default function ContratosPage() {
                               <p className="font-bold tabular-nums text-slate-100">{formatCurrency(contrato.deposito_monto)}</p>
                             )}
                             <span className="mt-1 inline-block">{insigniaDeposito(contrato)}</span>
+                            {requiereLiquidacionDeposito(contrato) && (
+                              <span className="mt-1 block">
+                                <BadgeEstado tono="ambar" texto="⚠️ Depósito pendiente" pulsante />
+                                <span className="mt-1 block">
+                                  <button
+                                    type="button"
+                                    onClick={() => abrirLiquidacionDeposito(contrato)}
+                                    title="Liquidar el depósito en garantía"
+                                    aria-label={`Liquidar depósito del contrato ${contrato.id}`}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-amber-800/60 bg-amber-950/40 px-2 py-1 text-xs font-medium text-amber-300 transition-all hover:bg-amber-900/40"
+                                  >
+                                    <Scale size={14} /> Liquidar
+                                  </button>
+                                </span>
+                              </span>
+                            )}
                             {puedeCobrarDeposito(contrato) && (
                               <span className="mt-1 block">
                                 <button
@@ -1225,6 +1292,19 @@ export default function ContratosPage() {
                           <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
                             Depósito {contrato.deposito_monto !== null && contrato.deposito_monto !== undefined ? formatCurrency(contrato.deposito_monto) : '—'}
                             {insigniaDeposito(contrato)}
+                            {requiereLiquidacionDeposito(contrato) && (
+                              <>
+                                <BadgeEstado tono="ambar" texto="⚠️ Depósito pendiente" pulsante />
+                                <button
+                                  type="button"
+                                  onClick={() => abrirLiquidacionDeposito(contrato)}
+                                  aria-label={`Liquidar depósito del contrato ${contrato.id}`}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-800/60 bg-amber-950/40 px-2 py-1 text-xs font-medium text-amber-300 transition-all hover:bg-amber-900/40"
+                                >
+                                  <Scale size={14} /> Liquidar
+                                </button>
+                              </>
+                            )}
                             {puedeCobrarDeposito(contrato) && (
                               <button
                                 type="button"
@@ -1541,6 +1621,54 @@ export default function ContratosPage() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {liquidacionDeposito && (
+        <div role="dialog" aria-modal="true" aria-label={`Liquidar depósito del contrato ${liquidacionDeposito.contrato.id}`} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
+          <div className="grid w-full max-w-md gap-3 rounded-2xl border border-slate-800/90 bg-slate-900/95 p-6 text-sm text-slate-200 shadow-2xl backdrop-blur-xl">
+            <h2 className="m-0 text-base font-bold tracking-tight text-slate-100">
+              Liquidar depósito · Contrato #{liquidacionDeposito.contrato.id}
+            </h2>
+            <p className="m-0 text-xs text-slate-400">
+              {nombreInquilino(liquidacionDeposito.contrato)} · {direccionPropiedad(liquidacionDeposito.contrato)}
+              {' '}· En custodia: <span className="font-semibold text-amber-300">{formatCurrency(liquidacionDeposito.contrato.deposito_monto)}</span>
+            </p>
+            <p className="m-0 text-xs text-slate-500">
+              Inspeccioná la propiedad antes de cerrar: el reintegro total devuelve la garantía y la retención la descuenta por daños o deudas. La acción es terminal.
+            </p>
+            {errorLiquidacion && (
+              <p role="alert" className="m-0 text-sm text-rose-400">{errorLiquidacion}</p>
+            )}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={cerrarLiquidacionDeposito}
+                disabled={liquidandoDeposito}
+                className="rounded-xl border border-slate-800/80 bg-slate-900/60 px-4 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80 disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => confirmarLiquidacionDeposito('RETENIDO')}
+                disabled={liquidandoDeposito}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-rose-600/20 transition-all hover:bg-rose-500 disabled:cursor-wait disabled:opacity-50"
+              >
+                <Scale size={16} />
+                {liquidandoDeposito ? 'Liquidando...' : 'Retener'}
+              </button>
+              <button
+                type="button"
+                onClick={() => confirmarLiquidacionDeposito('DEVUELTO')}
+                disabled={liquidandoDeposito}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
+              >
+                <HandCoins size={16} />
+                {liquidandoDeposito ? 'Liquidando...' : 'Devolver total'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

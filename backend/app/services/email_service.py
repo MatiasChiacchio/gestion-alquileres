@@ -7,6 +7,7 @@ from flask import current_app
 
 from app import db
 from app.models.contrato import Contrato
+from app.models.usuario import Usuario
 from app.services.mercadopago_service import crear_orden_pago
 from app.services.pago_service import (
     MEDIOS_PAGO,
@@ -468,3 +469,121 @@ def enviar_aviso_vencimiento_contrato(contrato) -> str:
     if not enviar_correo(email, asunto, html, texto_plano):
         raise RuntimeError(f"No se pudo enviar el aviso a {email} vía Resend.")
     return email
+
+
+def _email_administrador_cuenta(cuenta_id) -> str:
+    """Retorna el email del administrador/inmobiliaria de la cuenta.
+
+    Prioriza el primer ADMIN activo de la cuenta con email válido; si
+    no hay ninguno, usa el remitente configurado (MAIL_FROM /
+    MAIL_DEFAULT_SENDER) como alternativa. Lanza ValueError si no hay
+    ningún destinatario válido disponible.
+    """
+    if cuenta_id is not None:
+        administrador = (
+            Usuario.query.filter_by(
+                cuenta_id=int(cuenta_id), rol="ADMIN", activo=True
+            )
+            .order_by(Usuario.id.asc())
+            .all()
+        )
+        for candidato in administrador:
+            correo = (candidato.email or "").strip()
+            if email_valido(correo):
+                return correo
+    alternativo = _extraer_email(_remitente_configurado())
+    if email_valido(alternativo):
+        return alternativo
+    raise ValueError(
+        "No hay un email de administrador válido para avisar la "
+        "liquidación del depósito (registrá el email de un ADMIN o "
+        "configurá MAIL_FROM)."
+    )
+
+
+def enviar_aviso_liquidacion_deposito(contrato) -> str:
+    """Avisa al administrador que un contrato finalizó con depósito en custodia.
+
+    Incluye contrato, propiedad, inquilino, monto recibido, fecha de fin
+    y el recordatorio de inspeccionar y liquidar (devolución total o
+    retenciones). Solo envío: no persiste nada. Retorna el destinatario.
+
+    Lanza ValueError sin destinatario válido y RuntimeError ante falta
+    de RESEND_API_KEY o fallos de la API de Resend.
+    """
+    if not _api_key_resend():
+        raise RuntimeError("Falta configurar RESEND_API_KEY en el .env.")
+    destinatario = _email_administrador_cuenta(
+        getattr(contrato, "cuenta_id", None)
+    )
+
+    inquilino = getattr(contrato, "inquilino", None)
+    nombre_inquilino = (
+        f"{inquilino.nombre} {inquilino.apellido}".strip()
+        if inquilino is not None
+        else f"Inquilino {contrato.inquilino_id}"
+    )
+    contactos = []
+    correo_inquilino = ((inquilino.email if inquilino is not None else "") or "").strip()
+    if correo_inquilino:
+        contactos.append(f"Email: {correo_inquilino}")
+    telefono = ((inquilino.telefono if inquilino is not None else "") or "").strip()
+    if telefono:
+        contactos.append(f"Teléfono: {telefono}")
+    contacto_legible = " · ".join(contactos) if contactos else "Sin contacto registrado"
+    direccion = _direccion_completa(getattr(contrato, "propiedad", None))
+    monto = formatear_moneda(getattr(contrato, "deposito_monto", 0) or 0)
+    estado = str(getattr(contrato, "estado", "") or "").lower()
+    if estado == "rescindido" and getattr(contrato, "fecha_rescision", None) is not None:
+        fin_legible = _fecha_legible(contrato.fecha_rescision.isoformat())
+        motivo = (getattr(contrato, "motivo_rescision", "") or "").strip()
+        cierre = f"rescindido el {fin_legible}" + (f" (motivo: {motivo})" if motivo else "")
+    else:
+        fin = getattr(contrato, "fecha_fin", None)
+        fin_legible = _fecha_legible(fin.isoformat()) if fin is not None else "-"
+        cierre = f"finalizado el {fin_legible}"
+
+    texto_plano = (
+        f"Contrato #{contrato.id} {cierre}.\n\n"
+        f"El contrato mantiene un depósito en garantía en custodia "
+        f"pendiente de liquidación.\n\n"
+        f"Propiedad: {direccion}\n"
+        f"Inquilino: {nombre_inquilino} ({contacto_legible})\n"
+        f"Depósito recibido: {monto}\n"
+        f"Fecha de cierre: {fin_legible}\n\n"
+        "Acción requerida: inspeccioná la propiedad y liquidá el depósito "
+        "(reintegro total o retenciones por daños/deudas) desde Contratos > "
+        "Historial > Liquidar.\n\n"
+        "Saludos,\nGestión de Alquileres"
+    )
+    html = (
+        "<div style=\"font-family:sans-serif;max-width:560px;margin:auto;color:#0f172a\">"
+        f"<h2 style=\"margin-bottom:8px\">Liquidación de depósito · Contrato #{contrato.id}</h2>"
+        f"<p>El contrato <strong>{cierre}</strong> y mantiene un depósito en "
+        "garantía en custodia <strong>pendiente de liquidación</strong>.</p>"
+        "<table style=\"width:100%;border-collapse:collapse;margin:12px 0\">"
+        "<tr><td style=\"padding:8px;border:1px solid #e2e8f0;color:#64748b\">Propiedad</td>"
+        f"<td style=\"padding:8px;border:1px solid #e2e8f0;font-weight:bold\">"
+        f"{direccion}</td></tr>"
+        "<tr><td style=\"padding:8px;border:1px solid #e2e8f0;color:#64748b\">Inquilino</td>"
+        f"<td style=\"padding:8px;border:1px solid #e2e8f0\">{nombre_inquilino}<br>"
+        f"<span style=\"font-size:13px;color:#475569\">{contacto_legible}</span></td></tr>"
+        "<tr><td style=\"padding:8px;border:1px solid #e2e8f0;color:#64748b\">Depósito recibido</td>"
+        f"<td style=\"padding:8px;border:1px solid #e2e8f0;font-weight:bold\">"
+        f"{monto}</td></tr>"
+        "<tr><td style=\"padding:8px;border:1px solid #e2e8f0;color:#64748b\">Fecha de cierre</td>"
+        f"<td style=\"padding:8px;border:1px solid #e2e8f0\">{fin_legible}</td></tr>"
+        "</table>"
+        "<p style=\"color:#b45309\"><strong>Acción requerida:</strong> inspeccioná "
+        "la propiedad y liquidá el depósito (reintegro total o retenciones por "
+        "daños/deudas) desde Contratos &gt; Historial &gt; Liquidar.</p>"
+        "<p style=\"font-size:12px;color:#64748b\">Saludos,<br>Gestión de Alquileres</p>"
+        "</div>"
+    )
+
+    asunto = f"[Acción Requerida] Liquidación de Depósito - Contrato #{contrato.id}"
+    if not enviar_correo(destinatario, asunto, html, texto_plano):
+        raise RuntimeError(
+            f"No se pudo enviar el aviso de liquidación a {destinatario} vía Resend."
+        )
+    return destinatario

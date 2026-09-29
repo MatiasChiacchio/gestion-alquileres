@@ -900,6 +900,76 @@ def actualizar_estado_deposito(
     return contrato
 
 
+def requiere_liquidacion_deposito(contrato: Contrato) -> bool:
+    """Indica si el depósito quedó en custodia pendiente de liquidación.
+
+    Verdadero cuando hay depósito pactado con dinero cobrado (total o
+    parcial) y el estado no es terminal (DEVUELTO/RETENIDO). Los
+    contratos sin depósito o ya liquidados responden False.
+    """
+    try:
+        _monto_deposito_exigible(contrato)
+    except ValueError:
+        return False
+    if getattr(contrato, "deposito_estado", None) in ("DEVUELTO", "RETENIDO"):
+        return False
+    return _total_deposito_cobrado(contrato.id) > Decimal("0.00")
+
+
+def obtener_depositos_pendientes_liquidacion(
+    cuenta_id: int | None = None,
+) -> dict:
+    """Lista contratos no activos con depósito en custodia sin liquidar.
+
+    Con cuenta_id solo considera contratos de esa cuenta (multi-tenant).
+    Retorna {"pendientes": [...], "cantidad": n, "total_en_custodia": x}
+    con los campos que consume el Dashboard (id, propiedad, inquilino,
+    fecha_fin, monto_deposito, total_cobrado, estado_deposito).
+    """
+    consulta = Contrato.query.filter(
+        Contrato.estado.in_(("finalizado", "rescindido"))
+    )
+    if cuenta_id is not None:
+        consulta = consulta.filter_by(cuenta_id=int(cuenta_id))
+    pendientes = []
+    for contrato in consulta.order_by(Contrato.fecha_fin.asc()).all():
+        if not requiere_liquidacion_deposito(contrato):
+            continue
+        propiedad = contrato.propiedad
+        inquilino = contrato.inquilino
+        cobrado = _total_deposito_cobrado(contrato.id)
+        pendientes.append({
+            "contrato_id": contrato.id,
+            "cuenta_id": contrato.cuenta_id,
+            "estado_contrato": contrato.estado,
+            "propiedad_id": contrato.propiedad_id,
+            "propiedad": (propiedad.direccion if propiedad is not None else None),
+            "inquilino_id": contrato.inquilino_id,
+            "inquilino": (
+                f"{inquilino.nombre} {inquilino.apellido}".strip()
+                if inquilino is not None
+                else None
+            ),
+            "fecha_fin": contrato.fecha_fin.isoformat() if contrato.fecha_fin else None,
+            "fecha_rescision": (
+                contrato.fecha_rescision.isoformat()
+                if contrato.fecha_rescision
+                else None
+            ),
+            "motivo_rescision": contrato.motivo_rescision,
+            "deposito_monto": float(contrato.deposito_monto),
+            "total_cobrado": float(cobrado),
+            "deposito_estado": contrato.deposito_estado,
+        })
+    return {
+        "pendientes": pendientes,
+        "cantidad": len(pendientes),
+        "total_en_custodia": float(
+            sum(Decimal(str(item["total_cobrado"])) for item in pendientes)
+        ),
+    }
+
+
 def asegurar_esquema_pagos() -> None:
     """Migración defensiva: agrega mora contable, cuenta y concepto si faltan."""
     from sqlalchemy import inspect, text
