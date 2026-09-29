@@ -15,6 +15,20 @@ export const MESES_CORTOS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'A
 
 export const MEDIOS_LEGIBLES = { efectivo: 'Efectivo', transferencia: 'Transferencia', deposito: 'Depósito' };
 
+// Conceptos de cobro: el canon mensual devenga por período con mora;
+// el depósito en garantía se cobra sin período ni punitorios.
+export const CONCEPTOS_COBRO = ['ALQUILER', 'DEPOSITO'];
+
+export const CONCEPTOS_LEGIBLES = { ALQUILER: 'Canon mensual', DEPOSITO: 'Depósito en garantía' };
+
+export const conceptoLegible = (concepto) =>
+  CONCEPTOS_LEGIBLES[String(concepto ?? '').toUpperCase()] ?? String(concepto ?? '-');
+
+export const esDeposito = (valor) => {
+  const concepto = typeof valor === 'string' ? valor : valor?.concepto;
+  return String(concepto ?? 'ALQUILER').toUpperCase() === 'DEPOSITO';
+};
+
 export const fechaHoy = () => new Date().toISOString().slice(0, 10);
 
 // Período del mes en curso ("YYYY-MM") según la fecha del sistema.
@@ -41,7 +55,8 @@ export const validarPago = (datos) => {
     fallos.monto = 'El monto debe ser mayor a 0.';
   }
   if (!datos.fecha_pago) fallos.fecha_pago = 'La fecha de pago es obligatoria.';
-  if (!PATRON_PERIODO.test(String(datos.periodo ?? '').trim())) {
+  // El depósito en garantía no tiene período mensual: se omite el campo.
+  if (!esDeposito(datos) && !PATRON_PERIODO.test(String(datos.periodo ?? '').trim())) {
     fallos.periodo = 'El período debe tener formato YYYY-MM (ej. 2026-09).';
   }
   if (!datos.medio_pago) fallos.medio_pago = 'Seleccioná un medio de pago.';
@@ -99,6 +114,8 @@ export const etiquetaContrato = (contrato, inquilinoPorId = {}, propiedadPorId =
 };
 
 // RF05: acumulado por (contrato, período) -> { [pagoId]: { acumulado, canon } }.
+// Los cobros de depósito (DEPOSITO) se excluyen: la garantía nunca
+// integra el saldo del canon mensual.
 export const calcularEstadoPagos = (listaPagos, contratos) => {
   const resultado = {};
   const acumulados = {};
@@ -108,6 +125,7 @@ export const calcularEstadoPagos = (listaPagos, contratos) => {
   [...listaPagos]
     .sort((a, b) => (a.id ?? 0) - (b.id ?? 0))
     .forEach((pago) => {
+      if (esDeposito(pago)) return;
       const clave = `${pago.contrato_id}|${pago.periodo}`;
       const canon = canonPorContrato[pago.contrato_id] || 0;
       acumulados[clave] = (acumulados[clave] || 0) + (Number(pago.monto) || 0);

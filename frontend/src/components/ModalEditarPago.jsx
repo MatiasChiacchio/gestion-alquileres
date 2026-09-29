@@ -4,6 +4,8 @@ import { formatCurrency } from '../utils/formatters.js';
 import {
   MEDIOS_PAGO,
   claseCampoPago,
+  conceptoLegible,
+  esDeposito,
   fechaHoy,
   filtrarMontoPositivo,
   validarPago,
@@ -19,6 +21,9 @@ import ModalAlerta from './ModalAlerta.jsx';
 export default function ModalEditarPago({ pago, onClose, onGuardado }) {
   const diasAtraso = Number(pago.dias_retraso) || 0;
   const moraRegistrada = Number(pago.interes_mora) || 0;
+  // La garantía es inmutable en período y nunca devenga mora: solo se
+  // editan monto/fecha/medio y el backend refresca el saldo del depósito.
+  const esDepositoEdicion = esDeposito(pago);
   const [formulario, setFormulario] = useState({
     monto: pago.monto ?? '',
     fecha_pago: pago.fecha_pago ?? fechaHoy(),
@@ -48,7 +53,7 @@ export default function ModalEditarPago({ pago, onClose, onGuardado }) {
   const hayCambios =
     String(formulario.monto ?? '') !== String(pago.monto ?? '') ||
     (formulario.fecha_pago ?? '') !== (pago.fecha_pago ?? '') ||
-    String(formulario.periodo ?? '').trim() !== String(pago.periodo ?? '').trim() ||
+    (!esDepositoEdicion && String(formulario.periodo ?? '').trim() !== String(pago.periodo ?? '').trim()) ||
     (formulario.medio_pago ?? '') !== (pago.medio_pago ?? '') ||
     incluirMora !== incluirMoraInicial;
 
@@ -60,7 +65,7 @@ export default function ModalEditarPago({ pago, onClose, onGuardado }) {
   const manejarEnvio = (evento) => {
     evento.preventDefault();
     setAlerta(null);
-    const fallos = validarPago({ ...formulario, contrato_id: pago.contrato_id ?? 'edicion' });
+    const fallos = validarPago({ ...formulario, contrato_id: pago.contrato_id ?? 'edicion', concepto: pago.concepto });
     if (fallos.contrato_id) delete fallos.contrato_id;
     setErrores(fallos);
     if (Object.keys(fallos).length > 0) return;
@@ -74,9 +79,12 @@ export default function ModalEditarPago({ pago, onClose, onGuardado }) {
       await updatePago(pago.id, {
         monto: formulario.monto,
         fecha_pago: formulario.fecha_pago,
-        periodo: String(formulario.periodo).trim(),
         medio_pago: formulario.medio_pago,
-        incluir_mora: incluirMora,
+        // El período de la garantía es inmutable y jamás lleva mora.
+        ...(esDepositoEdicion ? {} : {
+          periodo: String(formulario.periodo).trim(),
+          incluir_mora: incluirMora,
+        }),
       });
       onGuardado();
     } catch (err) {
@@ -106,6 +114,11 @@ export default function ModalEditarPago({ pago, onClose, onGuardado }) {
           className="grid w-full max-w-md gap-3 rounded-2xl border border-slate-800/90 bg-slate-900/95 p-6 text-sm text-slate-200 shadow-2xl backdrop-blur-xl"
         >
           <h2 className="m-0 text-lg font-semibold tracking-tight text-slate-100">Editar pago #{pago.id}</h2>
+          {esDepositoEdicion && (
+            <p role="status" className="m-0 rounded-xl border border-violet-800/60 bg-violet-950/30 px-3 py-2.5 text-sm text-violet-200">
+              Concepto: {conceptoLegible('DEPOSITO')} · sin período mensual ni mora.
+            </p>
+          )}
           <label>
             Monto
             <input
@@ -129,6 +142,7 @@ export default function ModalEditarPago({ pago, onClose, onGuardado }) {
             />
             {errores.fecha_pago && <p className="text-xs text-red-500 mt-1">{errores.fecha_pago}</p>}
           </label>
+          {!esDepositoEdicion && (
           <label>
             Período (YYYY-MM)
             <input
@@ -140,6 +154,7 @@ export default function ModalEditarPago({ pago, onClose, onGuardado }) {
             />
             {errores.periodo && <p className="text-xs text-red-500 mt-1">{errores.periodo}</p>}
           </label>
+          )}
           <label>
             Medio de pago
             <select

@@ -1,6 +1,8 @@
 import { Edit, ReceiptText } from 'lucide-react';
 import BotonEliminar from './ui/BotonEliminar.jsx';
 import {
+  conceptoLegible,
+  esDeposito,
   formatearFecha,
   medioLegible,
   periodoCorto,
@@ -11,6 +13,16 @@ import { formatearDireccionCompleta } from '../utils/propiedades.js';
 const CLASE_BASE_BADGE = 'inline-block whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium tabular-nums';
 const CLASE_BADGE_TOTAL = `${CLASE_BASE_BADGE} border-emerald-800/60 bg-emerald-950/60 text-emerald-400`;
 const CLASE_BADGE_CUENTA = `${CLASE_BASE_BADGE} border-amber-800/60 bg-amber-950/60 text-amber-400`;
+// Concepto del cobro: violeta para la garantía, gris para el canon mensual.
+const CLASE_BADGE_CONCEPTO_DEPOSITO = `${CLASE_BASE_BADGE} border-violet-800/60 bg-violet-950/60 text-violet-300`;
+const CLASE_BADGE_CONCEPTO_ALQUILER = `${CLASE_BASE_BADGE} border-slate-700 bg-slate-800/80 text-slate-300`;
+
+// Badge de concepto: distingue la garantía del canon mensual.
+const badgeConcepto = (pago) => (
+  esDeposito(pago)
+    ? <span className={CLASE_BADGE_CONCEPTO_DEPOSITO}>{conceptoLegible('DEPOSITO')}</span>
+    : <span className={CLASE_BADGE_CONCEPTO_ALQUILER}>{conceptoLegible('ALQUILER')}</span>
+);
 
 // Tabla de pagos compartida (mes en curso e historial): mismas columnas,
 // mora, badges de estado y acciones. Sin lógica de carga ni modales.
@@ -39,6 +51,10 @@ export default function TablaPagos({
   };
 
   const badgeEstado = (pago) => {
+    // La garantía no integra el RF05 del canon: estado propio violeta.
+    if (esDeposito(pago)) {
+      return <span className={CLASE_BADGE_CONCEPTO_DEPOSITO}>Garantía cobrada</span>;
+    }
     const estado = estadoPagoPorId[pago.id];
     if (!estado || !(estado.canon > 0)) return <span className="text-xs text-slate-500">—</span>;
     return estado.acumulado >= estado.canon ? (
@@ -111,10 +127,11 @@ export default function TablaPagos({
       <div className="hidden w-full overflow-x-auto rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md md:block">
         <table className="w-full divide-y divide-slate-800/40 text-sm">
           <thead className="bg-slate-950/40">
-            <tr>
-              <th scope="col" className="w-28 px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400"># Recibo</th>
-              <th scope="col" className="min-w-[240px] px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400">Locatario e inmueble</th>
-              <th scope="col" className="w-32 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Período</th>
+              <tr>
+                <th scope="col" className="w-28 px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400"># Recibo</th>
+                <th scope="col" className="min-w-[240px] px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400">Locatario e inmueble</th>
+                <th scope="col" className="w-44 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Concepto</th>
+                <th scope="col" className="w-32 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Período</th>
               <th scope="col" className="w-36 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-slate-400">Importe</th>
               <th scope="col" className="w-40 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Mora</th>
               <th scope="col" className="w-32 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Medio</th>
@@ -133,6 +150,7 @@ export default function TablaPagos({
                   <p className="font-semibold text-slate-100">{nombreLocatario(pago)}</p>
                   <p className="text-xs text-slate-400">{direccion(pago)}</p>
                 </td>
+                <td className="whitespace-nowrap px-4 py-3 text-center">{badgeConcepto(pago)}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-center text-slate-300">{periodoCorto(pago.periodo)}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-slate-100">
                   {formatCurrency(pago.monto)}
@@ -163,7 +181,10 @@ export default function TablaPagos({
                   {direccion(pago)} · {periodoCorto(pago.periodo)} · {medioLegible(pago.medio_pago)}
                 </p>
               </div>
-              {badgeEstado(pago)}
+              <div className="flex shrink-0 flex-col items-end gap-1">
+                {badgeConcepto(pago)}
+                {badgeEstado(pago)}
+              </div>
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold text-slate-100">{formatCurrency(pago.monto)}</span>

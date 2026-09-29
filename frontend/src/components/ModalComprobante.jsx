@@ -4,6 +4,8 @@ import api from '../api/client';
 import { obtenerEnlaceRecibo } from '../api/pagoService';
 import BotonCopiarEnlace from './ui/BotonCopiarEnlace.jsx';
 import {
+  conceptoLegible,
+  esDeposito,
   formatearFecha,
   medioLegible,
   normalizarTelefonoAR,
@@ -17,6 +19,9 @@ import { formatearDireccionCompleta } from '../utils/propiedades.js';
 // compartir por WhatsApp y descarga del PDF oficial del backend.
 export default function ModalComprobante({ pago, inquilino, propiedad, onClose }) {
   const telefonoNormalizado = normalizarTelefonoAR(inquilino?.telefono);
+  // La garantía emite "Recibo de depósito en garantía" (título del PDF
+  // oficial del backend); el canon emite el recibo de alquiler mensual.
+  const esDepositoComprobante = esDeposito(pago);
   // Enlace público firmado (token de un solo propósito): el inquilino lo abre
   // en el navegador del celular sin iniciar sesión. Se genera al abrir el modal.
   const [enlaceRecibo, setEnlaceRecibo] = useState(null);
@@ -32,10 +37,13 @@ export default function ModalComprobante({ pago, inquilino, propiedad, onClose }
     return () => { activo = false; };
   }, [pago.id]);
 
-  const mensajeWhatsApp =
-    `Hola ${inquilino?.nombre ?? `Contrato #${pago.contrato_id}`}, confirmamos la recepción de tu pago de ` +
-    `$${formatoMonedaRecibo(pago.monto)} correspondiente al período ${periodoLegibleRecibo(pago.periodo)}.\n\n` +
-    `Puedes ver y descargar tu recibo oficial en el siguiente enlace:\n${enlaceRecibo}\n\n¡Muchas gracias!`;
+  const mensajeWhatsApp = esDepositoComprobante
+    ? `Hola ${inquilino?.nombre ?? `Contrato #${pago.contrato_id}`}, confirmamos la recepción de tu depósito en garantía de ` +
+      `$${formatoMonedaRecibo(pago.monto)} (Contrato #${pago.contrato_id}).\n\n` +
+      `Puedes ver y descargar tu recibo oficial en el siguiente enlace:\n${enlaceRecibo}\n\n¡Muchas gracias!`
+    : `Hola ${inquilino?.nombre ?? `Contrato #${pago.contrato_id}`}, confirmamos la recepción de tu pago de ` +
+      `$${formatoMonedaRecibo(pago.monto)} correspondiente al período ${periodoLegibleRecibo(pago.periodo)}.\n\n` +
+      `Puedes ver y descargar tu recibo oficial en el siguiente enlace:\n${enlaceRecibo}\n\n¡Muchas gracias!`;
 
   const compartirWhatsApp = () => {
     if (!telefonoNormalizado || !enlaceRecibo) return;
@@ -71,7 +79,9 @@ export default function ModalComprobante({ pago, inquilino, propiedad, onClose }
         >
           <X size={18} />
         </button>
-        <p className="text-center text-lg font-bold tracking-wide text-slate-100">COMPROBANTE DE PAGO DE ALQUILER</p>
+        <p className="text-center text-lg font-bold tracking-wide text-slate-100">
+          {esDepositoComprobante ? 'COMPROBANTE DE DEPÓSITO EN GARANTÍA' : 'COMPROBANTE DE PAGO DE ALQUILER'}
+        </p>
         <p className="mt-1 text-center text-sm text-slate-400">
           Transacción #{pago.id} · Emitido el {formatearFecha(pago.fecha_pago)}
         </p>
@@ -93,9 +103,15 @@ export default function ModalComprobante({ pago, inquilino, propiedad, onClose }
 
         <dl className="mt-3 space-y-1 rounded-xl border border-slate-800/60 bg-slate-950/60 p-4 text-sm">
           <div className="flex justify-between gap-3">
+            <dt className="text-slate-400">Concepto</dt>
+            <dd className="font-medium text-slate-100">{conceptoLegible(pago.concepto)}{esDepositoComprobante ? ` — Contrato #${pago.contrato_id}` : ''}</dd>
+          </div>
+          {!esDepositoComprobante && (
+          <div className="flex justify-between gap-3">
             <dt className="text-slate-400">Período cancelado</dt>
             <dd className="font-medium text-slate-100">{periodoLegible(pago.periodo)}</dd>
           </div>
+          )}
           <div className="flex justify-between gap-3">
             <dt className="text-slate-400">Monto abonado</dt>
             <dd className="font-bold text-slate-100">{formatCurrency(pago.monto)}</dd>

@@ -18,8 +18,10 @@ def listar_pendientes():
     """GET /api/cobros/pendientes?periodo=YYYY-MM o ?mes= & ?anio=.
 
     Sin parámetros retorna el mes corriente. Cada fila trae contrato_id,
-    inquilino (nombre/teléfono), propiedad (dirección), dia_pago,
-    canon_base, saldo_pendiente, dias_retraso e interes_mora_estimado.
+    concepto ("ALQUILER" o "DEPOSITO"), inquilino (nombre/teléfono),
+    propiedad (dirección), dia_pago, canon_base, saldo_pendiente,
+    dias_retraso e interes_mora_estimado. Las filas DEPOSITO no traen
+    período ni vencimiento (la garantía no devenga por mes).
     """
     periodo = request.args.get("periodo") or None
     if periodo is None:

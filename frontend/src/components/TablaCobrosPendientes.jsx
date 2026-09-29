@@ -1,11 +1,25 @@
 import { HandCoins, Mail } from 'lucide-react';
-import { formatearFecha } from '../utils/pagos.js';
+import { conceptoLegible, esDeposito, formatearFecha } from '../utils/pagos.js';
 import { formatCurrency } from '../utils/formatters.js';
 
 const CLASE_BASE_BADGE = 'inline-block whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium tabular-nums';
 const CLASE_BADGE_AL_DIA = `${CLASE_BASE_BADGE} border-emerald-800/60 bg-emerald-950/60 text-emerald-400`;
 const CLASE_BADGE_PROXIMO = `${CLASE_BASE_BADGE} border-amber-800/60 bg-amber-950/60 text-amber-400`;
 const CLASE_BADGE_MORA = `${CLASE_BASE_BADGE} border-rose-800/60 bg-rose-950/60 text-rose-400`;
+// Concepto del cobro: violeta para la garantía, gris para el canon mensual.
+const CLASE_BADGE_CONCEPTO_DEPOSITO = `${CLASE_BASE_BADGE} border-violet-800/60 bg-violet-950/60 text-violet-300`;
+const CLASE_BADGE_CONCEPTO_ALQUILER = `${CLASE_BASE_BADGE} border-slate-700 bg-slate-800/80 text-slate-300`;
+
+// Clave única de fila: un contrato puede traer canon + depósito juntos.
+export const claveCobroPendiente = (item) =>
+  `${item.contrato_id}-${String(item.concepto ?? 'ALQUILER').toUpperCase()}-${item.periodo ?? 'sp'}`;
+
+// Badge de concepto: distingue la garantía del canon mensual.
+export const badgeConceptoCobro = (item) => (
+  esDeposito(item)
+    ? <span className={CLASE_BADGE_CONCEPTO_DEPOSITO}>{conceptoLegible('DEPOSITO')}</span>
+    : <span className={CLASE_BADGE_CONCEPTO_ALQUILER}>{conceptoLegible('ALQUILER')}</span>
+);
 
 // Días que quedan hasta el vencimiento (negativo si ya venció).
 const diasHastaVencimiento = (fechaVencimiento) => {
@@ -19,8 +33,16 @@ const diasHastaVencimiento = (fechaVencimiento) => {
   return Math.round((venc - hoy) / 86400000);
 };
 
-// Badge operativo: verde al día, amarillo próximo a vencer (≤2 días), rojo en mora.
+// Badge operativo: la garantía no tiene vencimiento ni mora (badge propio);
+// el canon conserva verde al día, amarillo próximo (≤2 días), rojo en mora.
 export const badgeMoraCobro = (item) => {
+  if (esDeposito(item)) {
+    return (
+      <span className={CLASE_BADGE_CONCEPTO_DEPOSITO}>
+        Depósito pendiente · sin mora
+      </span>
+    );
+  };
   const diasRetraso = Number(item.dias_retraso) || 0;
   const interes = Number(item.interes_mora_estimado) || 0;
   if (diasRetraso > 0) {
@@ -49,6 +71,8 @@ export default function TablaCobrosPendientes({
   enviandoRecordatorioId = null,
 }) {
   const botonRecordatorio = (item) => {
+    // La garantía no tiene vencimiento mensual: sin recordatorio.
+    if (esDeposito(item)) return null;
     const email = (item.inquilino_email || '').trim();
     const enviando = enviandoRecordatorioId === item.contrato_id;
     return (
@@ -70,27 +94,35 @@ export default function TablaCobrosPendientes({
       <div className="hidden w-full overflow-x-auto rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md md:block">
         <table className="w-full divide-y divide-slate-800/40 text-sm">
           <thead className="bg-slate-950/40">
-            <tr>
-              <th scope="col" className="min-w-[200px] px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400">Inquilino</th>
-              <th scope="col" className="min-w-[200px] px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400">Propiedad</th>
-              <th scope="col" className="w-36 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Vencimiento</th>
-              <th scope="col" className="w-36 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-slate-400">Saldo pendiente</th>
-              <th scope="col" className="w-52 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Estado / Mora</th>
-              <th scope="col" className="w-32 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-slate-400">Acción</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-800/40">
-            {lista.map((item) => (
-              <tr key={item.contrato_id} className="transition-colors hover:bg-slate-800/30">
-                <td className="px-4 py-3">
-                  <p className="font-semibold text-slate-100">{item.inquilino_nombre}</p>
-                  <p className="text-xs text-slate-400">{item.inquilino_telefono ?? 'Sin teléfono'}</p>
-                </td>
-                <td className="px-4 py-3 text-slate-300">{item.propiedad_direccion}</td>
-                <td className="whitespace-nowrap px-4 py-3 text-center text-slate-300">
-                  <p className="font-medium">{formatearFecha(item.fecha_vencimiento)}</p>
-                  <p className="text-xs text-slate-400">Día {item.dia_pago} pactado</p>
-                </td>
+              <tr>
+                <th scope="col" className="min-w-[200px] px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400">Inquilino</th>
+                <th scope="col" className="min-w-[200px] px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400">Propiedad</th>
+                <th scope="col" className="w-44 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Concepto</th>
+                <th scope="col" className="w-36 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Vencimiento</th>
+                <th scope="col" className="w-36 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-slate-400">Saldo pendiente</th>
+                <th scope="col" className="w-52 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Estado / Mora</th>
+                <th scope="col" className="w-32 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-slate-400">Acción</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/40">
+              {lista.map((item) => (
+                <tr key={claveCobroPendiente(item)} className="transition-colors hover:bg-slate-800/30">
+                  <td className="px-4 py-3">
+                    <p className="font-semibold text-slate-100">{item.inquilino_nombre}</p>
+                    <p className="text-xs text-slate-400">{item.inquilino_telefono ?? 'Sin teléfono'}</p>
+                  </td>
+                  <td className="px-4 py-3 text-slate-300">{item.propiedad_direccion}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-center">{badgeConceptoCobro(item)}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-center text-slate-300">
+                    {esDeposito(item) ? (
+                      <p className="text-xs text-slate-500">Sin vencimiento</p>
+                    ) : (
+                      <>
+                        <p className="font-medium">{formatearFecha(item.fecha_vencimiento)}</p>
+                        <p className="text-xs text-slate-400">Día {item.dia_pago} pactado</p>
+                      </>
+                    )}
+                  </td>
                 <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-slate-100">
                   {formatCurrency(item.saldo_pendiente)}
                 </td>
@@ -119,15 +151,21 @@ export default function TablaCobrosPendientes({
 
       <div className="space-y-2 md:hidden">
         {lista.map((item) => (
-          <div key={item.contrato_id} className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-4 shadow-lg">
+          <div key={claveCobroPendiente(item)} className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-4 shadow-lg">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="font-bold text-slate-100">{item.inquilino_nombre}</p>
                 <p className="text-xs text-slate-400">
-                  {item.propiedad_direccion} · Vence {formatearFecha(item.fecha_vencimiento)} (día {item.dia_pago})
+                  {item.propiedad_direccion}
+                  {esDeposito(item)
+                    ? ' · Depósito en garantía'
+                    : ` · Vence ${formatearFecha(item.fecha_vencimiento)} (día ${item.dia_pago})`}
                 </p>
               </div>
-              {badgeMoraCobro(item)}
+              <div className="flex shrink-0 flex-col items-end gap-1">
+                {badgeConceptoCobro(item)}
+                {badgeMoraCobro(item)}
+              </div>
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold text-slate-100">{formatCurrency(item.saldo_pendiente)}</span>

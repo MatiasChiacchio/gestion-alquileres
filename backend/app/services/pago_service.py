@@ -439,8 +439,13 @@ def listar_cobros_pendientes(periodo: str | None = None, cuenta_id: int | None =
     mes de alta), pagos base ya registrados,
     saldo_pendiente = max(0, canon - pagos_base) y, si hay saldo, estima
     días de mora e interés punitorio a la fecha actual. Solo retorna filas
-    con saldo_pendiente > 0. No persiste nada; reutiliza RF05 y mora Decimal.
-    Con cuenta_id solo considera contratos de esa cuenta.
+    con saldo_pendiente > 0. Además incluye una fila por depósito en
+    garantía con saldo (concepto DEPOSITO, sin período ni mora) para que
+    el operador lo impute desde Cobros. No persiste nada; reutiliza RF05
+    y mora Decimal. Con cuenta_id solo considera contratos de esa cuenta.
+
+    Cada fila trae `concepto` ("ALQUILER" o "DEPOSITO") para diferenciar
+    el canon mensual de la garantía en la interfaz.
     """
     periodo_normalizado = _validar_periodo(periodo) if periodo else periodo_corriente()
     hoy = date.today()
@@ -454,15 +459,6 @@ def listar_cobros_pendientes(periodo: str | None = None, cuenta_id: int | None =
         inicio = _fecha_inicio_contrato(contrato)
         if inicio is not None and periodo_normalizado < inicio.strftime("%Y-%m"):
             continue
-        canon_base = _canon_pactado_periodo(contrato, periodo_normalizado)
-        pagos_base = _total_abonado_periodo(contrato.id, periodo_normalizado)
-        saldo_pendiente = canon_base - pagos_base
-        if saldo_pendiente <= Decimal("0.00"):
-            continue
-        mora = calcular_mora(contrato, periodo_normalizado, hoy)
-        interes_estimado = _interes_mora(
-            saldo_pendiente, mora["tasa_mora_diaria"], mora["dias_retraso"]
-        )
         inquilino = contrato.inquilino
         propiedad = contrato.propiedad
         nombre_inquilino = (
@@ -470,29 +466,72 @@ def listar_cobros_pendientes(periodo: str | None = None, cuenta_id: int | None =
             if inquilino is not None
             else f"Inquilino {contrato.inquilino_id}"
         )
-        pendientes.append(
-            {
-                "contrato_id": contrato.id,
-                "periodo": periodo_normalizado,
-                "inquilino_id": contrato.inquilino_id,
-                "inquilino_nombre": nombre_inquilino,
-                "inquilino_telefono": inquilino.telefono if inquilino is not None else None,
-                "inquilino_email": (inquilino.email or "").strip() if inquilino is not None else "",
-                "propiedad_id": contrato.propiedad_id,
-                "propiedad_direccion": propiedad.direccion
-                if propiedad is not None
-                else f"Propiedad {contrato.propiedad_id}",
-                "dia_pago": int(contrato.dia_pago or 10),
-                "fecha_vencimiento": mora["fecha_vencimiento"].isoformat(),
-                "canon_base": float(canon_base),
-                "total_abonado_base": float(pagos_base),
-                "saldo_pendiente": float(saldo_pendiente),
-                "dias_retraso": mora["dias_retraso"],
-                "porcentaje_mora_diaria": float(mora["tasa_mora_diaria"]),
-                "interes_mora_estimado": float(interes_estimado),
-                "total_estimado": float(saldo_pendiente + interes_estimado),
-            }
-        )
+        base_fila = {
+            "contrato_id": contrato.id,
+            "inquilino_id": contrato.inquilino_id,
+            "inquilino_nombre": nombre_inquilino,
+            "inquilino_telefono": inquilino.telefono if inquilino is not None else None,
+            "inquilino_email": (inquilino.email or "").strip() if inquilino is not None else "",
+            "propiedad_id": contrato.propiedad_id,
+            "propiedad_direccion": propiedad.direccion
+            if propiedad is not None
+            else f"Propiedad {contrato.propiedad_id}",
+        }
+        # 1) Canon mensual del período (con mora estimada a hoy).
+        canon_base = _canon_pactado_periodo(contrato, periodo_normalizado)
+        pagos_base = _total_abonado_periodo(contrato.id, periodo_normalizado)
+        saldo_pendiente = canon_base - pagos_base
+        if saldo_pendiente > Decimal("0.00"):
+            mora = calcular_mora(contrato, periodo_normalizado, hoy)
+            interes_estimado = _interes_mora(
+                saldo_pendiente, mora["tasa_mora_diaria"], mora["dias_retraso"]
+            )
+            pendientes.append(
+                {
+                    **base_fila,
+                    "concepto": "ALQUILER",
+                    "periodo": periodo_normalizado,
+                    "dia_pago": int(contrato.dia_pago or 10),
+                    "fecha_vencimiento": mora["fecha_vencimiento"].isoformat(),
+                    "canon_base": float(canon_base),
+                    "total_abonado_base": float(pagos_base),
+                    "saldo_pendiente": float(saldo_pendiente),
+                    "dias_retraso": mora["dias_retraso"],
+                    "porcentaje_mora_diaria": float(mora["tasa_mora_diaria"]),
+                    "interes_mora_estimado": float(interes_estimado),
+                    "total_estimado": float(saldo_pendiente + interes_estimado),
+                }
+            )
+        # 2) Depósito en garantía con saldo (sin período ni mora): se cobra
+        # desde la misma bandeja con concepto DEPOSITO. Los estados
+        # terminales (DEVUELTO/RETENIDO) no admiten más cobros.
+        if getattr(contrato, "deposito_estado", None) in ("DEVUELTO", "RETENIDO"):
+            continue
+        try:
+            deposito_exigible = _monto_deposito_exigible(contrato)
+        except ValueError:
+            continue
+        deposito_cobrado = _total_deposito_cobrado(contrato.id)
+        saldo_deposito = deposito_exigible - deposito_cobrado
+        if saldo_deposito > Decimal("0.00"):
+            pendientes.append(
+                {
+                    **base_fila,
+                    "concepto": "DEPOSITO",
+                    "periodo": None,
+                    "dia_pago": None,
+                    "fecha_vencimiento": None,
+                    "canon_base": float(deposito_exigible),
+                    "total_abonado_base": float(deposito_cobrado),
+                    "saldo_pendiente": float(saldo_deposito),
+                    "dias_retraso": 0,
+                    "porcentaje_mora_diaria": 0.0,
+                    "interes_mora_estimado": 0.0,
+                    "total_estimado": float(saldo_deposito),
+                    "deposito_monto": float(deposito_exigible),
+                    "deposito_estado": contrato.deposito_estado,
+                }
+            )
     return {"periodo": periodo_normalizado, "pendientes": pendientes}
 
 

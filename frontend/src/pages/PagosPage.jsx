@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CalendarDays, Calculator, History, Search, X } from 'lucide-react';
-import { getContratos, getEstadoSaldo } from '../api/contratoService';
+import { getContratos, getDeposito, getEstadoSaldo } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { createPago, deletePago, enviarRecordatorio, getCobrosPendientes, getPagos } from '../api/pagoService';
 import { getPropiedades } from '../api/propiedadService';
@@ -16,6 +16,8 @@ import {
   PATRON_PERIODO,
   calcularEstadoPagos,
   claseCampoPago,
+  conceptoLegible,
+  esDeposito,
   esPeriodoSaldado,
   etiquetaContrato,
   fechaHoy,
@@ -30,6 +32,7 @@ import { formatCurrency } from '../utils/formatters.js';
 
 const valoresIniciales = {
   contrato_id: '',
+  concepto: 'ALQUILER',
   monto: '',
   fecha_pago: fechaHoy(),
   medio_pago: '',
@@ -66,6 +69,10 @@ export default function PagosPage() {
   const [incluirMora, setIncluirMora] = useState(false);
   const [estadoSaldo, setEstadoSaldo] = useState(null);
   const [cargandoSaldo, setCargandoSaldo] = useState(false);
+  // Garantía seleccionada: saldo del depósito del contrato elegido cuando
+  // el concepto es DEPOSITO (sin RF05: no hay período ni mora).
+  const [estadoDeposito, setEstadoDeposito] = useState(null);
+  const [cargandoDeposito, setCargandoDeposito] = useState(false);
   const [busquedaPago, setBusquedaPago] = useState('');
   const [filtroEstadoPago, setFiltroEstadoPago] = useState('todos');
   // Vista operativa del mes en curso (filtrado en el servidor).
@@ -162,6 +169,46 @@ export default function PagosPage() {
 
   const claveSaldoFormulario = `${formulario.contrato_id}|${String(formulario.periodo ?? '').trim()}|${String(formulario.fecha_pago ?? '').trim()}`;
   const saldoVisible = estadoSaldo && estadoSaldo._clave === claveSaldoFormulario ? estadoSaldo : null;
+  // Concepto del formulario: la garantía omite período y mora.
+  const esDepositoFormulario = formulario.concepto === 'DEPOSITO';
+
+  // Al cobrar garantía, el desplegable solo ofrece contratos activos con
+  // depósito pendiente (el backend igual lo valida por seguridad).
+  const contratosConDepositoPendiente = contratosActivos.filter(
+    (c) => c.deposito_monto !== null && c.deposito_monto !== undefined
+      && (c.deposito_estado ?? 'PENDIENTE') === 'PENDIENTE'
+  );
+
+  // Saldo de la garantía del contrato elegido: precarga el monto con el
+  // saldo pendiente de depósito (sin pisar lo que el usuario editó).
+  const consultarDeposito = (contratoId) => {
+    if (!contratoId) {
+      setEstadoDeposito(null);
+      setCargandoDeposito(false);
+      return;
+    }
+    setCargandoDeposito(true);
+    getDeposito(contratoId)
+      .then((datos) => {
+        setEstadoDeposito(datos);
+        const saldo = datos.saldo_pendiente;
+        if (Number(saldo) > 0) {
+          setFormulario((previo) => {
+            if (String(previo.contrato_id) !== String(contratoId) || previo.concepto !== 'DEPOSITO') return previo;
+            const actual = String(previo.monto ?? '');
+            if (actual !== '' && Number(actual) !== Number(datos.deposito_monto)) return previo;
+            const sugerido = String(saldo);
+            return actual === sugerido ? previo : { ...previo, monto: sugerido };
+          });
+        }
+      })
+      .catch(() => {
+        setEstadoDeposito(null);
+      })
+      .finally(() => {
+        setCargandoDeposito(false);
+      });
+  };
   // Desglose de liquidación sobre saldo insoluto (claves nuevas con
   // fallback a las históricas por si el backend no las trae).
   const desglose = saldoVisible ? {
@@ -207,12 +254,12 @@ export default function PagosPage() {
   const estaEnMoraCobro = (item) =>
     (Number(item.dias_retraso) || 0) > 0 || (Number(item.interes_mora_estimado) || 0) > 0;
 
-  // Búsqueda local sobre la bandeja de pendientes (nombre, teléfono, dirección)
-  // encadenada con el filtro por estado de mora. Todo en memoria, sin backend.
+  // Búsqueda local sobre la bandeja de pendientes (nombre, teléfono, dirección
+  // o concepto) encadenada con el filtro por estado de mora. Todo en memoria.
   const pendientesFiltrados = useMemo(() => {
     const termino = busquedaPendiente.trim().toLowerCase();
     return pendientes.filter((item) => {
-      const cumpleTexto = !termino || [item.inquilino_nombre, item.inquilino_telefono, item.propiedad_direccion, String(item.contrato_id)]
+      const cumpleTexto = !termino || [item.inquilino_nombre, item.inquilino_telefono, item.propiedad_direccion, String(item.contrato_id), conceptoLegible(item.concepto)]
         .some((campo) => String(campo ?? '').toLowerCase().includes(termino));
       if (filtroEstadoCobro === 'al_dia') return cumpleTexto && !estaEnMoraCobro(item);
       if (filtroEstadoCobro === 'en_mora') return cumpleTexto && estaEnMoraCobro(item);
@@ -236,23 +283,50 @@ export default function PagosPage() {
   const actualizarCampo = (campo) => (evento) => {
     let valor = evento.target.value;
     if (campo === 'monto') valor = filtrarMontoPositivo(valor);
-    // Cambiar contrato/período invalida el opt-in de mora: se recotiza base.
-    if (campo === 'contrato_id' || campo === 'periodo') setIncluirMora(false);
+    // Cambiar contrato/período/concepto invalida el opt-in de mora: se recotiza base.
+    if (campo === 'contrato_id' || campo === 'periodo' || campo === 'concepto') setIncluirMora(false);
     setErrores((previo) => {
       if (!previo[campo]) return previo;
       const copia = { ...previo };
       delete copia[campo];
       return copia;
     });
+    // Concepto del formulario tras el cambio (el estado aún no se actualizó).
+    const conceptoVigente = campo === 'concepto' ? valor : formulario.concepto;
+    const esDepositoVigente = conceptoVigente === 'DEPOSITO';
     setFormulario((previo) => {
       // Al elegir contrato, precargar el monto con el monto mensual si aún no se editó.
       if (campo === 'contrato_id' && (previo.monto === '' || previo.monto == null)) {
+        if (esDepositoVigente) return { ...previo, [campo]: valor };
         const contrato = contratoPorId[valor];
         const montoSugerido = contrato?.monto_mensual ?? '';
         return { ...previo, [campo]: valor, monto: montoSugerido === '' ? '' : String(montoSugerido) };
       }
+      // Al pasar a garantía se limpia el período mensual (no aplica).
+      if (campo === 'concepto' && valor === 'DEPOSITO') {
+        return { ...previo, [campo]: valor, periodo: '' };
+      }
       return { ...previo, [campo]: valor };
     });
+    if (campo === 'concepto') {
+      // Cambiar de concepto invalida ambas cotizaciones.
+      setEstadoSaldo(null);
+      setCargandoSaldo(false);
+      setEstadoDeposito(null);
+      setCargandoDeposito(false);
+      const contratoVigente = formulario.contrato_id;
+      if (valor === 'DEPOSITO') {
+        if (contratoVigente) consultarDeposito(contratoVigente);
+      } else if (contratoVigente && String(formulario.periodo ?? '').trim() !== '') {
+        consultarSaldo(contratoVigente, formulario.periodo, formulario.fecha_pago);
+      }
+      return;
+    }
+    if (esDepositoVigente) {
+      // La garantía no usa RF05: solo se recarga su saldo al cambiar contrato.
+      if (campo === 'contrato_id') consultarDeposito(valor);
+      return;
+    }
     if (campo === 'contrato_id' || campo === 'periodo') {
       consultarSaldo(
         campo === 'contrato_id' ? valor : formulario.contrato_id,
@@ -263,7 +337,9 @@ export default function PagosPage() {
     if (campo === 'fecha_pago') {
       // La mora y los días se recotizan a la fecha elegida (?fecha=) con
       // debounce para no disparar una petición por pulsación del date.
+      // La garantía no devenga mora: no se recotiza.
       if (temporizadorSaldo.current) clearTimeout(temporizadorSaldo.current);
+      if (esDepositoVigente) return;
       const contratoVigente = formulario.contrato_id;
       const periodoVigente = formulario.periodo;
       temporizadorSaldo.current = setTimeout(() => {
@@ -281,10 +357,13 @@ export default function PagosPage() {
     setIncluirMora(false);
     setEstadoSaldo(null);
     setCargandoSaldo(false);
+    setEstadoDeposito(null);
+    setCargandoDeposito(false);
   };
 
   const hayCambiosCreacion =
     formulario.contrato_id !== '' ||
+    formulario.concepto !== 'ALQUILER' ||
     String(formulario.monto) !== '' ||
     String(formulario.periodo ?? '').trim() !== '' ||
     formulario.medio_pago !== '';
@@ -294,16 +373,22 @@ export default function PagosPage() {
     else setDescartePendiente(true);
   };
 
-  // Acción "Cobrar": precarga contrato/período/saldo de la fila y abre
-  // el registro con el cálculo exacto RF05 (canon, saldo, mora estimada).
+  // Acción "Cobrar": precarga contrato/concepto/saldo de la fila y abre
+  // el registro. El canon usa el cálculo exacto RF05 (canon, saldo, mora
+  // estimada); la garantía precarga su saldo sin período ni mora y emite
+  // el recibo de depósito en garantía.
   // El scroll se resuelve en un efecto post-commit (no window.scrollTo):
   // el contenedor con scroll es el <main> del Layout.
   const iniciarCobro = (item) => {
     if (!item || item.contrato_id === null || item.contrato_id === undefined) return;
-    const periodoCobro = String(item.periodo ?? periodoActual).trim() || periodoActual;
+    const esDepositoFila = esDeposito(item);
     const fechaCobro = fechaHoy();
+    const periodoCobro = esDepositoFila
+      ? ''
+      : (String(item.periodo ?? periodoActual).trim() || periodoActual);
     setFormulario({
       contrato_id: String(item.contrato_id),
+      concepto: esDepositoFila ? 'DEPOSITO' : 'ALQUILER',
       monto: String(item.saldo_pendiente ?? ''),
       fecha_pago: fechaCobro,
       medio_pago: '',
@@ -312,7 +397,10 @@ export default function PagosPage() {
     setErrores({});
     setErrorFormulario(null);
     setIncluirMora(false);
-    consultarSaldo(item.contrato_id, periodoCobro, fechaCobro);
+    setEstadoSaldo(null);
+    setEstadoDeposito(null);
+    if (esDepositoFila) consultarDeposito(item.contrato_id);
+    else consultarSaldo(item.contrato_id, periodoCobro, fechaCobro);
     setMostrarFormulario(true);
     setPulsoScrollCobro((n) => n + 1);
   };
@@ -384,13 +472,16 @@ export default function PagosPage() {
 
     try {
       setGuardando(true);
+      // La garantía viaja con concepto DEPOSITO (sin período ni mora):
+      // el backend la imputa al depósito y emite su recibo específico.
+      const esDepositoCobro = formulario.concepto === 'DEPOSITO';
       const nuevoPago = await createPago({
         contrato_id: Number(formulario.contrato_id),
+        concepto: formulario.concepto,
         monto: formulario.monto,
         fecha_pago: formulario.fecha_pago,
-        periodo: formulario.periodo.trim(),
         medio_pago: formulario.medio_pago,
-        incluir_mora: incluirMora,
+        ...(esDepositoCobro ? {} : { periodo: formulario.periodo.trim(), incluir_mora: incluirMora }),
       });
       const contratoCobrado = contratoPorId[formulario.contrato_id];
       const inquilinoCobrado = contratoCobrado ? inquilinoPorId[contratoCobrado.inquilino_id] : null;
@@ -472,7 +563,7 @@ export default function PagosPage() {
               className={claseCampoPago(!!errores.contrato_id)}
             >
               <option value="">Seleccionar...</option>
-              {contratosActivos.map((contrato) => (
+              {(esDepositoFormulario ? contratosConDepositoPendiente : contratosActivos).map((contrato) => (
                 <option key={contrato.id} value={contrato.id}>
                   {etiquetaContrato(contrato, inquilinoPorId, propiedadPorId)}
                 </option>
@@ -480,6 +571,61 @@ export default function PagosPage() {
             </select>
             {errores.contrato_id && <p className="text-xs text-red-500 mt-1">{errores.contrato_id}</p>}
           </label>
+          <label>
+            Concepto
+            <select
+              value={formulario.concepto}
+              onChange={actualizarCampo('concepto')}
+              aria-label="Concepto del cobro"
+              className={claseCampoPago(false)}
+            >
+              <option value="ALQUILER">{conceptoLegible('ALQUILER')} (período MM/AAAA)</option>
+              <option value="DEPOSITO">{conceptoLegible('DEPOSITO')}</option>
+            </select>
+          </label>
+          {esDepositoFormulario && (
+            <p role="status" className="m-0 rounded-xl border border-violet-800/60 bg-violet-950/30 px-3 py-2.5 text-sm text-violet-200">
+              Concepto: Depósito en garantía
+              {formulario.contrato_id !== '' && ` — Contrato #${formulario.contrato_id}`} · sin período mensual ni mora. Emite recibo de garantía en PDF.
+            </p>
+          )}
+          {esDepositoFormulario && cargandoDeposito && (
+            <p className="m-0 text-sm text-slate-400">Consultando saldo del depósito...</p>
+          )}
+          {esDepositoFormulario && !cargandoDeposito && estadoDeposito && (
+            <section
+              aria-live="polite"
+              aria-label="Saldo del depósito en garantía"
+              className="rounded-xl border border-slate-800/60 bg-slate-800/50 p-4 text-sm text-slate-200"
+            >
+              <h3 className="m-0 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                Depósito en garantía · Contrato #{estadoDeposito.contrato_id}
+              </h3>
+              <dl className="m-0 mt-2 space-y-1.5">
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-slate-400">Pactado</dt>
+                  <dd className="m-0 font-medium tabular-nums">{formatCurrency(estadoDeposito.deposito_monto ?? 0)}</dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-slate-400">Cobrado a la fecha</dt>
+                  <dd className="m-0 tabular-nums">
+                    {Number(estadoDeposito.total_cobrado) > 0 ? (
+                      <span className="font-medium text-emerald-400">
+                        −{formatCurrency(estadoDeposito.total_cobrado)}{' '}
+                        <span className="text-xs font-normal text-slate-400">(Acreditado)</span>
+                      </span>
+                    ) : (
+                      <span className="text-slate-500">Sin cobros previos</span>
+                    )}
+                  </dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-2 border-t border-slate-800/60 pt-1.5">
+                  <dt className="font-semibold">Saldo pendiente</dt>
+                  <dd className="m-0 font-semibold tabular-nums text-violet-300">{formatCurrency(estadoDeposito.saldo_pendiente ?? 0)}</dd>
+                </div>
+              </dl>
+            </section>
+          )}
           <label>
             Monto a imputar (capital)
             <input
@@ -492,7 +638,9 @@ export default function PagosPage() {
               className={claseCampoPago(!!errores.monto)}
             />
             <p className="mt-1 text-xs text-slate-500">
-              Capital del período (editable para pagos parciales). La mora se suma con el recargo de abajo.
+              {esDepositoFormulario
+                ? 'Monto de la garantía (editable para cobros parciales). Sin mora ni vencimiento.'
+                : 'Capital del período (editable para pagos parciales). La mora se suma con el recargo de abajo.'}
             </p>
             {errores.monto && <p className="text-xs text-red-500 mt-1">{errores.monto}</p>}
           </label>
@@ -507,6 +655,7 @@ export default function PagosPage() {
             />
             {errores.fecha_pago && <p className="text-xs text-red-500 mt-1">{errores.fecha_pago}</p>}
           </label>
+          {!esDepositoFormulario && (
           <label>
             Período (YYYY-MM)
             <input
@@ -518,6 +667,7 @@ export default function PagosPage() {
             />
             {errores.periodo && <p className="text-xs text-red-500 mt-1">{errores.periodo}</p>}
           </label>
+          )}
           <label>
             Medio de pago
             <select
@@ -533,7 +683,7 @@ export default function PagosPage() {
             </select>
             {errores.medio_pago && <p className="text-xs text-red-500 mt-1">{errores.medio_pago}</p>}
           </label>
-          {!cargandoSaldo && saldoVisible && desglose && Number(saldoVisible.dias_retraso) > 0 && Number(desglose.mora) > 0 && (
+          {!esDepositoFormulario && !cargandoSaldo && saldoVisible && desglose && Number(saldoVisible.dias_retraso) > 0 && Number(desglose.mora) > 0 && (
             <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-amber-800/60 bg-amber-950/30 px-3 py-2.5">
               <input
                 type="checkbox"
@@ -553,7 +703,7 @@ export default function PagosPage() {
           {cargandoSaldo && (
             <p className="m-0 text-sm text-slate-400">Consultando saldo del período...</p>
           )}
-          {!cargandoSaldo && saldoVisible && desglose && Number(desglose.capital) > 0 && (
+          {!esDepositoFormulario && !cargandoSaldo && saldoVisible && desglose && Number(desglose.capital) > 0 && (
             <section
               aria-live="polite"
               aria-label={`Liquidación del período ${periodoLegible(saldoVisible.periodo)}`}
@@ -622,7 +772,7 @@ export default function PagosPage() {
               </button>
             </section>
           )}
-          {!cargandoSaldo && saldoVisible && desglose && Number(desglose.capital) <= 0 && (
+          {!esDepositoFormulario && !cargandoSaldo && saldoVisible && desglose && Number(desglose.capital) <= 0 && (
             <p role="alert" className="m-0 text-sm text-rose-400">
               El período {saldoVisible.periodo} ya se encuentra totalmente saldado.
             </p>
@@ -707,7 +857,7 @@ export default function PagosPage() {
                       type="text"
                       value={busquedaPendiente}
                       onChange={(e) => setBusquedaPendiente(e.target.value)}
-                      placeholder="Buscar por inquilino, teléfono o dirección..."
+                      placeholder="Buscar por inquilino, teléfono, dirección o concepto..."
                       aria-label="Buscar cobros pendientes"
                       className="w-full rounded-xl border border-slate-800 bg-slate-950/60 py-2 pl-10 pr-4 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50"
                     />
