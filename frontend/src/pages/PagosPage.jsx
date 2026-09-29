@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CalendarDays, History, Search, X } from 'lucide-react';
+import { CalendarDays, Calculator, History, Search, X } from 'lucide-react';
 import { getContratos, getEstadoSaldo } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { createPago, deletePago, enviarRecordatorio, getCobrosPendientes, getPagos } from '../api/pagoService';
@@ -54,12 +54,15 @@ export default function PagosPage() {
   // El formulario vive al tope de la vista y el scroll real ocurre en el
   // <main> del Layout (window no scrollea): esta ref lo lleva a la vista.
   const referenciaFormulario = useRef(null);
+  // Debounce de la recotización por fecha: evita una petición por cada
+  // pulsación en el input date al recalcular mora/días al instante.
+  const temporizadorSaldo = useRef(null);
   const [formulario, setFormulario] = useState(valoresIniciales);
   const [guardando, setGuardando] = useState(false);
   const [errorFormulario, setErrorFormulario] = useState(null);
   const [errores, setErrores] = useState({});
-  // Opt-in del recargo por mora: el monto precarga siempre el canon base;
-  // solo se suma el interés si el operador lo tilda explícitamente.
+  // Opt-in del recargo por mora: el monto precarga siempre el capital base;
+  // el interés lo calcula y suma el backend solo si el operador lo tilda.
   const [incluirMora, setIncluirMora] = useState(false);
   const [estadoSaldo, setEstadoSaldo] = useState(null);
   const [cargandoSaldo, setCargandoSaldo] = useState(false);
@@ -118,28 +121,33 @@ export default function PagosPage() {
   }, []);
 
   // RF05: al elegir contrato + período válido, traer canon/abonado/saldo
-  // y sugerir el saldo restante como monto (sin pisar lo que el usuario editó).
-  // Sin refs: cada respuesta se etiqueta con su clave y solo se aplica si
-  // el formulario sigue pidiendo la misma combinación (anti-carreras).
-  const consultarSaldo = (contratoId, periodo) => {
+  // y sugerir el capital restante como monto (sin pisar lo que el usuario editó).
+  // `fecha` (YYYY-MM-DD) recotiza mora/días a ese día; viaja en la clave para
+  // que cada respuesta solo se aplique si el formulario sigue pidiendo la
+  // misma combinación (anti-carreras). Sin refs: cada respuesta se etiqueta
+  // con su clave y las tardías se descartan.
+  const consultarSaldo = (contratoId, periodo, fecha) => {
     const per = String(periodo ?? '').trim();
+    const dia = String(fecha ?? '').trim();
     if (!contratoId || !PATRON_PERIODO.test(per)) {
       setEstadoSaldo(null);
       setCargandoSaldo(false);
       return;
     }
-    const clave = `${contratoId}|${per}`;
+    const clave = `${contratoId}|${per}|${dia}`;
     setCargandoSaldo(true);
-    getEstadoSaldo(contratoId, per)
+    getEstadoSaldo(contratoId, per, dia || undefined)
       .then((datos) => {
-        setEstadoSaldo({ ...datos, _clave: clave });
-        if (Number(datos.saldo_restante) > 0) {
+        setEstadoSaldo({ ...datos, _clave: clave, _fecha: dia || fechaHoy() });
+        const capital = datos.saldo_capital_pendiente ?? datos.saldo_restante;
+        if (Number(capital) > 0) {
           setFormulario((previo) => {
-            if (`${previo.contrato_id}|${String(previo.periodo ?? '').trim()}` !== clave) return previo;
+            if (`${previo.contrato_id}|${String(previo.periodo ?? '').trim()}|${String(previo.fecha_pago ?? '').trim()}` !== clave) return previo;
             const actual = String(previo.monto ?? '');
-            const sugerido = String(datos.saldo_restante);
+            const sugerido = String(capital);
             if (actual === sugerido) return previo;
-            if (actual !== '' && Number(actual) !== Number(datos.canon_pactado)) return previo;
+            const canon = datos.monto_original ?? datos.canon_pactado;
+            if (actual !== '' && Number(actual) !== Number(canon)) return previo;
             return { ...previo, monto: sugerido };
           });
         }
@@ -152,8 +160,17 @@ export default function PagosPage() {
       });
   };
 
-  const claveSaldoFormulario = `${formulario.contrato_id}|${String(formulario.periodo ?? '').trim()}`;
+  const claveSaldoFormulario = `${formulario.contrato_id}|${String(formulario.periodo ?? '').trim()}|${String(formulario.fecha_pago ?? '').trim()}`;
   const saldoVisible = estadoSaldo && estadoSaldo._clave === claveSaldoFormulario ? estadoSaldo : null;
+  // Desglose de liquidación sobre saldo insoluto (claves nuevas con
+  // fallback a las históricas por si el backend no las trae).
+  const desglose = saldoVisible ? {
+    canon: saldoVisible.monto_original ?? saldoVisible.canon_pactado,
+    pagado: saldoVisible.total_pagado ?? saldoVisible.total_abonado,
+    capital: saldoVisible.saldo_capital_pendiente ?? saldoVisible.saldo_restante,
+    mora: saldoVisible.mora_calculada ?? saldoVisible.interes_estimado,
+    total: saldoVisible.total_a_pagar ?? saldoVisible.total_estimado,
+  } : null;
 
   const contratoPorId = Object.fromEntries(contratos.map((c) => [c.id, c]));
   const inquilinoPorId = Object.fromEntries(inquilinos.map((i) => [i.id, i]));
@@ -239,12 +256,24 @@ export default function PagosPage() {
     if (campo === 'contrato_id' || campo === 'periodo') {
       consultarSaldo(
         campo === 'contrato_id' ? valor : formulario.contrato_id,
-        campo === 'periodo' ? valor : formulario.periodo
+        campo === 'periodo' ? valor : formulario.periodo,
+        formulario.fecha_pago
       );
+    }
+    if (campo === 'fecha_pago') {
+      // La mora y los días se recotizan a la fecha elegida (?fecha=) con
+      // debounce para no disparar una petición por pulsación del date.
+      if (temporizadorSaldo.current) clearTimeout(temporizadorSaldo.current);
+      const contratoVigente = formulario.contrato_id;
+      const periodoVigente = formulario.periodo;
+      temporizadorSaldo.current = setTimeout(() => {
+        consultarSaldo(contratoVigente, periodoVigente, valor);
+      }, 400);
     }
   };
 
   const cerrarFormulario = () => {
+    if (temporizadorSaldo.current) clearTimeout(temporizadorSaldo.current);
     setMostrarFormulario(false);
     setFormulario({ ...valoresIniciales, fecha_pago: fechaHoy() });
     setErrorFormulario(null);
@@ -272,17 +301,18 @@ export default function PagosPage() {
   const iniciarCobro = (item) => {
     if (!item || item.contrato_id === null || item.contrato_id === undefined) return;
     const periodoCobro = String(item.periodo ?? periodoActual).trim() || periodoActual;
+    const fechaCobro = fechaHoy();
     setFormulario({
       contrato_id: String(item.contrato_id),
       monto: String(item.saldo_pendiente ?? ''),
-      fecha_pago: fechaHoy(),
+      fecha_pago: fechaCobro,
       medio_pago: '',
       periodo: periodoCobro,
     });
     setErrores({});
     setErrorFormulario(null);
     setIncluirMora(false);
-    consultarSaldo(item.contrato_id, periodoCobro);
+    consultarSaldo(item.contrato_id, periodoCobro, fechaCobro);
     setMostrarFormulario(true);
     setPulsoScrollCobro((n) => n + 1);
   };
@@ -294,6 +324,11 @@ export default function PagosPage() {
       referenciaFormulario.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }, [mostrarFormulario, pulsoScrollCobro]);
+
+  // Limpia el debounce de recotización al desmontar la vista.
+  useEffect(() => () => {
+    if (temporizadorSaldo.current) clearTimeout(temporizadorSaldo.current);
+  }, []);
 
   // Acción "Recordar": envía el recordatorio de vencimiento por email
   // al inquilino del contrato para el período en bandeja. Solo lectura
@@ -319,28 +354,24 @@ export default function PagosPage() {
     }
   };
 
-  // Opt-in de mora aditivo: tildar suma el recargo al valor actual del
-  // input (o al saldo base si está vacío/inválido); destildar lo resta
-  // sin bajar de 0. La edición manual nunca se pisa fuera del toggle.
-  // Céntimos enteros para evitar polvo flotante ($150.000 + $30.000 = $180.000).
+  // Opt-in del recargo por mora: solo conmuta el flag `incluir_mora` que
+  // viaja al backend. El input de monto es siempre capital (base ≤ saldo):
+  // el backend calcula la mora sobre el saldo pendiente y la suma al total.
+  // No se muta el monto aquí: sumarle el recargo duplicaría la mora o
+  // excedería el saldo y el servidor lo rechazaría (400).
   const alternarInclusionMora = (evento) => {
-    const incluir = evento.target.checked;
-    setIncluirMora(incluir);
-    if (!saldoVisible) return;
-    const recargoCentavos = Math.round((Number(saldoVisible.interes_estimado) || 0) * 100);
-    setFormulario((previo) => {
-      const textoActual = String(previo.monto ?? '').trim();
-      let actualCentavos = textoActual !== '' && Number.isFinite(Number(textoActual))
-        ? Math.round(Number(textoActual) * 100)
-        : NaN;
-      if (!Number.isFinite(actualCentavos)) {
-        actualCentavos = Math.round((Number(saldoVisible.saldo_restante) || 0) * 100);
-      }
-      const resultado = incluir
-        ? actualCentavos + recargoCentavos
-        : Math.max(0, actualCentavos - recargoCentavos);
-      return { ...previo, monto: String(resultado / 100) };
-    });
+    setIncluirMora(evento.target.checked);
+  };
+
+  // Atajo "Sugerir total": precarga el capital completo y activa la mora
+  // para que el backend liquide exactamente el total exigible
+  // (capital + mora). El total no puede ir directo al input porque el
+  // backend exige base ≤ saldo (400 si se envía capital + mora juntos).
+  const sugerirTotal = () => {
+    if (!saldoVisible || !desglose) return;
+    if (!(Number(desglose.capital) > 0)) return;
+    setIncluirMora(true);
+    setFormulario((previo) => ({ ...previo, monto: String(desglose.capital) }));
   };
 
   const manejarEnvio = async (evento) => {
@@ -450,7 +481,7 @@ export default function PagosPage() {
             {errores.contrato_id && <p className="text-xs text-red-500 mt-1">{errores.contrato_id}</p>}
           </label>
           <label>
-            Monto
+            Monto a imputar (capital)
             <input
               type="text"
               inputMode="decimal"
@@ -460,6 +491,9 @@ export default function PagosPage() {
               aria-invalid={!!errores.monto}
               className={claseCampoPago(!!errores.monto)}
             />
+            <p className="mt-1 text-xs text-slate-500">
+              Capital del período (editable para pagos parciales). La mora se suma con el recargo de abajo.
+            </p>
             {errores.monto && <p className="text-xs text-red-500 mt-1">{errores.monto}</p>}
           </label>
           <label>
@@ -499,7 +533,7 @@ export default function PagosPage() {
             </select>
             {errores.medio_pago && <p className="text-xs text-red-500 mt-1">{errores.medio_pago}</p>}
           </label>
-          {!cargandoSaldo && saldoVisible && Number(saldoVisible.dias_retraso) > 0 && Number(saldoVisible.interes_estimado) > 0 && (
+          {!cargandoSaldo && saldoVisible && desglose && Number(saldoVisible.dias_retraso) > 0 && Number(desglose.mora) > 0 && (
             <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-amber-800/60 bg-amber-950/30 px-3 py-2.5">
               <input
                 type="checkbox"
@@ -510,8 +544,8 @@ export default function PagosPage() {
               <span className="text-sm font-medium text-slate-200">
                 Incluir recargo por mora
                 <span className="block text-xs font-normal text-slate-400">
-                  +{formatCurrency(saldoVisible.interes_estimado)} ({saldoVisible.dias_retraso} d · {saldoVisible.porcentaje_mora_diaria ?? 0}% diario).
-                  Sin tildar, solo se cobra el canon base y la mora queda bonificada.
+                  +{formatCurrency(desglose.mora)} ({saldoVisible.dias_retraso} {Number(saldoVisible.dias_retraso) === 1 ? 'día' : 'días'} · {saldoVisible.porcentaje_mora_diaria ?? 0}% diario).
+                  Sin tildar, solo se cobra el capital y la mora queda bonificada.
                 </span>
               </span>
             </label>
@@ -519,58 +553,76 @@ export default function PagosPage() {
           {cargandoSaldo && (
             <p className="m-0 text-sm text-slate-400">Consultando saldo del período...</p>
           )}
-          {!cargandoSaldo && saldoVisible && Number(saldoVisible.saldo_restante) > 0 && (
+          {!cargandoSaldo && saldoVisible && desglose && Number(desglose.capital) > 0 && (
             <section
               aria-live="polite"
-              aria-label={`Resumen del período ${periodoLegible(saldoVisible.periodo)}`}
-              className="rounded-xl border border-slate-800/60 bg-slate-950/60 p-4 text-sm text-slate-200"
+              aria-label={`Liquidación del período ${periodoLegible(saldoVisible.periodo)}`}
+              className="rounded-xl border border-slate-800/60 bg-slate-800/50 p-4 text-sm text-slate-200"
             >
               <h3 className="m-0 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Resumen del Período · {periodoLegible(saldoVisible.periodo)}
+                Liquidación · {periodoLegible(saldoVisible.periodo)}
               </h3>
               <dl className="m-0 mt-2 space-y-1.5">
                 <div className="flex items-baseline justify-between gap-2">
-                  <dt className="text-slate-400">Alquiler mensual</dt>
-                  <dd className="m-0 font-medium tabular-nums">{formatCurrency(saldoVisible.canon_pactado)}</dd>
+                  <dt className="text-slate-400">Canon pactado</dt>
+                  <dd className="m-0 font-medium tabular-nums">{formatCurrency(desglose.canon)}</dd>
                 </div>
                 <div className="flex items-baseline justify-between gap-2">
-                  <dt className="text-slate-400">Ya pagado</dt>
-                  <dd className="m-0 font-medium tabular-nums text-emerald-400">
-                    −{formatCurrency(saldoVisible.total_abonado)}
-                  </dd>
-                </div>
-                <div className="flex items-baseline justify-between gap-2 border-t border-slate-800/60 pt-1.5">
-                  <dt className="font-semibold">Saldo pendiente</dt>
-                  <dd className="m-0 font-semibold tabular-nums">{formatCurrency(saldoVisible.saldo_restante)}</dd>
-                </div>
-                <div className="flex items-baseline justify-between gap-2">
-                  <dt className="text-slate-400">Recargo por mora</dt>
+                  <dt className="text-slate-400">Pagado a la fecha</dt>
                   <dd className="m-0 tabular-nums">
-                    {Number(saldoVisible.dias_retraso) > 0 && Number(saldoVisible.interes_estimado) > 0 ? (
-                      <span className="font-medium text-rose-400">
-                        +{formatCurrency(saldoVisible.interes_estimado)}{' '}
-                        <span className="text-xs font-normal text-slate-400">
-                          ({saldoVisible.dias_retraso} d · {saldoVisible.porcentaje_mora_diaria ?? 0}% diario)
-                        </span>
+                    {Number(desglose.pagado) > 0 ? (
+                      <span className="font-medium text-emerald-400">
+                        −{formatCurrency(desglose.pagado)}{' '}
+                        <span className="text-xs font-normal text-slate-400">(Acreditado)</span>
                       </span>
                     ) : (
-                      <span className="font-medium text-emerald-400">Sin recargos</span>
+                      <span className="text-slate-500">Sin pagos previos</span>
                     )}
                   </dd>
                 </div>
                 <div className="flex items-baseline justify-between gap-2 border-t border-slate-800/60 pt-1.5">
-                  <dt className="font-bold">Total a liquidar hoy</dt>
+                  <dt className="font-semibold">Saldo de capital
+                    <span className="block text-xs font-normal text-slate-400">Base de cálculo de la mora</span>
+                  </dt>
+                  <dd className="m-0 font-semibold tabular-nums">{formatCurrency(desglose.capital)}</dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-slate-400">Mora por retraso</dt>
+                  <dd className="m-0 tabular-nums">
+                    {Number(saldoVisible.dias_retraso) > 0 && Number(desglose.mora) > 0 ? (
+                      <span className="font-medium text-amber-300">
+                        +{formatCurrency(desglose.mora)}{' '}
+                        <span className="text-xs font-normal text-slate-400">
+                          ({saldoVisible.dias_retraso} {Number(saldoVisible.dias_retraso) === 1 ? 'día' : 'días'} · {saldoVisible.porcentaje_mora_diaria ?? 0}% diario)
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="font-medium text-emerald-400">Sin mora</span>
+                    )}
+                  </dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-2 border-t border-slate-800/60 pt-1.5">
+                  <dt className="font-bold">Total exigible</dt>
                   <dd className="m-0 text-lg font-bold tabular-nums text-emerald-400">
-                    {formatCurrency(saldoVisible.total_estimado)}
+                    {formatCurrency(desglose.total)}
                   </dd>
                 </div>
               </dl>
               <p className="m-0 mt-2 text-xs text-slate-400">
-                Vencimiento original: {formatearFecha(saldoVisible.fecha_vencimiento)}
+                Vencimiento: {formatearFecha(saldoVisible.fecha_vencimiento)} · Liquidado al {formatearFecha(saldoVisible._fecha)}
               </p>
+              <button
+                type="button"
+                onClick={sugerirTotal}
+                title="Precarga el capital completo e incluye la mora"
+                className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/60 px-3 py-2 text-sm font-medium text-slate-200 transition-all hover:bg-slate-800/80"
+              >
+                <Calculator size={14} />
+                Sugerir total
+              </button>
             </section>
           )}
-          {!cargandoSaldo && saldoVisible && Number(saldoVisible.saldo_restante) <= 0 && (
+          {!cargandoSaldo && saldoVisible && desglose && Number(desglose.capital) <= 0 && (
             <p role="alert" className="m-0 text-sm text-rose-400">
               El período {saldoVisible.periodo} ya se encuentra totalmente saldado.
             </p>

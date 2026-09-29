@@ -19,9 +19,13 @@ export const cambiarEstadoContrato = async (id, nuevoEstado, extras = {}) => {
   return response.data.data;
 };
 
-// Saldo del período (RF05): canon, acumulado, restante y estado parcial/completo
-export const getEstadoSaldo = async (contratoId, periodo) => {
-  const response = await api.get(`/contratos/${contratoId}/periodo/${encodeURIComponent(periodo)}/estado-saldo`);
+// Saldo del período (RF05): canon, acumulado, restante y estado parcial/completo.
+// Con fecha 'YYYY-MM-DD' liquida la mora a ese día (?fecha=); sin fecha usa
+// el día corriente. Incluye el desglose sobre saldo insoluto (monto_original,
+// total_pagado, saldo_capital_pendiente, dias_retraso, mora_calculada, total_a_pagar).
+export const getEstadoSaldo = async (contratoId, periodo, fecha) => {
+  const params = fecha ? { fecha } : {};
+  const response = await api.get(`/contratos/${contratoId}/periodo/${encodeURIComponent(periodo)}/estado-saldo`, { params });
   return response.data.data;
 };
 
