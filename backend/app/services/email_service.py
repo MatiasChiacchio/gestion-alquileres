@@ -112,10 +112,35 @@ def formatear_moneda(monto) -> str:
     return f"${numero:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
+_FRONTEND_URL_POR_DEFECTO = "https://gestion-alquileres-tan.vercel.app"
+
+
+def _limpiar_base_frontend(valor) -> str:
+    """Sanea FRONTEND_URL: quita espacios, asteriscos, comillas y < >.
+
+    Si el valor viene vacío, con markdown (**url**), con espacios internos
+    o sin esquema http(s), retorna el fallback seguro de producción.
+    """
+    base = str(valor or "").strip()
+    # Envoltorios típicos de copiar/pegar desde docs o chats: **url**, *url*.
+    base = base.strip().strip("*").strip()
+    base = base.strip("\"'<> ").strip()
+    # Si quedó markdown tipo [texto](url), conserva solo la URL interior.
+    if "](" in base and base.endswith(")"):
+        base = base.rsplit("](", 1)[1][:-1].strip().strip("*\"'<> ")
+    base = base.strip().rstrip("/")
+    if not base or "*" in base or " " in base:
+        return _FRONTEND_URL_POR_DEFECTO
+    if not base.startswith(("http://", "https://")):
+        return _FRONTEND_URL_POR_DEFECTO
+    return base
+
+
 def _enlace_recuperacion(token: str) -> str:
     """Arma el enlace público hacia /reset-password con el token dado."""
-    base = current_app.config["FRONTEND_URL"]
-    return f"{base}/reset-password?token={token}"
+    base = _limpiar_base_frontend(current_app.config.get("FRONTEND_URL"))
+    token_limpio = str(token or "").strip().strip("*\"'<> ")
+    return f"{base.rstrip('/')}/reset-password?token={token_limpio}"
 
 
 def enviar_correo_recuperacion(destinatario: str, nombre: str, token: str) -> None:
@@ -131,7 +156,9 @@ def enviar_correo_recuperacion(destinatario: str, nombre: str, token: str) -> No
     texto_plano = (
         f"Hola {nombre}:\n\n"
         "Recibimos una solicitud para restablecer tu contraseña de Gestión de Alquileres.\n"
-        f"Ingresá al siguiente enlace (válido por 15 minutos):\n{enlace}\n\n"
+        "Para restablecer su contraseña, ingrese al siguiente enlace "
+        "(válido por 15 minutos):\n"
+        f"{enlace}\n\n"
         "Si no fuiste vos, ignorá este mensaje.\n"
     )
     html = (
@@ -139,11 +166,13 @@ def enviar_correo_recuperacion(destinatario: str, nombre: str, token: str) -> No
         f"<h2 style=\"margin-bottom:8px\">Hola {nombre}</h2>"
         "<p>Recibimos una solicitud para restablecer tu contraseña de "
         "<strong>Gestión de Alquileres</strong>.</p>"
-        "<p><a href=\"" + enlace + "\" style=\"display:inline-block;background:#059669;color:#fff;"
+        f"<p><a href=\"{enlace}\" target=\"_blank\" rel=\"noopener noreferrer\" "
+        "style=\"display:inline-block;background:#059669;color:#fff;"
         "padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:bold\">"
         "Restablecer contraseña</a></p>"
-        f"<p style=\"font-size:12px;color:#64748b\">El enlace vence en 15 minutos. "
-        f"Si el botón no funciona, copiá esta dirección:<br>{enlace}</p>"
+        "<p style=\"font-size:12px;color:#64748b\">El enlace vence en 15 minutos. "
+        f"Si el botón no funciona, copiá esta dirección:<br><a href=\"{enlace}\" "
+        f"target=\"_blank\" rel=\"noopener noreferrer\">{enlace}</a></p>"
         "<p style=\"font-size:12px;color:#64748b\">Si no fuiste vos, ignorá este mensaje.</p>"
         "</div>"
     )
