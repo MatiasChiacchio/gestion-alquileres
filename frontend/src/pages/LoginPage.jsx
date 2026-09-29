@@ -32,7 +32,7 @@ function mapearErrorLogin(error) {
 export default function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
-  const [username, setUsername] = useState('');
+  const [identificador, setIdentificador] = useState('');
   const [password, setPassword] = useState('');
   const [mostrarClave, setMostrarClave] = useState(false);
   const [error, setError] = useState('');
@@ -43,7 +43,7 @@ export default function LoginPage() {
     setError('');
     setEnviando(true);
     try {
-      await login(username.trim(), password);
+      await login(identificador.trim(), password);
       navigate('/', { replace: true });
     } catch (err) {
       setError(mapearErrorLogin(err));
@@ -165,7 +165,7 @@ export default function LoginPage() {
                   htmlFor="login-usuario"
                   className="mb-1.5 block text-sm font-medium text-slate-300"
                 >
-                  Usuario
+                  Usuario o correo electrónico
                 </label>
                 <div className="relative">
                   <User
@@ -178,9 +178,9 @@ export default function LoginPage() {
                     name="username"
                     type="text"
                     autoComplete="username"
-                    placeholder="Tu nombre de usuario"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="ej. admin o usuario@correo.com"
+                    value={identificador}
+                    onChange={(e) => setIdentificador(e.target.value)}
                     required
                     disabled={enviando}
                     aria-invalid={Boolean(error)}

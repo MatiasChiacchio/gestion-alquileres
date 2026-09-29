@@ -9,8 +9,10 @@ import {
 export { limpiarSesion, obtenerUsuarioGuardado };
 
 // POST /auth/login -> { token, usuario }; tolera envoltura { data: ... }
+// Acepta usuario o correo en un único campo y siempre envía la clave `username`.
 export const login = async (username, password) => {
-  const respuesta = await api.post('/auth/login', { username, password });
+  const identificador = String(username ?? '').trim();
+  const respuesta = await api.post('/auth/login', { username: identificador, password });
   const cuerpo = respuesta.data?.data ?? respuesta.data ?? {};
   const { token, usuario } = cuerpo;
   if (!token) throw new Error('Respuesta de autenticación inválida.');

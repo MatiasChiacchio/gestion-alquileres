@@ -24,12 +24,21 @@ def _cuerpo_json():
 @auth_bp.route("/login", methods=["POST"])
 @limiter.limit("5 per minute")
 def iniciar_sesion():
-    """Valida { username, password } y retorna { token, usuario } o 401."""
+    """Valida { username|email|identificador, password|clave } y retorna { token, usuario } o 401."""
     datos = _cuerpo_json()
     if datos is None:
         return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    identificador = datos.get("username") or datos.get("email") or datos.get("identificador")
+    clave = datos.get("password") or datos.get("clave")
+    if (
+        not isinstance(identificador, str)
+        or not identificador.strip()
+        or not isinstance(clave, str)
+        or not clave.strip()
+    ):
+        return jsonify({"error": "Se requieren usuario y contraseña."}), 400
     try:
-        usuario = auth_service.autenticar_usuario(datos.get("username"), datos.get("password"))
+        usuario = auth_service.autenticar_usuario(identificador.strip(), clave)
         token = auth_service.generar_token(usuario)
         return jsonify({"token": token, "usuario": usuario.to_dict()}), 200
     except ValueError as exc:
@@ -39,7 +48,7 @@ def iniciar_sesion():
             security_logger.warning(
                 "Intento fallido de autenticación | ip=%s | usuario=%s",
                 texto_seguro_log(request.remote_addr),
-                texto_seguro_log(datos.get("username")),
+                texto_seguro_log(identificador),
             )
         elif mensaje == "Cuenta deshabilitada. Contacte al administrador.":
             codigo = 403

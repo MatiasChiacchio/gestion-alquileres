@@ -34,10 +34,17 @@ def generar_token(usuario: Usuario) -> str:
 
 
 def autenticar_usuario(username: str, password: str) -> Usuario:
-    """Valida credenciales y cuenta activa; lanza ValueError si fallan."""
+    """Valida credenciales por nombre de usuario o correo y cuenta activa; lanza ValueError si fallan."""
     if not username or not password:
         raise ValueError("Se requieren usuario y contraseña.")
-    usuario = Usuario.query.filter_by(username=username.strip()).first()
+    identificador = username.strip() if isinstance(username, str) else ""
+    if not identificador or not password:
+        raise ValueError("Se requieren usuario y contraseña.")
+    usuario = Usuario.query.filter_by(username=identificador).first()
+    if usuario is None:
+        usuario = Usuario.query.filter(
+            db.func.lower(Usuario.email) == identificador.lower()
+        ).first()
     if usuario is None or not check_password_hash(usuario.password_hash, password):
         raise ValueError("Credenciales inválidas.")
     if not usuario.activo:
