@@ -176,8 +176,9 @@ def _es_mes_alta_con_gracia(contrato, periodo: str, inicio: date | None) -> bool
     """Detecta el mes de alta cuando el inicio cae después del día pactado.
 
     El ciclo formal con día de corte rige desde el mes siguiente; el mes
-    de alta goza de gracia hasta fin de mes y nunca genera mora (el
-    contrato no puede vencer el mismo día de la firma).
+    de alta goza de gracia hasta fin de mes (el contrato no puede vencer
+    el mismo día de la firma). Pasado ese vencimiento de gracia, la mora
+    se computa de forma estándar contra el último día del mes.
     """
     if inicio is None:
         return False
@@ -194,23 +195,21 @@ def calcular_mora(contrato: Contrato, periodo: str, fecha_liquidacion: date) -> 
     Si el contrato inicia en el mes del período evaluado y su día de
     inicio es posterior al día de pago pactado, el primer período formal
     arranca el mes siguiente: el mes de alta tiene gracia hasta fin de
-    mes y no computa mora (dias_retraso = 0). El vencimiento regular con
-    día de corte pactado rige desde el primer mes completo posterior.
+    mes (vencimiento = último día del mes). Los días de retraso se
+    computan de forma estándar contra ese vencimiento: liquidar en o
+    antes de la fecha de gracia da 0 días; liquidar después computa
+    exactamente los días de exceso. El vencimiento regular con día de
+    corte pactado rige desde el primer mes completo posterior.
     """
-    vencimiento = fecha_vencimiento_periodo(
-        periodo, _dia_pago_normalizado(contrato)
-    )
     inicio = _fecha_inicio_contrato(contrato)
     if _es_mes_alta_con_gracia(contrato, periodo, inicio):
-        return {
-            "fecha_vencimiento": _ultimo_dia_mes(periodo),
-            "dias_retraso": 0,
-            "tasa_mora_diaria": Decimal(
-                str(getattr(contrato, "porcentaje_mora_diaria", 0) or 0)
-            ),
-        }
-    if inicio is not None and vencimiento < inicio:
-        vencimiento = inicio
+        vencimiento = _ultimo_dia_mes(periodo)
+    else:
+        vencimiento = fecha_vencimiento_periodo(
+            periodo, _dia_pago_normalizado(contrato)
+        )
+        if inicio is not None and vencimiento < inicio:
+            vencimiento = inicio
     dias_retraso = max(0, (fecha_liquidacion - vencimiento).days)
     tasa = Decimal(str(getattr(contrato, "porcentaje_mora_diaria", 0) or 0))
     return {

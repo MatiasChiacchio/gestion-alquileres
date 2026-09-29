@@ -20,7 +20,8 @@ PERIODO = "2026-09"  # Vence el 2026-09-10 (dia_pago=10).
 VENCIMIENTO = date(2026, 9, 10)
 
 
-def _contrato_mora(db_session, canon=CANON, tasa=TASA_DIARIA, dia_pago=10):
+def _contrato_mora(db_session, canon=CANON, tasa=TASA_DIARIA, dia_pago=10,
+                   fecha_inicio=date(2026, 1, 1)):
     """Arma cuenta, propiedad, inquilino y contrato activo de prueba."""
     cuenta = Cuenta(nombre="Cuenta Mora", activo=True)
     db_session.add(cuenta)
@@ -39,7 +40,7 @@ def _contrato_mora(db_session, canon=CANON, tasa=TASA_DIARIA, dia_pago=10):
         cuenta_id=cuenta.id,
         propiedad_id=propiedad.id,
         inquilino_id=inquilino.id,
-        fecha_inicio=date(2026, 1, 1),
+        fecha_inicio=fecha_inicio,
         fecha_fin=date(2027, 1, 1),
         monto_mensual=canon,
         dia_pago=dia_pago,
@@ -180,4 +181,28 @@ def test_estado_saldo_acepta_fecha_cadena_y_desglose(db_session):
     assert estado["total_a_pagar"] == (
         estado["saldo_capital_pendiente"] + estado["mora_calculada"]
     )
+    db.session.expunge_all()
+
+
+def test_mes_alta_con_gracia_liquida_mora_pasado_vencimiento(db_session):
+    """Alta 15/09 (día 10 pactado): gracia hasta el 30/09, mora desde el 01/10."""
+    contrato = _contrato_mora(
+        db_session, tasa=Decimal("5.00"), dia_pago=10,
+        fecha_inicio=date(2026, 9, 15),
+    )
+
+    en_gracia = pago_service.calcular_mora(contrato, PERIODO, date(2026, 9, 30))
+    assert en_gracia["fecha_vencimiento"] == date(2026, 9, 30)
+    assert en_gracia["dias_retraso"] == 0
+    assert pago_service._interes_mora(
+        CANON, en_gracia["tasa_mora_diaria"], en_gracia["dias_retraso"]
+    ) == Decimal("0.00")
+
+    tardia = pago_service.calcular_mora(contrato, PERIODO, date(2026, 10, 5))
+    assert tardia["fecha_vencimiento"] == date(2026, 9, 30)
+    assert tardia["dias_retraso"] == 5
+    # 150000 * 5% * 5 = 37500.
+    assert pago_service._interes_mora(
+        CANON, tardia["tasa_mora_diaria"], tardia["dias_retraso"]
+    ) == Decimal("37500.00")
     db.session.expunge_all()
