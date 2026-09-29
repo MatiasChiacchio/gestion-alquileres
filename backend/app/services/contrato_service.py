@@ -7,15 +7,24 @@ transacción. Finalizar o rescindir libera la propiedad a 'disponible'.
 """
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
+import io
 import logging
 import mimetypes
 import os
+import re
 import uuid
 from pathlib import Path
 
+import requests
 from flask import current_app, has_app_context
 from sqlalchemy.exc import IntegrityError
 from werkzeug.utils import secure_filename
+
+try:
+    import cloudinary
+    import cloudinary.uploader
+except ImportError:  # SDK opcional: sin él todo opera en disco local.
+    cloudinary = None
 
 from app import db
 from app.models.contrato import Contrato
@@ -30,6 +39,9 @@ _FORMATO_FECHA = "YYYY-MM-DD"
 # Copia digitalizada del contrato físico: extensiones y tope de 10 MB.
 EXTENSIONES_ADJUNTO_PERMITIDAS = frozenset({".pdf", ".png", ".jpg", ".jpeg", ".webp"})
 TAMANO_MAXIMO_ADJUNTO = 10 * 1024 * 1024
+# Nube: carpeta destino y tope de seguridad al proxear descargas.
+CARPETA_CLOUDINARY_CONTRATOS = "gestion_alquileres/contratos"
+TAMANO_MAXIMO_DESCARGA_REMOTA = 25 * 1024 * 1024
 
 
 def _convertir_monto(valor) -> Decimal:
@@ -358,10 +370,10 @@ def eliminar_contrato(contrato_id: int, cuenta_id: int | None = None) -> None:
     except Exception:
         db.session.rollback()
         raise
-    # El borrado es solo sin pagos; el adjunto huérfano se elimina del disco
-    # en _best effort_ (nunca rompe la transacción ya confirmada).
+    # El borrado es solo sin pagos; el adjunto huérfano se retira del
+    # disco o de la nube en _best effort_ (nunca rompe la transacción).
     if adjunto_previo:
-        _eliminar_archivo_adjunto(adjunto_previo)
+        _retirar_adjunto_previo(adjunto_previo, None)
 
 
 def obtener_directorio_adjuntos() -> Path:
@@ -406,50 +418,236 @@ def _eliminar_archivo_adjunto(nombre: str) -> None:
         logger.warning("No se pudo eliminar el adjunto previo '%s': %s", nombre, exc)
 
 
-def _validar_archivo_adjunto(archivo) -> str:
-    """Valida el upload y retorna la extensión normalizada.
+def _credenciales_cloudinary() -> dict | None:
+    """Lee CLOUDINARY_* del entorno; None si falta alguna o no hay SDK.
 
-    Exige campo presente con nombre, extensión .pdf/.png/.jpg/.jpeg/.webp
-    (insensible a mayúsculas) y tamaño entre 1 byte y 10 MB. Deja el
-    stream rebobinado para su guardado posterior.
+    Sin credenciales el sistema opera en disco local sin fallar (tests
+    en tmp_path y desarrollo sin nube). Se lee en cada uso para
+    respetar cambios de entorno sin reiniciar.
     """
-    if archivo is None or not getattr(archivo, "filename", ""):
+    if cloudinary is None:
+        return None
+    nombre = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
+    clave = os.getenv("CLOUDINARY_API_KEY", "").strip()
+    secreto = os.getenv("CLOUDINARY_API_SECRET", "").strip()
+    if not (nombre and clave and secreto):
+        return None
+    return {"cloud_name": nombre, "api_key": clave, "api_secret": secreto}
+
+
+def cloudinary_habilitado() -> bool:
+    """True si la nube es el destino de guardado (SDK + tres variables)."""
+    return _credenciales_cloudinary() is not None
+
+
+def es_adjunto_remoto(valor) -> bool:
+    """Detecta adjuntos de Cloudinary por URL http(s) persistida."""
+    texto = str(valor or "").strip().lower()
+    return texto.startswith("http://") or texto.startswith("https://")
+
+
+def _configurar_cloudinary() -> None:
+    """Aplica las credenciales al SDK o lanza ValueError si no hay nube."""
+    credenciales = _credenciales_cloudinary()
+    if credenciales is None:
+        raise ValueError("Cloudinary no está configurado en el entorno.")
+    cloudinary.config(**credenciales, secure=True)
+
+
+def _public_id_desde_url_cloudinary(url: str) -> str | None:
+    """Extrae el public_id de una URL de delivery para su destroy.
+
+    De `.../raw/upload/v1234/gestion_alquileres/contratos/nombre.pdf`
+    retorna `gestion_alquileres/contratos/nombre`; None si no parsea.
+    """
+    try:
+        ruta = str(url).split("?", 1)[0].split("/upload/", 1)[1]
+    except IndexError:
+        return None
+    segmentos = [s for s in ruta.split("/") if s and not re.fullmatch(r"v\d+", s)]
+    if not segmentos:
+        return None
+    segmentos[-1] = os.path.splitext(segmentos[-1])[0]
+    public_id = "/".join(segmentos)
+    return public_id or None
+
+
+def _destruir_recurso_cloudinary(url: str) -> None:
+    """Elimina un recurso previo de la nube en _best effort_.
+
+    Nunca propaga errores: sin credenciales o con fallo de red solo
+    advierte en el log para no romper el guardado ni el borrado.
+    """
+    public_id = _public_id_desde_url_cloudinary(url)
+    if not public_id:
+        logger.warning("Adjunto remoto sin public_id extraíble: %s", url)
+        return
+    try:
+        _configurar_cloudinary()
+        for tipo in ("image", "raw"):
+            resultado = cloudinary.uploader.destroy(public_id, resource_type=tipo, invalidate=True)
+            if isinstance(resultado, dict) and resultado.get("result") == "ok":
+                break
+    except Exception as exc:
+        logger.warning("No se pudo destruir el recurso Cloudinary '%s': %s", public_id, exc)
+
+
+def _subir_a_cloudinary(contenido: bytes, base: str) -> str:
+    """Sube bytes a `gestion_alquileres/contratos/` y retorna la secure_url.
+
+    `resource_type="auto"` cubre PDFs e imágenes con el mismo llamado.
+    """
+    _configurar_cloudinary()
+    try:
+        resultado = cloudinary.uploader.upload(
+            io.BytesIO(contenido),
+            resource_type="auto",
+            folder=CARPETA_CLOUDINARY_CONTRATOS,
+            public_id=base,
+            overwrite=True,
+            invalidate=True,
+        )
+    except Exception as exc:
+        raise ValueError(f"No se pudo subir el adjunto a Cloudinary: {exc}")
+    url = (resultado or {}).get("secure_url")
+    if not url:
+        raise ValueError("Cloudinary no devolvió la URL segura del adjunto.")
+    return url
+
+
+def _retirar_adjunto_previo(previo, actual) -> None:
+    """Retira el adjunto reemplazado o huérfano según su origen.
+
+    Remoto → destroy en la nube; local → borrado del disco. Best effort.
+    """
+    if not previo or previo == actual:
+        return
+    if es_adjunto_remoto(previo):
+        _destruir_recurso_cloudinary(previo)
+    else:
+        _eliminar_archivo_adjunto(previo)
+
+
+def descargar_adjunto_remoto(url: str, contrato_id: int) -> tuple:
+    """Descarga el adjunto de Cloudinary para servirlo tras el JWT.
+
+    Proxear (en vez de redirigir) mantiene la autorización y entrega al
+    frontend el blob con su Content-Type. Tope de 25 MB por seguridad.
+    """
+    try:
+        respuesta = requests.get(str(url).strip(), timeout=20, stream=True)
+        respuesta.raise_for_status()
+        partes, total = [], 0
+        for trozo in respuesta.iter_content(chunk_size=65536):
+            if not trozo:
+                continue
+            total += len(trozo)
+            if total > TAMANO_MAXIMO_DESCARGA_REMOTA:
+                raise ValueError("El adjunto remoto supera el máximo permitido.")
+            partes.append(trozo)
+        contenido = b"".join(partes)
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"No se pudo descargar el adjunto remoto del contrato {contrato_id}: {exc}")
+    if not contenido:
+        raise ValueError(f"Archivo adjunto del contrato {contrato_id} no encontrado.")
+    tipo = respuesta.headers.get("Content-Type", "") or tipo_mime_adjunto(url)
+    return contenido, tipo
+
+
+def _leer_contenido_adjunto(archivo) -> bytes:
+    """Lee todo el contenido dejando el stream rebobinado si es posible."""
+    leer = getattr(archivo, "read", None)
+    if not callable(leer):
+        raise ValueError("No se pudo leer el archivo adjunto.")
+    try:
+        try:
+            archivo.seek(0)
+        except Exception:
+            pass
+        contenido = leer()
+    except Exception:
+        raise ValueError("No se pudo leer el archivo adjunto.")
+    if contenido is None:
+        raise ValueError("No se pudo leer el archivo adjunto.")
+    try:
+        archivo.seek(0)
+    except Exception:
+        pass
+    return bytes(contenido)
+
+
+def _validar_archivo_adjunto(archivo, filename=None) -> tuple:
+    """Valida el upload y retorna (extensión, contenido).
+
+    Acepta FileStorage o stream binario con filename explícito; exige
+    nombre presente, extensión .pdf/.png/.jpg/.jpeg/.webp (insensible a
+    mayúsculas) y tamaño entre 1 byte y 10 MB.
+    """
+    if archivo is None:
         raise ValueError("Debe adjuntar un archivo en el campo 'archivo'.")
-    extension = os.path.splitext(secure_filename(archivo.filename))[1].lower()
+    nombre = filename if filename else getattr(archivo, "filename", "")
+    if not nombre:
+        raise ValueError("Debe adjuntar un archivo en el campo 'archivo'.")
+    extension = os.path.splitext(secure_filename(nombre))[1].lower()
     if not extension or extension not in EXTENSIONES_ADJUNTO_PERMITIDAS:
         raise ValueError(
             "Extensión no permitida. Permitidas: .pdf, .png, .jpg, .jpeg, .webp."
         )
-    try:
-        archivo.seek(0, os.SEEK_END)
-        tamano = archivo.tell()
-        archivo.seek(0)
-    except Exception:
-        raise ValueError("No se pudo leer el archivo adjunto.")
-    if tamano is None or tamano <= 0:
+    contenido = _leer_contenido_adjunto(archivo)
+    if not contenido:
         raise ValueError("El archivo adjunto está vacío.")
-    if tamano > TAMANO_MAXIMO_ADJUNTO:
+    if len(contenido) > TAMANO_MAXIMO_ADJUNTO:
         raise ValueError("El archivo supera el tamaño máximo de 10 MB.")
-    return extension
+    return extension, contenido
 
 
-def guardar_adjunto_contrato(contrato_id: int, archivo, cuenta_id: int | None = None) -> Contrato:
+def guardar_adjunto_contrato(
+    contrato_id: int,
+    archivo=None,
+    filename=None,
+    cuenta_id: int | None = None,
+    archivo_stream=None,
+) -> Contrato:
     """Guarda la copia digitalizada del contrato físico firmado.
 
-    Nombre único `contrato_<id>_<uuid>.<ext>` (anti-colisión y sin path
-    traversal: la extensión sale del nombre ya sanitizado). Reemplazar
-    elimina físicamente el archivo previo. Retorna el contrato actualizado.
+    Firma flexible: `guardar(id, file_storage, cuenta_id)` (legada) o
+    `guardar(id, stream, filename, cuenta_id)` / kwargs `archivo_stream=`
+    y `filename=` (si el tercer posicional es int se toma como tenant).
+    Con nube configurada sube a `gestion_alquileres/contratos/` con
+    `resource_type="auto"` y persiste la `secure_url`; sin credenciales
+    guarda en disco local con nombre único `contrato_<id>_<uuid>.<ext>`.
+    Reemplazar retira el previo (destroy o borrado). Retorna el contrato.
     """
+    if archivo_stream is None and isinstance(filename, int):
+        cuenta_id, filename = filename, None
+    stream = archivo_stream if archivo_stream is not None else archivo
+    nombre_original = filename
+    if nombre_original is None and stream is not None:
+        nombre_original = getattr(stream, "filename", None)
     contrato = obtener_contrato_por_id(contrato_id, cuenta_id=cuenta_id)
-    extension = _validar_archivo_adjunto(archivo)
+    extension, contenido = _validar_archivo_adjunto(stream, nombre_original)
+    previo = contrato.archivo_adjunto
+    if cloudinary_habilitado():
+        base = f"contrato_{contrato.id}_{uuid.uuid4().hex}"
+        url = _subir_a_cloudinary(contenido, base)
+        contrato.archivo_adjunto = url
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            _destruir_recurso_cloudinary(url)
+            raise
+        _retirar_adjunto_previo(previo, url)
+        return contrato
     directorio = obtener_directorio_adjuntos()
     nombre = f"contrato_{contrato.id}_{uuid.uuid4().hex}{extension}"
     destino = directorio / nombre
     try:
-        archivo.save(str(destino))
+        destino.write_bytes(contenido)
     except Exception as exc:
         raise ValueError(f"No se pudo almacenar el archivo adjunto: {exc}")
-    previo = contrato.archivo_adjunto
     contrato.archivo_adjunto = nombre
     try:
         db.session.commit()
@@ -460,25 +658,41 @@ def guardar_adjunto_contrato(contrato_id: int, archivo, cuenta_id: int | None = 
         except OSError:
             pass
         raise
-    if previo and previo != nombre:
-        _eliminar_archivo_adjunto(previo)
+    _retirar_adjunto_previo(previo, nombre)
     return contrato
 
 
-def ruta_adjunto_contrato(contrato_id: int, cuenta_id: int | None = None) -> tuple:
-    """Resuelve (directorio, nombre) del adjunto para servirlo inline.
+def resolver_adjunto_contrato(contrato_id: int, cuenta_id: int | None = None) -> dict:
+    """Resuelve el adjunto para servirlo tras validar titularidad.
 
-    Lanza ValueError con "no encontrado" (mapea a 404) si el contrato no
-    registra adjunto o el archivo falta en el disco del servidor.
+    Retorna `{"tipo": "local", "directorio", "nombre"}` o
+    `{"tipo": "remoto", "url", "nombre"}`. ValueError con "no encontrado"
+    (mapea a 404) si no hay registro o el archivo local falta en disco.
     """
     contrato = obtener_contrato_por_id(contrato_id, cuenta_id=cuenta_id)
-    nombre = contrato.archivo_adjunto
-    if not nombre:
+    valor = contrato.archivo_adjunto
+    if not valor:
         raise ValueError(f"Archivo adjunto del contrato {contrato_id} no encontrado.")
-    ruta = obtener_directorio_adjuntos() / Path(str(nombre)).name
+    if es_adjunto_remoto(valor):
+        url = str(valor).strip()
+        nombre = Path(url.split("?", 1)[0]).name or "adjunto"
+        return {"tipo": "remoto", "url": url, "nombre": nombre}
+    ruta = obtener_directorio_adjuntos() / Path(str(valor)).name
     if not ruta.is_file():
         raise ValueError(f"Archivo adjunto del contrato {contrato_id} no encontrado en el servidor.")
-    return ruta.parent, ruta.name
+    return {"tipo": "local", "directorio": ruta.parent, "nombre": ruta.name}
+
+
+def ruta_adjunto_contrato(contrato_id: int, cuenta_id: int | None = None) -> tuple:
+    """Resuelve (directorio, nombre) de adjuntos LOCALES (compatibilidad).
+
+    Los remotos se sirven vía `resolver_adjunto_contrato`; aquí mapean a
+    404 de "no encontrado en el servidor".
+    """
+    resuelto = resolver_adjunto_contrato(contrato_id, cuenta_id=cuenta_id)
+    if resuelto["tipo"] != "local":
+        raise ValueError(f"Archivo adjunto del contrato {contrato_id} no encontrado en el servidor.")
+    return resuelto["directorio"], resuelto["nombre"]
 
 
 def renovar_contrato(

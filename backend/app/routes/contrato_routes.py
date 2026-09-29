@@ -5,7 +5,7 @@ db/session en esta capa. Serializa con .to_dict().
 """
 from datetime import datetime
 
-from flask import Blueprint, g, jsonify, request, send_from_directory
+from flask import Blueprint, Response, g, jsonify, request, send_from_directory
 
 from app.services import contrato_service, pago_service
 from app.utils.auth import jwt_required, roles_required
@@ -207,13 +207,17 @@ def subir_adjunto(contrato_id: int):
     """Guarda la copia digitalizada del contrato físico firmado.
 
     multipart/form-data con campo 'archivo' (.pdf/.png/.jpg/.jpeg/.webp,
-    máx. 10 MB). Nombre único en disco; reemplazar elimina el previo.
+    máx. 10 MB). Con nube configurada sube a Cloudinary y persiste la
+    URL segura; si no, guarda en disco local. Nombre único en disco o
+    public_id único en la nube; reemplazar retira el previo.
     Retorna la entidad actualizada.
     """
+    subida = request.files.get("archivo")
     try:
         contrato = contrato_service.guardar_adjunto_contrato(
             contrato_id,
-            request.files.get("archivo"),
+            archivo_stream=subida,
+            filename=subida.filename if subida else None,
             cuenta_id=getattr(g, "cuenta_id", None),
         )
         return jsonify({"data": contrato.to_dict()}), 200
@@ -226,17 +230,28 @@ def subir_adjunto(contrato_id: int):
 def descargar_adjunto(contrato_id: int):
     """Sirve el adjunto inline para previsualizar en el navegador.
 
-    404 si el contrato no registra adjunto o el archivo falta en disco.
+    Remoto (URL de Cloudinary): se proxea tras el JWT para que el
+    frontend lo consuma como blob con su Content-Type. Local: se sirve
+    desde el disco. 404 si no hay registro o falta el archivo local.
     """
     try:
-        directorio, nombre = contrato_service.ruta_adjunto_contrato(
+        resuelto = contrato_service.resolver_adjunto_contrato(
             contrato_id, cuenta_id=getattr(g, "cuenta_id", None)
         )
+        if resuelto["tipo"] == "remoto":
+            contenido, tipo = contrato_service.descargar_adjunto_remoto(
+                resuelto["url"], contrato_id
+            )
+            return Response(
+                contenido,
+                mimetype=tipo,
+                headers={"Content-Disposition": f'inline; filename="{resuelto["nombre"]}"'},
+            )
         return send_from_directory(
-            directorio,
-            nombre,
+            resuelto["directorio"],
+            resuelto["nombre"],
             as_attachment=False,
-            mimetype=contrato_service.tipo_mime_adjunto(nombre),
+            mimetype=contrato_service.tipo_mime_adjunto(resuelto["nombre"]),
         )
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
