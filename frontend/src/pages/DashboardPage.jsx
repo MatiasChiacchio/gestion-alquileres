@@ -194,6 +194,8 @@ export default function DashboardPage() {
   // - Mora efectiva del mes (saldo pendiente con días de atraso). Los cobros
   //   solo "próximos a vencer" se excluyen: ya tienen su agenda abajo.
   // - Fin de vigencia del contrato (requiere gestión de renovación).
+  // - Depósitos en custodia sin liquidar (un ítem agregado, sin ruido
+  //   si no hay pendientes).
   const alertasMora = useMemo(
     () => (alertas.pagos ?? []).filter((alerta) => Number(alerta.dias_atraso) > 0),
     [alertas]
@@ -206,7 +208,13 @@ export default function DashboardPage() {
       return true;
     });
   }, [alertas]);
-  const totalAlertas = alertasMora.length + alertasVencimiento.length;
+  const totalAlertas = alertasMora.length + alertasVencimiento.length + (depositos.cantidad > 0 ? 1 : 0);
+
+  // Texto agregado del ítem de depósitos (singular/plural + total en
+  // custodia solo para ADMIN; el operador ve la tarea sin el agregado).
+  const textoAlertaDepositos = depositos.cantidad === 1
+    ? '1 depósito en garantía pendiente de liquidación'
+    : `${depositos.cantidad} depósitos en garantía pendientes de liquidación`;
 
   // Agenda operativa de cobros habituales: pendientes del mes aún no
   // vencidos, ordenados por fecha de vencimiento (top 5). Los cobros en
@@ -386,41 +394,17 @@ export default function DashboardPage() {
                   </span>
                 </li>
               ))}
-            </ul>
-          )}
-        </section>
-
-        <section className="overflow-hidden rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md lg:col-span-2">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-4">
-            <h2 className="inline-flex items-center gap-2 text-lg font-semibold tracking-tight text-slate-100">
-              <Scale size={18} /> Depósitos por liquidar
               {depositos.cantidad > 0 && (
-                <span className="rounded-full border border-amber-800/60 bg-amber-950/60 px-2.5 py-0.5 text-xs font-bold tabular-nums text-amber-300">
-                  {depositos.cantidad}
-                </span>
-              )}
-            </h2>
-            {!isOperador && depositos.cantidad > 0 && (
-              <p className="text-sm text-slate-300">
-                En custodia: <span className="font-bold tabular-nums text-amber-300">{formatCurrency(depositos.total_en_custodia)}</span>
-              </p>
-            )}
-          </div>
-          {depositos.cantidad === 0 ? (
-            <p className="px-5 pb-5 pt-3 text-sm text-slate-400">Sin depósitos en custodia pendientes de liquidación.</p>
-          ) : (
-            <ul className="space-y-2 px-5 pb-5 pt-3">
-              {depositos.pendientes.map((item) => (
-                <li key={`d-${item.contrato_id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-800/40 bg-slate-950/50 px-4 py-2.5 text-sm">
+                <li className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/60 bg-slate-950/50 px-4 py-2.5 text-sm">
                   <span className="text-slate-200">
-                    Contrato #{item.contrato_id} · {item.propiedad ?? `Propiedad ${item.propiedad_id}`} · {item.inquilino ?? `Inquilino ${item.inquilino_id}`} — cierre {formatearFecha(item.fecha_rescision ?? item.fecha_fin)}
+                    ⚠️ {textoAlertaDepositos}
                     {!isOperador && (
-                      <> · en custodia <span className="font-semibold tabular-nums text-amber-300">{formatCurrency(item.total_cobrado)}</span></>
+                      <> (en custodia <span className="font-semibold tabular-nums text-amber-300">{formatCurrency(depositos.total_en_custodia)}</span>)</>
                     )}
                   </span>
                   <span className="inline-flex items-center gap-2">
                     <span className={claseInsigniaSeveridad('amarilla')}>
-                      <AlertTriangle size={14} /> Depósito pendiente
+                      <AlertTriangle size={14} /> Por liquidar
                     </span>
                     <button
                       type="button"
@@ -431,7 +415,7 @@ export default function DashboardPage() {
                     </button>
                   </span>
                 </li>
-              ))}
+              )}
             </ul>
           )}
         </section>
