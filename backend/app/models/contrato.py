@@ -24,6 +24,9 @@ class Contrato(db.Model):
     # estado del ciclo PENDIENTE -> PAGADO -> DEVUELTO | RETENIDO.
     deposito_monto = db.Column(db.Numeric(12, 2), nullable=True)
     deposito_estado = db.Column(db.String(20), nullable=True)
+    # Copia digitalizada del contrato físico firmado (PDF o imagen),
+    # almacenada en backend/uploads/contratos/ (solo el nombre de archivo).
+    archivo_adjunto = db.Column(db.String(255), nullable=True)
     # Día límite de pago mensual (1-31) y % diario de punitorio por mora.
     dia_pago = db.Column(db.SmallInteger, nullable=False, default=10)
     porcentaje_mora_diaria = db.Column(db.Numeric(5, 2), nullable=False, default=0)
@@ -64,6 +67,7 @@ class Contrato(db.Model):
             "monto_mensual": float(self.monto_mensual) if self.monto_mensual is not None else None,
             "deposito_monto": float(self.deposito_monto) if self.deposito_monto is not None else None,
             "deposito_estado": self.deposito_estado,
+            "archivo_adjunto": self.archivo_adjunto,
             "dia_pago": int(self.dia_pago) if self.dia_pago is not None else 10,
             "porcentaje_mora_diaria": float(self.porcentaje_mora_diaria) if self.porcentaje_mora_diaria is not None else 0.0,
             "estado": self.estado,

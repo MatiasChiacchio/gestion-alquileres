@@ -59,6 +59,24 @@ export const actualizarDeposito = async (id, depositoEstado) => {
   return response.data.data;
 };
 
+// Adjunto digitalizado: subida multipart y descarga autenticada por blob
+// (el JWT viaja en el header, así que la pestaña nueva se abre desde un
+// object URL en lugar de la URL cruda del endpoint).
+export const subirAdjuntoContrato = async (id, file) => {
+  const form = new FormData();
+  form.append('archivo', file);
+  // Sin boundary manual: axios lo retira y fetch lo fija con el boundary.
+  const response = await api.post(`/contratos/${id}/adjunto`, form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  return response.data.data;
+};
+
+export const obtenerAdjuntoContrato = async (id) => {
+  const response = await api.get(`/contratos/${id}/adjunto`, { responseType: 'blob' });
+  return { blob: response.data, tipo: response.headers?.['content-type'] || '' };
+};
+
 // Elimina un contrato no activo sin pagos (409 si tiene historial financiero)
 export const deleteContrato = async (id) => {
   const response = await api.delete(`/contratos/${id}`);

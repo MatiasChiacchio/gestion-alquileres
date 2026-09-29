@@ -8,8 +8,14 @@ transacción. Finalizar o rescindir libera la propiedad a 'disponible'.
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 import logging
+import mimetypes
+import os
+import uuid
+from pathlib import Path
 
+from flask import current_app, has_app_context
 from sqlalchemy.exc import IntegrityError
+from werkzeug.utils import secure_filename
 
 from app import db
 from app.models.contrato import Contrato
@@ -21,6 +27,9 @@ logger = logging.getLogger(__name__)
 ESTADOS_CONTRATO = ("activo", "finalizado", "rescindido")
 DIA_PAGO_POR_DEFECTO = 10
 _FORMATO_FECHA = "YYYY-MM-DD"
+# Copia digitalizada del contrato físico: extensiones y tope de 10 MB.
+EXTENSIONES_ADJUNTO_PERMITIDAS = frozenset({".pdf", ".png", ".jpg", ".jpeg", ".webp"})
+TAMANO_MAXIMO_ADJUNTO = 10 * 1024 * 1024
 
 
 def _convertir_monto(valor) -> Decimal:
@@ -328,6 +337,7 @@ def eliminar_contrato(contrato_id: int, cuenta_id: int | None = None) -> None:
         )
     propiedad_id = contrato.propiedad_id
     cuenta_contrato = getattr(contrato, "cuenta_id", cuenta_id)
+    adjunto_previo = contrato.archivo_adjunto
     try:
         db.session.delete(contrato)
         db.session.flush()
@@ -348,6 +358,127 @@ def eliminar_contrato(contrato_id: int, cuenta_id: int | None = None) -> None:
     except Exception:
         db.session.rollback()
         raise
+    # El borrado es solo sin pagos; el adjunto huérfano se elimina del disco
+    # en _best effort_ (nunca rompe la transacción ya confirmada).
+    if adjunto_previo:
+        _eliminar_archivo_adjunto(adjunto_previo)
+
+
+def obtener_directorio_adjuntos() -> Path:
+    """Retorna backend/uploads/contratos/ creándolo si no existe.
+
+    Acepta override vía config CARPETA_ADJUNTOS (los tests aíslan el
+    disco con un directorio temporal). Única base autorizada para los
+    adjuntos: jamás se escribe fuera de este directorio.
+    """
+    configurado = None
+    if has_app_context():
+        try:
+            configurado = current_app.config.get("CARPETA_ADJUNTOS")
+        except Exception:
+            configurado = None
+    base = (
+        Path(configurado)
+        if configurado
+        else Path(__file__).resolve().parent.parent.parent / "uploads" / "contratos"
+    )
+    base.mkdir(parents=True, exist_ok=True)
+    return base
+
+
+def tipo_mime_adjunto(nombre: str) -> str:
+    """Adivina el mimetype por extensión para la previsualización inline."""
+    tipo, _ = mimetypes.guess_type(nombre or "")
+    return tipo or "application/octet-stream"
+
+
+def _eliminar_archivo_adjunto(nombre: str) -> None:
+    """Borra un adjunto del disco en _best effort_ (nunca propaga errores).
+
+    Solo opera dentro del directorio autorizado; `Path(nombre).name`
+    neutraliza cualquier componente de ruta persistido.
+    """
+    if not nombre:
+        return
+    try:
+        (obtener_directorio_adjuntos() / Path(str(nombre)).name).unlink(missing_ok=True)
+    except OSError as exc:
+        logger.warning("No se pudo eliminar el adjunto previo '%s': %s", nombre, exc)
+
+
+def _validar_archivo_adjunto(archivo) -> str:
+    """Valida el upload y retorna la extensión normalizada.
+
+    Exige campo presente con nombre, extensión .pdf/.png/.jpg/.jpeg/.webp
+    (insensible a mayúsculas) y tamaño entre 1 byte y 10 MB. Deja el
+    stream rebobinado para su guardado posterior.
+    """
+    if archivo is None or not getattr(archivo, "filename", ""):
+        raise ValueError("Debe adjuntar un archivo en el campo 'archivo'.")
+    extension = os.path.splitext(secure_filename(archivo.filename))[1].lower()
+    if not extension or extension not in EXTENSIONES_ADJUNTO_PERMITIDAS:
+        raise ValueError(
+            "Extensión no permitida. Permitidas: .pdf, .png, .jpg, .jpeg, .webp."
+        )
+    try:
+        archivo.seek(0, os.SEEK_END)
+        tamano = archivo.tell()
+        archivo.seek(0)
+    except Exception:
+        raise ValueError("No se pudo leer el archivo adjunto.")
+    if tamano is None or tamano <= 0:
+        raise ValueError("El archivo adjunto está vacío.")
+    if tamano > TAMANO_MAXIMO_ADJUNTO:
+        raise ValueError("El archivo supera el tamaño máximo de 10 MB.")
+    return extension
+
+
+def guardar_adjunto_contrato(contrato_id: int, archivo, cuenta_id: int | None = None) -> Contrato:
+    """Guarda la copia digitalizada del contrato físico firmado.
+
+    Nombre único `contrato_<id>_<uuid>.<ext>` (anti-colisión y sin path
+    traversal: la extensión sale del nombre ya sanitizado). Reemplazar
+    elimina físicamente el archivo previo. Retorna el contrato actualizado.
+    """
+    contrato = obtener_contrato_por_id(contrato_id, cuenta_id=cuenta_id)
+    extension = _validar_archivo_adjunto(archivo)
+    directorio = obtener_directorio_adjuntos()
+    nombre = f"contrato_{contrato.id}_{uuid.uuid4().hex}{extension}"
+    destino = directorio / nombre
+    try:
+        archivo.save(str(destino))
+    except Exception as exc:
+        raise ValueError(f"No se pudo almacenar el archivo adjunto: {exc}")
+    previo = contrato.archivo_adjunto
+    contrato.archivo_adjunto = nombre
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        try:
+            destino.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    if previo and previo != nombre:
+        _eliminar_archivo_adjunto(previo)
+    return contrato
+
+
+def ruta_adjunto_contrato(contrato_id: int, cuenta_id: int | None = None) -> tuple:
+    """Resuelve (directorio, nombre) del adjunto para servirlo inline.
+
+    Lanza ValueError con "no encontrado" (mapea a 404) si el contrato no
+    registra adjunto o el archivo falta en el disco del servidor.
+    """
+    contrato = obtener_contrato_por_id(contrato_id, cuenta_id=cuenta_id)
+    nombre = contrato.archivo_adjunto
+    if not nombre:
+        raise ValueError(f"Archivo adjunto del contrato {contrato_id} no encontrado.")
+    ruta = obtener_directorio_adjuntos() / Path(str(nombre)).name
+    if not ruta.is_file():
+        raise ValueError(f"Archivo adjunto del contrato {contrato_id} no encontrado en el servidor.")
+    return ruta.parent, ruta.name
 
 
 def renovar_contrato(
@@ -409,7 +540,7 @@ def renovar_contrato(
 
 def asegurar_esquema_contratos() -> None:
     """Migración defensiva: agrega día de pago, mora, aviso, rescisión,
-    cuenta y depósito en garantía si faltan."""
+    cuenta, depósito en garantía y adjunto digitalizado si faltan."""
     from sqlalchemy import inspect, text
 
     inspector = inspect(db.engine)
@@ -440,6 +571,9 @@ def asegurar_esquema_contratos() -> None:
         "deposito_estado": "ADD COLUMN deposito_estado VARCHAR(20)"
         if es_sqlite
         else "ADD COLUMN deposito_estado VARCHAR(20) NULL",
+        "archivo_adjunto": "ADD COLUMN archivo_adjunto VARCHAR(255)"
+        if es_sqlite
+        else "ADD COLUMN archivo_adjunto VARCHAR(255) NULL",
     }
     for columna, clausula in agregados.items():
         if columna not in existentes:

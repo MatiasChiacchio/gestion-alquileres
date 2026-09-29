@@ -33,6 +33,18 @@ def _configurar_logs_seguridad():
     security_logger.addHandler(manejador)
     security_logger.propagate = False
 
+def _configurar_almacen_adjuntos(app):
+    """Fija CARPETA_ADJUNTOS (backend/uploads/contratos/) y la crea.
+
+    Los tests la sobreescriben con un directorio temporal; el servicio
+    la crea bajo demanda en cada acceso como segunda garantía.
+    """
+    raiz_backend = Path(__file__).resolve().parent.parent
+    carpeta = app.config.get("CARPETA_ADJUNTOS") or str(raiz_backend / "uploads" / "contratos")
+    app.config["CARPETA_ADJUNTOS"] = carpeta
+    Path(carpeta).mkdir(parents=True, exist_ok=True)
+
+
 def create_app(config_class=Config):
     app = Flask(__name__)
     app.config.from_object(config_class)
@@ -40,6 +52,7 @@ def create_app(config_class=Config):
     db.init_app(app)
     limiter.init_app(app)
     _configurar_logs_seguridad()
+    _configurar_almacen_adjuntos(app)
     CORS(
         app,
         resources={

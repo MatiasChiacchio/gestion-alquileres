@@ -5,7 +5,7 @@ db/session en esta capa. Serializa con .to_dict().
 """
 from datetime import datetime
 
-from flask import Blueprint, g, jsonify, request
+from flask import Blueprint, g, jsonify, request, send_from_directory
 
 from app.services import contrato_service, pago_service
 from app.utils.auth import jwt_required, roles_required
@@ -197,6 +197,47 @@ def actualizar_deposito(contrato_id: int):
             cuenta_id=getattr(g, "cuenta_id", None),
         )
         return jsonify({"data": contrato.to_dict()}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@contrato_bp.route("/<int:contrato_id>/adjunto", methods=["POST"])
+@jwt_required
+def subir_adjunto(contrato_id: int):
+    """Guarda la copia digitalizada del contrato físico firmado.
+
+    multipart/form-data con campo 'archivo' (.pdf/.png/.jpg/.jpeg/.webp,
+    máx. 10 MB). Nombre único en disco; reemplazar elimina el previo.
+    Retorna la entidad actualizada.
+    """
+    try:
+        contrato = contrato_service.guardar_adjunto_contrato(
+            contrato_id,
+            request.files.get("archivo"),
+            cuenta_id=getattr(g, "cuenta_id", None),
+        )
+        return jsonify({"data": contrato.to_dict()}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@contrato_bp.route("/<int:contrato_id>/adjunto", methods=["GET"])
+@jwt_required
+def descargar_adjunto(contrato_id: int):
+    """Sirve el adjunto inline para previsualizar en el navegador.
+
+    404 si el contrato no registra adjunto o el archivo falta en disco.
+    """
+    try:
+        directorio, nombre = contrato_service.ruta_adjunto_contrato(
+            contrato_id, cuenta_id=getattr(g, "cuenta_id", None)
+        )
+        return send_from_directory(
+            directorio,
+            nombre,
+            as_attachment=False,
+            mimetype=contrato_service.tipo_mime_adjunto(nombre),
+        )
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
 

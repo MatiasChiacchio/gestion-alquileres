@@ -262,6 +262,9 @@ repomix-output.*
 # Logs de backend
 backend/logs/
 
+# Adjuntos locales de contratos (copias digitalizadas, no versionables)
+backend/uploads/
+
 # ==========================================
 # Certificados SSL / Claves TLS
 # ==========================================

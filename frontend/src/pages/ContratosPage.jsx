@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Bell, FileCheck, HandCoins, History, RefreshCw, Search, X, XCircle } from 'lucide-react';
-import { cambiarEstadoContrato, cobrarDeposito, createContrato, deleteContrato, getContratos, getDeposito, procesarVencimientosContratos, renovarContrato } from '../api/contratoService';
+import { Bell, FileCheck, FileText, HandCoins, History, Paperclip, RefreshCw, Search, X, XCircle } from 'lucide-react';
+import { cambiarEstadoContrato, cobrarDeposito, createContrato, deleteContrato, getContratos, getDeposito, obtenerAdjuntoContrato, procesarVencimientosContratos, renovarContrato, subirAdjuntoContrato } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { getPropiedades } from '../api/propiedadService';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -104,6 +104,11 @@ const formatearFecha = (fechaISO) => {
   return `${dia}/${mes}/${anio}`;
 };
 
+// Adjunto digitalizado: extensiones y tope espejados del backend.
+const EXTENSIONES_ADJUNTO = ['.pdf', '.png', '.jpg', '.jpeg', '.webp'];
+const TAMANO_MAXIMO_ADJUNTO = 10 * 1024 * 1024;
+const ACEPTAR_ADJUNTO = '.pdf,.png,.jpg,.jpeg,.webp';
+
 export default function ContratosPage() {
   const { isAdmin } = useAuth();
   const [contratos, setContratos] = useState([]);
@@ -154,6 +159,12 @@ export default function ContratosPage() {
   const [errorDeposito, setErrorDeposito] = useState(null);
   const [erroresDeposito, setErroresDeposito] = useState({});
   const [comprobanteDeposito, setComprobanteDeposito] = useState(null);
+  // Adjunto digitalizado: modal de subida/reemplazo + apertura inline.
+  const [adjuntoContrato, setAdjuntoContrato] = useState(null);
+  const [archivoAdjunto, setArchivoAdjunto] = useState(null);
+  const [subiendoAdjunto, setSubiendoAdjunto] = useState(false);
+  const [errorAdjunto, setErrorAdjunto] = useState(null);
+  const [viendoAdjuntoId, setViendoAdjuntoId] = useState(null);
   const [procesandoVencimientos, setProcesandoVencimientos] = useState(false);
   const [avisoVencimientos, setAvisoVencimientos] = useState(null);
 
@@ -555,6 +566,91 @@ export default function ContratosPage() {
 
   const cerrarComprobanteDeposito = () => setComprobanteDeposito(null);
 
+  // Adjunto digitalizado: apertura inline vía blob autenticado (el JWT
+  // viaja en el header, no en la URL de la pestaña) y subida con
+  // validación local espejada del backend (extensión + 10 MB).
+  const abrirAdjunto = (contrato) => {
+    setAdjuntoContrato(contrato);
+    setArchivoAdjunto(null);
+    setErrorAdjunto(null);
+    setSubiendoAdjunto(false);
+  };
+
+  const cerrarAdjunto = () => {
+    if (subiendoAdjunto) return;
+    setAdjuntoContrato(null);
+    setArchivoAdjunto(null);
+    setErrorAdjunto(null);
+  };
+
+  const elegirArchivoAdjunto = (evento) => {
+    const elegido = evento.target.files?.[0] || null;
+    setErrorAdjunto(null);
+    if (!elegido) {
+      setArchivoAdjunto(null);
+      return;
+    }
+    const extension = `.${String(elegido.name.split('.').pop() || '').toLowerCase()}`;
+    if (!EXTENSIONES_ADJUNTO.includes(extension)) {
+      setArchivoAdjunto(null);
+      setErrorAdjunto('Extensión no permitida. Permitidas: .pdf, .png, .jpg, .jpeg, .webp.');
+      return;
+    }
+    if (elegido.size <= 0) {
+      setArchivoAdjunto(null);
+      setErrorAdjunto('El archivo está vacío.');
+      return;
+    }
+    if (elegido.size > TAMANO_MAXIMO_ADJUNTO) {
+      setArchivoAdjunto(null);
+      setErrorAdjunto('El archivo supera el tamaño máximo de 10 MB.');
+      return;
+    }
+    setArchivoAdjunto(elegido);
+  };
+
+  const guardarAdjunto = async (evento) => {
+    evento.preventDefault();
+    if (!adjuntoContrato || !archivoAdjunto || subiendoAdjunto) return;
+    const contratoId = adjuntoContrato.id;
+    try {
+      setSubiendoAdjunto(true);
+      setErrorAdjunto(null);
+      await subirAdjuntoContrato(contratoId, archivoAdjunto);
+      setAdjuntoContrato(null);
+      setArchivoAdjunto(null);
+      await cargarDatos();
+      setAlerta({
+        titulo: 'Adjunto guardado',
+        mensaje: `El documento del contrato #${contratoId} se guardó correctamente.`,
+      });
+    } catch (err) {
+      console.error('Error al subir el adjunto:', err);
+      setErrorAdjunto(err.response?.data?.error || 'No se pudo subir el archivo. Intentá de nuevo.');
+    } finally {
+      setSubiendoAdjunto(false);
+    }
+  };
+
+  const verAdjunto = async (contrato) => {
+    if (viendoAdjuntoId) return;
+    try {
+      setViendoAdjuntoId(contrato.id);
+      const { blob, tipo } = await obtenerAdjuntoContrato(contrato.id);
+      const url = URL.createObjectURL(new Blob([blob], { type: tipo || undefined }));
+      window.open(url, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      console.error('Error al abrir el adjunto:', err);
+      setAlerta({
+        titulo: 'No se pudo abrir el adjunto',
+        mensaje: 'No se pudo abrir el documento. Intentá de nuevo.',
+      });
+    } finally {
+      setViendoAdjuntoId(null);
+    }
+  };
+
   // Historial: en rescindidos muestra fecha/motivo de rescisión en lugar
   // de la fecha de fin pactada; en finalizados conserva el fin pactado.
   const lineaHistorial = (contrato) => {
@@ -639,12 +735,42 @@ export default function ContratosPage() {
   };
 
   const accionesContrato = (contrato, tamano = 'normal') => {
+    const botonesAdjunto = (compacto) => (
+      <>
+        {contrato.archivo_adjunto && (
+          <button
+            type="button"
+            onClick={() => verAdjunto(contrato)}
+            disabled={viendoAdjuntoId === contrato.id}
+            title="Ver contrato digitalizado"
+            aria-label={`Ver adjunto del contrato ${contrato.id}`}
+            className={`${compacto} text-violet-400`}
+          >
+            <FileText size={16} />
+            {tamano !== 'compacto' && (viendoAdjuntoId === contrato.id ? 'Abriendo...' : 'Ver')}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => abrirAdjunto(contrato)}
+          disabled={accionandoId === contrato.id}
+          title={contrato.archivo_adjunto ? 'Reemplazar documento' : 'Adjuntar contrato'}
+          aria-label={`${contrato.archivo_adjunto ? 'Reemplazar adjunto del' : 'Adjuntar contrato al'} contrato ${contrato.id}`}
+          className={`${compacto} text-slate-300`}
+        >
+          <Paperclip size={16} />
+          {tamano !== 'compacto' && (contrato.archivo_adjunto ? 'Reemplazar' : 'Adjuntar')}
+        </button>
+      </>
+    );
     if (contrato.estado !== 'activo') {
       const etiqueta = contrato.estado === 'finalizado' ? 'Completado' : 'Rescindido';
       const deshabilitado = accionandoId === contrato.id;
+      const compacto = 'rounded-lg p-1.5 transition-colors hover:bg-slate-800/60 disabled:opacity-50';
       return (
         <div className="flex items-center gap-1">
           <span className="text-xs text-slate-500">{etiqueta}</span>
+          {botonesAdjunto(compacto)}
           {isAdmin && (
             <BotonEliminar
               onClick={() => setContratoAEliminar(contrato)}
@@ -663,6 +789,7 @@ export default function ContratosPage() {
     const deshabilitado = accionandoId === contrato.id;
     return (
       <div className="flex items-center gap-1">
+        {botonesAdjunto(claseBase)}
         <button
           type="button"
           onClick={() => abrirRenovacion(contrato)}
@@ -1269,6 +1396,68 @@ export default function ContratosPage() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {adjuntoContrato && (
+        <div role="dialog" aria-modal="true" aria-label={`Adjuntar documento al contrato ${adjuntoContrato.id}`} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={guardarAdjunto}
+            className="grid w-full max-w-md gap-3 rounded-2xl border border-slate-800/90 bg-slate-900/95 p-6 text-sm text-slate-200 shadow-2xl backdrop-blur-xl"
+          >
+            <h2 className="m-0 text-base font-bold tracking-tight text-slate-100">
+              {adjuntoContrato.archivo_adjunto ? 'Reemplazar documento' : 'Adjuntar contrato'} · #{adjuntoContrato.id}
+            </h2>
+            <p className="m-0 text-xs text-slate-400">
+              {nombreInquilino(adjuntoContrato)} · {direccionPropiedad(adjuntoContrato)}
+            </p>
+            {adjuntoContrato.archivo_adjunto && (
+              <p className="m-0 text-xs text-slate-500">
+                Ya posee un documento digitalizado: al guardar, el archivo anterior se reemplaza.
+              </p>
+            )}
+            <label>
+              Archivo (PDF o imagen, máx. 10 MB)
+              <input
+                type="file"
+                accept={ACEPTAR_ADJUNTO}
+                onChange={elegirArchivoAdjunto}
+                disabled={subiendoAdjunto}
+                aria-invalid={!!errorAdjunto && !archivoAdjunto}
+                className={`${claseCampoContrato(!!errorAdjunto && !archivoAdjunto)} file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-slate-200 hover:file:bg-slate-700`}
+              />
+            </label>
+            {archivoAdjunto && (
+              <p className="m-0 text-xs text-slate-400">
+                Seleccionado: <span className="font-medium text-slate-200">{archivoAdjunto.name}</span>
+                {' '}· {(archivoAdjunto.size / 1024 / 1024).toFixed(2)} MB
+              </p>
+            )}
+            {subiendoAdjunto && (
+              <p role="status" className="m-0 text-xs text-sky-300">Subiendo documento...</p>
+            )}
+            {errorAdjunto && (
+              <p role="alert" className="m-0 text-sm text-rose-400">{errorAdjunto}</p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={cerrarAdjunto}
+                disabled={subiendoAdjunto}
+                className="rounded-xl border border-slate-800/80 bg-slate-900/60 px-4 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80 disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={!archivoAdjunto || subiendoAdjunto}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-violet-600/20 transition-all hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Paperclip size={16} />
+                {subiendoAdjunto ? 'Subiendo...' : 'Guardar documento'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
