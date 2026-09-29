@@ -187,6 +187,29 @@ def _es_mes_alta_con_gracia(contrato, periodo: str, inicio: date | None) -> bool
     return inicio.day > _dia_pago_normalizado(contrato)
 
 
+def _canon_pactado_periodo(contrato, periodo: str) -> Decimal:
+    """Canon exigible del período, proporcional si es el mes de alta.
+
+    Si el contrato entró en vigencia después del día de pago pactado
+    dentro del mismo mes (inicio.day > dia_pago), el primer período solo
+    exige los días ocupados incluyendo el día de inicio:
+    canon_proporcional = round(canon_mensual / dias_mes * dias_ocupados, 2).
+    En cualquier otro caso (meses posteriores o inicio en/antes del día
+    de pago) rige el canon mensual completo.
+    """
+    canon_mensual = Decimal(str(contrato.monto_mensual))
+    inicio = _fecha_inicio_contrato(contrato)
+    if inicio is None or periodo != inicio.strftime("%Y-%m"):
+        return canon_mensual
+    if inicio.day <= _dia_pago_normalizado(contrato):
+        return canon_mensual
+    dias_mes = monthrange(inicio.year, inicio.month)[1]
+    dias_ocupados = (dias_mes - inicio.day) + 1
+    return (canon_mensual / dias_mes * dias_ocupados).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+
+
 def calcular_mora(contrato: Contrato, periodo: str, fecha_liquidacion: date) -> dict:
     """Días de atraso e interés punitorio del período a la fecha dada.
 
@@ -237,12 +260,13 @@ def _saldo_base_mora(
 ) -> Decimal:
     """Saldo de capital sobre el que se devenga la mora del período.
 
-    Saldo Base = max(0.00, canon - pagos_base_acreditados). Solo las
+    Saldo Base = max(0.00, canon - pagos_base_acreditados), donde el canon
+    es el pactado del período (proporcional si es el mes de alta). Solo las
     bases cubren el canon; el interés punitorio es un extra que no
     integra el saldo. Si el período está totalmente saldado, retorna
     Decimal("0.00") y la mora resultante es $0.
     """
-    canon = Decimal(str(contrato.monto_mensual))
+    canon = _canon_pactado_periodo(contrato, periodo)
     abonado = _total_abonado_periodo(contrato.id, periodo, excluir_pago_id)
     saldo = canon - abonado
     if saldo < Decimal("0.00"):
@@ -297,7 +321,7 @@ def _validar_saldo_disponible(
     excluir_pago_id: int | None = None,
 ) -> None:
     """Exige que el período no esté saldado y que el monto no exceda el saldo."""
-    canon_pactado = Decimal(str(contrato.monto_mensual))
+    canon_pactado = _canon_pactado_periodo(contrato, periodo)
     total_previo = _total_abonado_periodo(contrato.id, periodo, excluir_pago_id)
     saldo_pendiente = canon_pactado - total_previo
     if saldo_pendiente <= Decimal("0.00"):
@@ -345,7 +369,7 @@ def obtener_estado_saldo(
         fecha_corte = fecha_liquidacion
     else:
         raise ValueError("La fecha de liquidación debe tener formato YYYY-MM-DD.")
-    canon_pactado = Decimal(str(contrato.monto_mensual))
+    canon_pactado = _canon_pactado_periodo(contrato, periodo_normalizado)
     total_abonado = _total_abonado_periodo(contrato.id, periodo_normalizado)
     saldo_restante = _saldo_base_mora(contrato, periodo_normalizado)
     mora = calcular_mora(contrato, periodo_normalizado, fecha_corte)
@@ -381,7 +405,8 @@ def periodo_corriente() -> str:
 def listar_cobros_pendientes(periodo: str | None = None, cuenta_id: int | None = None) -> dict:
     """Bandeja operativa de cobranzas del período (contratos activos con saldo).
 
-    Para cada contrato activo calcula canon base, pagos base ya registrados,
+    Para cada contrato activo calcula canon base (proporcional si es el
+    mes de alta), pagos base ya registrados,
     saldo_pendiente = max(0, canon - pagos_base) y, si hay saldo, estima
     días de mora e interés punitorio a la fecha actual. Solo retorna filas
     con saldo_pendiente > 0. No persiste nada; reutiliza RF05 y mora Decimal.
@@ -399,7 +424,7 @@ def listar_cobros_pendientes(periodo: str | None = None, cuenta_id: int | None =
         inicio = _fecha_inicio_contrato(contrato)
         if inicio is not None and periodo_normalizado < inicio.strftime("%Y-%m"):
             continue
-        canon_base = Decimal(str(contrato.monto_mensual))
+        canon_base = _canon_pactado_periodo(contrato, periodo_normalizado)
         pagos_base = _total_abonado_periodo(contrato.id, periodo_normalizado)
         saldo_pendiente = canon_base - pagos_base
         if saldo_pendiente <= Decimal("0.00"):

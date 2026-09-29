@@ -206,3 +206,49 @@ def test_mes_alta_con_gracia_liquida_mora_pasado_vencimiento(db_session):
         CANON, tardia["tasa_mora_diaria"], tardia["dias_retraso"]
     ) == Decimal("37500.00")
     db.session.expunge_all()
+
+
+def test_mes_alta_canon_proporcional_dias_ocupados(db_session):
+    """Alta 29/09 (día 10): 2026-09 exige 2/30 de $150.000 = $10.000."""
+    contrato = _contrato_mora(
+        db_session, dia_pago=10, fecha_inicio=date(2026, 9, 29),
+    )
+
+    assert pago_service._canon_pactado_periodo(contrato, "2026-09") == Decimal("10000.00")
+    assert pago_service._canon_pactado_periodo(contrato, "2026-10") == CANON
+    db.session.expunge_all()
+
+
+def test_mes_alta_estado_saldo_usa_canon_proporcional(db_session):
+    """El estado del primer período expone el canon proporcional y su saldo."""
+    contrato = _contrato_mora(
+        db_session, dia_pago=10, fecha_inicio=date(2026, 9, 29),
+    )
+
+    parcial = pago_service.obtener_estado_saldo(
+        contrato.id, "2026-09",
+        cuenta_id=contrato.cuenta_id, fecha_liquidacion=date(2026, 9, 30),
+    )
+    assert parcial["canon_pactado"] == 10000.00
+    assert parcial["monto_original"] == 10000.00
+    assert parcial["saldo_capital_pendiente"] == 10000.00
+    assert parcial["fecha_vencimiento"] == "2026-09-30"
+    assert parcial["dias_retraso"] == 0
+
+    completo = pago_service.obtener_estado_saldo(
+        contrato.id, "2026-10",
+        cuenta_id=contrato.cuenta_id, fecha_liquidacion=date(2026, 10, 10),
+    )
+    assert completo["canon_pactado"] == 150000.00
+    assert completo["monto_original"] == 150000.00
+    db.session.expunge_all()
+
+
+def test_mes_alta_inicio_antes_dia_pago_paga_mes_completo(db_session):
+    """Alta 05/09 (día 10): el mes de inicio exige el canon completo."""
+    contrato = _contrato_mora(
+        db_session, dia_pago=10, fecha_inicio=date(2026, 9, 5),
+    )
+
+    assert pago_service._canon_pactado_periodo(contrato, "2026-09") == CANON
+    db.session.expunge_all()
