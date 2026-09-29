@@ -39,6 +39,15 @@ const valoresIniciales = {
   periodo: '',
 };
 
+// Clasificación por mora con los campos reales del backend: en mora si
+// hay días de retraso o recargo estimado; en caso contrario, al día.
+// Función a nivel módulo (hoisting): disponible antes de cualquier hook
+// del componente y sin riesgo de TDZ. Tolera filas incompletas.
+function estaEnMoraCobro(item) {
+  if (!item) return false;
+  return ((Number(item?.dias_retraso) || 0) > 0 || (Number(item?.interes_mora_estimado) || 0) > 0);
+}
+
 export default function PagosPage() {
   const { isAdmin } = useAuth();
   const navigate = useNavigate();
@@ -169,6 +178,9 @@ export default function PagosPage() {
 
   const claveSaldoFormulario = `${formulario.contrato_id}|${String(formulario.periodo ?? '').trim()}|${String(formulario.fecha_pago ?? '').trim()}`;
   const saldoVisible = estadoSaldo && estadoSaldo._clave === claveSaldoFormulario ? estadoSaldo : null;
+  // El backend solo acepta pagos en contratos activos. Se declara antes
+  // de cualquier uso en el cuerpo (evita TDZ en el primer render).
+  const contratosActivos = (contratos ?? []).filter((c) => c?.estado === 'activo');
   // Concepto del formulario: la garantía omite período y mora.
   const esDepositoFormulario = formulario.concepto === 'DEPOSITO';
 
@@ -223,8 +235,6 @@ export default function PagosPage() {
   const inquilinoPorId = Object.fromEntries(inquilinos.filter(Boolean).map((i) => [i.id, i]));
   const propiedadPorId = Object.fromEntries(propiedades.filter(Boolean).map((p) => [p.id, p]));
   const mapas = { contratoPorId, inquilinoPorId, propiedadPorId };
-  // El backend solo acepta pagos en contratos activos.
-  const contratosActivos = (contratos ?? []).filter((c) => c?.estado === 'activo');
 
   const estadoPagoPorId = useMemo(
     () => calcularEstadoPagos(pagos, contratos),
@@ -248,12 +258,6 @@ export default function PagosPage() {
     setBusquedaPago('');
     setFiltroEstadoPago('todos');
   };
-
-  // Clasificación por mora con los campos reales del backend: en mora si
-  // hay días de retraso o recargo estimado; en caso contrario, al día.
-  // Tolera filas incompletas (nunca lanza): se tratan como al día.
-  const estaEnMoraCobro = (item) =>
-    !!item && ((Number(item?.dias_retraso) || 0) > 0 || (Number(item?.interes_mora_estimado) || 0) > 0);
 
   // Búsqueda local sobre la bandeja de pendientes (nombre, teléfono, dirección
   // o concepto) encadenada con el filtro por estado de mora. Todo en memoria.
