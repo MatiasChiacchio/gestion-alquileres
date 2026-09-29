@@ -19,16 +19,16 @@ import ModalAlerta from './ModalAlerta.jsx';
 // recargo, destildado si estaba bonificado) y viaja como `incluir_mora`;
 // solo alterna el flag, nunca reescribe el monto tipeado.
 export default function ModalEditarPago({ pago, onClose, onGuardado }) {
-  const diasAtraso = Number(pago.dias_retraso) || 0;
-  const moraRegistrada = Number(pago.interes_mora) || 0;
+  const diasAtraso = Number(pago?.dias_retraso) || 0;
+  const moraRegistrada = Number(pago?.interes_mora) || 0;
   // La garantía es inmutable en período y nunca devenga mora: solo se
   // editan monto/fecha/medio y el backend refresca el saldo del depósito.
   const esDepositoEdicion = esDeposito(pago);
   const [formulario, setFormulario] = useState({
-    monto: pago.monto ?? '',
-    fecha_pago: pago.fecha_pago ?? fechaHoy(),
-    periodo: pago.periodo ?? '',
-    medio_pago: pago.medio_pago ?? '',
+    monto: pago?.monto ?? '',
+    fecha_pago: pago?.fecha_pago ?? fechaHoy(),
+    periodo: pago?.periodo ?? '',
+    medio_pago: pago?.medio_pago ?? '',
   });
   const [incluirMora, setIncluirMora] = useState(moraRegistrada > 0);
   const incluirMoraInicial = moraRegistrada > 0;
@@ -37,6 +37,9 @@ export default function ModalEditarPago({ pago, onClose, onGuardado }) {
   const [guardando, setGuardando] = useState(false);
   const [confirmarGuardado, setConfirmarGuardado] = useState(false);
   const [descartePendiente, setDescartePendiente] = useState(false);
+
+  // Sin pago no hay nada que editar: evita romper el árbol.
+  if (!pago) return null;
 
   const actualizarCampo = (campo) => (evento) => {
     let valor = evento.target.value;

@@ -175,8 +175,8 @@ export default function PagosPage() {
   // Al cobrar garantía, el desplegable solo ofrece contratos activos con
   // depósito pendiente (el backend igual lo valida por seguridad).
   const contratosConDepositoPendiente = contratosActivos.filter(
-    (c) => c.deposito_monto !== null && c.deposito_monto !== undefined
-      && (c.deposito_estado ?? 'PENDIENTE') === 'PENDIENTE'
+    (c) => c?.deposito_monto !== null && c?.deposito_monto !== undefined
+      && ((c?.deposito_estado) ?? 'PENDIENTE') === 'PENDIENTE'
   );
 
   // Saldo de la garantía del contrato elegido: precarga el monto con el
@@ -219,12 +219,12 @@ export default function PagosPage() {
     total: saldoVisible.total_a_pagar ?? saldoVisible.total_estimado,
   } : null;
 
-  const contratoPorId = Object.fromEntries(contratos.map((c) => [c.id, c]));
-  const inquilinoPorId = Object.fromEntries(inquilinos.map((i) => [i.id, i]));
-  const propiedadPorId = Object.fromEntries(propiedades.map((p) => [p.id, p]));
+  const contratoPorId = Object.fromEntries(contratos.filter(Boolean).map((c) => [c.id, c]));
+  const inquilinoPorId = Object.fromEntries(inquilinos.filter(Boolean).map((i) => [i.id, i]));
+  const propiedadPorId = Object.fromEntries(propiedades.filter(Boolean).map((p) => [p.id, p]));
   const mapas = { contratoPorId, inquilinoPorId, propiedadPorId };
   // El backend solo acepta pagos en contratos activos.
-  const contratosActivos = contratos.filter((c) => c.estado === 'activo');
+  const contratosActivos = (contratos ?? []).filter((c) => c?.estado === 'activo');
 
   const estadoPagoPorId = useMemo(
     () => calcularEstadoPagos(pagos, contratos),
@@ -251,15 +251,17 @@ export default function PagosPage() {
 
   // Clasificación por mora con los campos reales del backend: en mora si
   // hay días de retraso o recargo estimado; en caso contrario, al día.
+  // Tolera filas incompletas (nunca lanza): se tratan como al día.
   const estaEnMoraCobro = (item) =>
-    (Number(item.dias_retraso) || 0) > 0 || (Number(item.interes_mora_estimado) || 0) > 0;
+    !!item && ((Number(item?.dias_retraso) || 0) > 0 || (Number(item?.interes_mora_estimado) || 0) > 0);
 
   // Búsqueda local sobre la bandeja de pendientes (nombre, teléfono, dirección
   // o concepto) encadenada con el filtro por estado de mora. Todo en memoria.
   const pendientesFiltrados = useMemo(() => {
     const termino = busquedaPendiente.trim().toLowerCase();
-    return pendientes.filter((item) => {
-      const cumpleTexto = !termino || [item.inquilino_nombre, item.inquilino_telefono, item.propiedad_direccion, String(item.contrato_id), conceptoLegible(item.concepto)]
+    return (pendientes ?? []).filter((item) => {
+      if (!item) return false;
+      const cumpleTexto = !termino || [item?.inquilino_nombre, item?.inquilino_telefono, item?.propiedad_direccion, String(item?.contrato_id ?? ''), conceptoLegible(item?.concepto)]
         .some((campo) => String(campo ?? '').toLowerCase().includes(termino));
       if (filtroEstadoCobro === 'al_dia') return cumpleTexto && !estaEnMoraCobro(item);
       if (filtroEstadoCobro === 'en_mora') return cumpleTexto && estaEnMoraCobro(item);
@@ -268,8 +270,9 @@ export default function PagosPage() {
   }, [pendientes, busquedaPendiente, filtroEstadoCobro]);
 
   const conteoMoraCobros = useMemo(() => {
-    const enMora = pendientes.filter(estaEnMoraCobro).length;
-    return { enMora, alDia: pendientes.length - enMora };
+    const listaSegura = (pendientes ?? []).filter(Boolean);
+    const enMora = listaSegura.filter(estaEnMoraCobro).length;
+    return { enMora, alDia: listaSegura.length - enMora };
   }, [pendientes]);
 
   const filtrosCobroActivos =
@@ -422,6 +425,7 @@ export default function PagosPage() {
   // al inquilino del contrato para el período en bandeja. Solo lectura
   // en el backend: no altera saldos. Feedback con banner de éxito/error.
   const enviarRecordatorioCobro = async (item) => {
+    if (!item?.contrato_id) return;
     setEnviandoRecordatorioId(item.contrato_id);
     setAvisoCobro(null);
     try {
@@ -481,7 +485,7 @@ export default function PagosPage() {
         monto: formulario.monto,
         fecha_pago: formulario.fecha_pago,
         medio_pago: formulario.medio_pago,
-        ...(esDepositoCobro ? {} : { periodo: formulario.periodo.trim(), incluir_mora: incluirMora }),
+        ...(esDepositoCobro ? {} : { periodo: String(formulario.periodo ?? '').trim(), incluir_mora: incluirMora }),
       });
       const contratoCobrado = contratoPorId[formulario.contrato_id];
       const inquilinoCobrado = contratoCobrado ? inquilinoPorId[contratoCobrado.inquilino_id] : null;

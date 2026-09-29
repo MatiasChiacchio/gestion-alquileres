@@ -67,9 +67,9 @@ export default function PagosHistorialPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mes]);
 
-  const contratoPorId = Object.fromEntries(contratos.map((c) => [c.id, c]));
-  const inquilinoPorId = Object.fromEntries(inquilinos.map((i) => [i.id, i]));
-  const propiedadPorId = Object.fromEntries(propiedades.map((p) => [p.id, p]));
+  const contratoPorId = Object.fromEntries(contratos.filter(Boolean).map((c) => [c.id, c]));
+  const inquilinoPorId = Object.fromEntries(inquilinos.filter(Boolean).map((i) => [i.id, i]));
+  const propiedadPorId = Object.fromEntries(propiedades.filter(Boolean).map((p) => [p.id, p]));
   const mapas = { contratoPorId, inquilinoPorId, propiedadPorId };
 
   const estadoPagoPorId = useMemo(
@@ -81,14 +81,15 @@ export default function PagosHistorialPage() {
     const porTexto = filtrarPagosPorTexto(pagos, busqueda, mapas, true);
     if (filtroEstado === 'todos') return porTexto;
     return porTexto.filter((pago) => {
-      const saldado = esPeriodoSaldado(estadoPagoPorId, pago.id);
+      if (!pago) return false;
+      const saldado = esPeriodoSaldado(estadoPagoPorId, pago?.id);
       return filtroEstado === 'total' ? saldado : !saldado;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pagos, busqueda, filtroEstado, estadoPagoPorId, contratos, inquilinos, propiedades]);
 
   const totalSeleccion = useMemo(
-    () => pagosFiltrados.reduce((acum, pago) => acum + (Number(pago.monto) || 0), 0),
+    () => pagosFiltrados.reduce((acum, pago) => acum + (Number(pago?.monto) || 0), 0),
     [pagosFiltrados]
   );
 

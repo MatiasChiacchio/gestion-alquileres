@@ -106,6 +106,7 @@ export const normalizarTelefonoAR = (telefono) => {
 };
 
 export const etiquetaContrato = (contrato, inquilinoPorId = {}, propiedadPorId = {}) => {
+  if (!contrato) return 'Contrato desconocido';
   const inquilino = inquilinoPorId[contrato.inquilino_id];
   const propiedad = propiedadPorId[contrato.propiedad_id];
   const nombre = inquilino ? `${inquilino.nombre} ${inquilino.apellido}` : `Inquilino ${contrato.inquilino_id}`;
@@ -119,13 +120,15 @@ export const etiquetaContrato = (contrato, inquilinoPorId = {}, propiedadPorId =
 export const calcularEstadoPagos = (listaPagos, contratos) => {
   const resultado = {};
   const acumulados = {};
+  const listaContratos = Array.isArray(contratos) ? contratos.filter(Boolean) : [];
   const canonPorContrato = Object.fromEntries(
-    contratos.map((c) => [c.id, Number(c.monto_mensual) || 0])
+    listaContratos.map((c) => [c.id, Number(c.monto_mensual) || 0])
   );
-  [...listaPagos]
-    .sort((a, b) => (a.id ?? 0) - (b.id ?? 0))
+  [...(Array.isArray(listaPagos) ? listaPagos : [])]
+    .filter(Boolean)
+    .sort((a, b) => ((a?.id) ?? 0) - ((b?.id) ?? 0))
     .forEach((pago) => {
-      if (esDeposito(pago)) return;
+      if (!pago || esDeposito(pago)) return;
       const clave = `${pago.contrato_id}|${pago.periodo}`;
       const canon = canonPorContrato[pago.contrato_id] || 0;
       acumulados[clave] = (acumulados[clave] || 0) + (Number(pago.monto) || 0);
@@ -140,11 +143,14 @@ export const esPeriodoSaldado = (estadoPagoPorId, pagoId) => {
 };
 
 // Búsqueda textual por locatario, DNI, dirección, #recibo (y período si se pide).
+// Tolera listas con huecos y registros incompletos: nunca lanza.
 export const filtrarPagosPorTexto = (lista, texto, mapas, conPeriodo = false) => {
   const termino = String(texto ?? '').trim().toLowerCase();
-  if (!termino) return lista;
-  const { contratoPorId = {}, inquilinoPorId = {}, propiedadPorId = {} } = mapas;
-  return lista.filter((pago) => {
+  const listaSegura = Array.isArray(lista) ? lista.filter(Boolean) : [];
+  if (!termino) return listaSegura;
+  const { contratoPorId = {}, inquilinoPorId = {}, propiedadPorId = {} } = mapas ?? {};
+  return listaSegura.filter((pago) => {
+    if (!pago) return false;
     const contrato = contratoPorId[pago.contrato_id];
     const inquilino = contrato ? inquilinoPorId[contrato.inquilino_id] : null;
     const propiedad = contrato ? propiedadPorId[contrato.propiedad_id] : null;

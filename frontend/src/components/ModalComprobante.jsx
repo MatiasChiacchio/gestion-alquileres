@@ -31,18 +31,25 @@ export default function ModalComprobante({ pago, inquilino, propiedad, onClose }
     let activo = true;
     setEnlaceRecibo(null);
     setErrorEnlace(false);
+    if (!pago?.id) {
+      setErrorEnlace(true);
+      return () => { activo = false; };
+    }
     obtenerEnlaceRecibo(pago.id)
       .then((datos) => { if (activo) setEnlaceRecibo(datos?.url ?? null); })
       .catch(() => { if (activo) setErrorEnlace(true); });
     return () => { activo = false; };
-  }, [pago.id]);
+  }, [pago?.id]);
+
+  // Sin pago no hay nada que mostrar: evita romper el árbol.
+  if (!pago) return null;
 
   const mensajeWhatsApp = esDepositoComprobante
-    ? `Hola ${inquilino?.nombre ?? `Contrato #${pago.contrato_id}`}, confirmamos la recepción de tu depósito en garantía de ` +
-      `$${formatoMonedaRecibo(pago.monto)} (Contrato #${pago.contrato_id}).\n\n` +
+    ? `Hola ${inquilino?.nombre ?? `Contrato #${pago?.contrato_id ?? '—'}`}, confirmamos la recepción de tu depósito en garantía de ` +
+      `$${formatoMonedaRecibo(pago?.monto)} (Contrato #${pago?.contrato_id ?? '—'}).\n\n` +
       `Puedes ver y descargar tu recibo oficial en el siguiente enlace:\n${enlaceRecibo}\n\n¡Muchas gracias!`
-    : `Hola ${inquilino?.nombre ?? `Contrato #${pago.contrato_id}`}, confirmamos la recepción de tu pago de ` +
-      `$${formatoMonedaRecibo(pago.monto)} correspondiente al período ${periodoLegibleRecibo(pago.periodo)}.\n\n` +
+    : `Hola ${inquilino?.nombre ?? `Contrato #${pago?.contrato_id ?? '—'}`}, confirmamos la recepción de tu pago de ` +
+      `$${formatoMonedaRecibo(pago?.monto)} correspondiente al período ${periodoLegibleRecibo(pago?.periodo)}.\n\n` +
       `Puedes ver y descargar tu recibo oficial en el siguiente enlace:\n${enlaceRecibo}\n\n¡Muchas gracias!`;
 
   const compartirWhatsApp = () => {
@@ -52,6 +59,10 @@ export default function ModalComprobante({ pago, inquilino, propiedad, onClose }
 
   // Descarga el PDF con el token (el interceptor lo adjunta) y lo abre en pestaña nueva.
   const verReciboPdf = async () => {
+    if (!pago?.id) {
+      alert('No se pudo abrir el recibo.');
+      return;
+    }
     try {
       const respuesta = await api.get(`/pagos/${pago.id}/recibo`, { responseType: 'blob' });
       const url = URL.createObjectURL(new Blob([respuesta.data], { type: 'application/pdf' }));

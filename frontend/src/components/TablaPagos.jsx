@@ -18,11 +18,12 @@ const CLASE_BADGE_CONCEPTO_DEPOSITO = `${CLASE_BASE_BADGE} border-violet-800/60 
 const CLASE_BADGE_CONCEPTO_ALQUILER = `${CLASE_BASE_BADGE} border-slate-700 bg-slate-800/80 text-slate-300`;
 
 // Badge de concepto: distingue la garantía del canon mensual.
-const badgeConcepto = (pago) => (
-  esDeposito(pago)
+const badgeConcepto = (pago) => {
+  if (!pago) return null;
+  return esDeposito(pago)
     ? <span className={CLASE_BADGE_CONCEPTO_DEPOSITO}>{conceptoLegible('DEPOSITO')}</span>
-    : <span className={CLASE_BADGE_CONCEPTO_ALQUILER}>{conceptoLegible('ALQUILER')}</span>
-);
+    : <span className={CLASE_BADGE_CONCEPTO_ALQUILER}>{conceptoLegible('ALQUILER')}</span>;
+};
 
 // Tabla de pagos compartida (mes en curso e historial): mismas columnas,
 // mora, badges de estado y acciones. Sin lógica de carga ni modales.
@@ -39,23 +40,26 @@ export default function TablaPagos({
   onEliminar,
 }) {
   const nombreLocatario = (pago) => {
-    const contrato = contratoPorId[pago.contrato_id];
+    if (!pago) return '—';
+    const contrato = contratoPorId[pago?.contrato_id];
     const inquilino = contrato ? inquilinoPorId[contrato.inquilino_id] : null;
     return inquilino ? `${inquilino.nombre} ${inquilino.apellido}` : `Contrato #${pago.contrato_id}`;
   };
 
   const direccion = (pago) => {
-    const contrato = contratoPorId[pago.contrato_id];
+    if (!pago) return '—';
+    const contrato = contratoPorId[pago?.contrato_id];
     const propiedad = contrato ? propiedadPorId[contrato.propiedad_id] : null;
     return propiedad ? formatearDireccionCompleta(propiedad) : '—';
   };
 
   const badgeEstado = (pago) => {
+    if (!pago) return <span className="text-xs text-slate-500">—</span>;
     // La garantía no integra el RF05 del canon: estado propio violeta.
     if (esDeposito(pago)) {
       return <span className={CLASE_BADGE_CONCEPTO_DEPOSITO}>Garantía cobrada</span>;
     }
-    const estado = estadoPagoPorId[pago.id];
+    const estado = (estadoPagoPorId ?? {})[pago?.id];
     if (!estado || !(estado.canon > 0)) return <span className="text-xs text-slate-500">—</span>;
     return estado.acumulado >= estado.canon ? (
       <span className={CLASE_BADGE_TOTAL}>Total</span>
@@ -67,8 +71,8 @@ export default function TablaPagos({
   };
 
   const celdaMora = (pago) => {
-    const interes = Number(pago.interes_mora) || 0;
-    const dias = Number(pago.dias_retraso) || 0;
+    const interes = Number(pago?.interes_mora) || 0;
+    const dias = Number(pago?.dias_retraso) || 0;
     if (!(interes > 0)) {
       return <span className="text-xs text-slate-500">Sin mora</span>;
     }
@@ -80,7 +84,8 @@ export default function TablaPagos({
   };
 
   const resolverRelaciones = (pago) => {
-    const contrato = contratoPorId[pago.contrato_id];
+    if (!pago) return { pago: null, contrato: null, inquilino: null, propiedad: null };
+    const contrato = contratoPorId[pago?.contrato_id];
     return {
       pago,
       contrato,
@@ -97,7 +102,7 @@ export default function TablaPagos({
         type="button"
         onClick={() => onComprobante?.(resolverRelaciones(pago))}
         title="Comprobante"
-        aria-label={`Ver comprobante del pago ${pago.id}`}
+        aria-label={`Ver comprobante del pago ${pago?.id ?? 'desconocido'}`}
         className={`${claseBoton} text-emerald-400`}
       >
         <ReceiptText size={16} />
@@ -106,7 +111,7 @@ export default function TablaPagos({
         type="button"
         onClick={() => onEditar?.(pago)}
         title="Editar"
-        aria-label={`Editar pago ${pago.id}`}
+        aria-label={`Editar pago ${pago?.id ?? 'desconocido'}`}
         className={`${claseBoton} text-slate-300 hover:text-slate-100`}
       >
         <Edit size={16} />
@@ -114,13 +119,16 @@ export default function TablaPagos({
       {isAdmin && (
         <BotonEliminar
           onClick={() => onEliminar?.(pago)}
-          deshabilitado={eliminandoId === pago.id}
+          deshabilitado={eliminandoId === pago?.id}
           titulo="Eliminar"
-          etiquetaAria={`Eliminar pago ${pago.id}`}
+          etiquetaAria={`Eliminar pago ${pago?.id ?? 'desconocido'}`}
         />
       )}
     </div>
   );
+
+  // Filas seguras: tolera lista ausente o con huecos sin romper el árbol.
+  const filasSeguras = Array.isArray(lista) ? lista.filter(Boolean) : [];
 
   return (
     <>
@@ -140,25 +148,25 @@ export default function TablaPagos({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/40">
-            {lista.map((pago) => (
-              <tr key={pago.id} className="transition-colors hover:bg-slate-800/30">
+            {filasSeguras.map((pago, indice) => (
+              <tr key={pago?.id ?? `pago-${indice}`} className="transition-colors hover:bg-slate-800/30">
                 <td className="whitespace-nowrap px-4 py-3 text-center">
-                  <p className="font-bold text-slate-100">#{pago.id}</p>
-                  <p className="text-xs text-slate-400">{formatearFecha(pago.fecha_pago)}</p>
+                  <p className="font-bold text-slate-100">#{pago?.id ?? '—'}</p>
+                  <p className="text-xs text-slate-400">{formatearFecha(pago?.fecha_pago)}</p>
                 </td>
                 <td className="px-4 py-3">
                   <p className="font-semibold text-slate-100">{nombreLocatario(pago)}</p>
                   <p className="text-xs text-slate-400">{direccion(pago)}</p>
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 text-center">{badgeConcepto(pago)}</td>
-                <td className="whitespace-nowrap px-4 py-3 text-center text-slate-300">{periodoCorto(pago.periodo)}</td>
+                <td className="whitespace-nowrap px-4 py-3 text-center text-slate-300">{periodoCorto(pago?.periodo)}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-slate-100">
-                  {formatCurrency(pago.monto)}
+                  {formatCurrency(pago?.monto)}
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 text-center">{celdaMora(pago)}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-center">
                   <span className="inline-block rounded-full border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-300">
-                    {medioLegible(pago.medio_pago)}
+                    {medioLegible(pago?.medio_pago)}
                   </span>
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 text-center">{badgeEstado(pago)}</td>
@@ -172,13 +180,13 @@ export default function TablaPagos({
       </div>
 
       <div className="space-y-2 md:hidden">
-        {lista.map((pago) => (
-          <div key={pago.id} className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-4 shadow-lg">
+        {filasSeguras.map((pago, indice) => (
+          <div key={pago?.id ?? `pago-${indice}`} className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-4 shadow-lg">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="font-bold text-slate-100">#{pago.id} · {nombreLocatario(pago)}</p>
+                <p className="font-bold text-slate-100">#{pago?.id ?? '—'} · {nombreLocatario(pago)}</p>
                 <p className="text-xs text-slate-400">
-                  {direccion(pago)} · {periodoCorto(pago.periodo)} · {medioLegible(pago.medio_pago)}
+                  {direccion(pago)} · {periodoCorto(pago?.periodo)} · {medioLegible(pago?.medio_pago)}
                 </p>
               </div>
               <div className="flex shrink-0 flex-col items-end gap-1">
@@ -187,7 +195,7 @@ export default function TablaPagos({
               </div>
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-              <span className="font-bold text-slate-100">{formatCurrency(pago.monto)}</span>
+              <span className="font-bold text-slate-100">{formatCurrency(pago?.monto)}</span>
               {celdaMora(pago)}
               {botones(pago)}
             </div>

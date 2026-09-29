@@ -11,15 +11,17 @@ const CLASE_BADGE_CONCEPTO_DEPOSITO = `${CLASE_BASE_BADGE} border-violet-800/60 
 const CLASE_BADGE_CONCEPTO_ALQUILER = `${CLASE_BASE_BADGE} border-slate-700 bg-slate-800/80 text-slate-300`;
 
 // Clave única de fila: un contrato puede traer canon + depósito juntos.
-export const claveCobroPendiente = (item) =>
-  `${item.contrato_id}-${String(item.concepto ?? 'ALQUILER').toUpperCase()}-${item.periodo ?? 'sp'}`;
+// Nunca es undefined: tolera filas incompletas sin romper el listado.
+export const claveCobroPendiente = (item, indice = 0) =>
+  `${item?.contrato_id ?? `s-c-${indice}`}-${String(item?.concepto ?? 'ALQUILER').toUpperCase()}-${item?.periodo ?? 'sp'}`;
 
 // Badge de concepto: distingue la garantía del canon mensual.
-export const badgeConceptoCobro = (item) => (
-  esDeposito(item)
+export const badgeConceptoCobro = (item) => {
+  if (!item) return null;
+  return esDeposito(item)
     ? <span className={CLASE_BADGE_CONCEPTO_DEPOSITO}>{conceptoLegible('DEPOSITO')}</span>
-    : <span className={CLASE_BADGE_CONCEPTO_ALQUILER}>{conceptoLegible('ALQUILER')}</span>
-);
+    : <span className={CLASE_BADGE_CONCEPTO_ALQUILER}>{conceptoLegible('ALQUILER')}</span>;
+};
 
 // Días que quedan hasta el vencimiento (negativo si ya venció).
 const diasHastaVencimiento = (fechaVencimiento) => {
@@ -36,6 +38,7 @@ const diasHastaVencimiento = (fechaVencimiento) => {
 // Badge operativo: la garantía no tiene vencimiento ni mora (badge propio);
 // el canon conserva verde al día, amarillo próximo (≤2 días), rojo en mora.
 export const badgeMoraCobro = (item) => {
+  if (!item) return null;
   if (esDeposito(item)) {
     return (
       <span className={CLASE_BADGE_CONCEPTO_DEPOSITO}>
@@ -71,10 +74,10 @@ export default function TablaCobrosPendientes({
   enviandoRecordatorioId = null,
 }) {
   const botonRecordatorio = (item) => {
-    // La garantía no tiene vencimiento mensual: sin recordatorio.
-    if (esDeposito(item)) return null;
-    const email = (item.inquilino_email || '').trim();
-    const enviando = enviandoRecordatorioId === item.contrato_id;
+    // Filas incompletas o garantía sin vencimiento mensual: sin recordatorio.
+    if (!item || esDeposito(item)) return null;
+    const email = (item?.inquilino_email || '').trim();
+    const enviando = enviandoRecordatorioId === item?.contrato_id;
     return (
       <button
         type="button"
@@ -89,6 +92,8 @@ export default function TablaCobrosPendientes({
       </button>
     );
   };
+  // Filas seguras: tolera lista ausente o con huecos sin romper el árbol.
+  const filasSeguras = Array.isArray(lista) ? lista.filter(Boolean) : [];
   return (
     <>
       <div className="hidden w-full overflow-x-auto rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md md:block">
@@ -105,8 +110,8 @@ export default function TablaCobrosPendientes({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/40">
-              {lista.map((item) => (
-                <tr key={claveCobroPendiente(item)} className="transition-colors hover:bg-slate-800/30">
+              {filasSeguras.map((item, indice) => (
+                <tr key={claveCobroPendiente(item, indice)} className="transition-colors hover:bg-slate-800/30">
                   <td className="px-4 py-3">
                     <p className="font-semibold text-slate-100">{item.inquilino_nombre}</p>
                     <p className="text-xs text-slate-400">{item.inquilino_telefono ?? 'Sin teléfono'}</p>
@@ -150,8 +155,8 @@ export default function TablaCobrosPendientes({
       </div>
 
       <div className="space-y-2 md:hidden">
-        {lista.map((item) => (
-          <div key={claveCobroPendiente(item)} className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-4 shadow-lg">
+        {filasSeguras.map((item, indice) => (
+          <div key={claveCobroPendiente(item, indice)} className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-4 shadow-lg">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="font-bold text-slate-100">{item.inquilino_nombre}</p>
