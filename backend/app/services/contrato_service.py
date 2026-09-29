@@ -76,6 +76,23 @@ def _validar_porcentaje_mora(valor) -> Decimal:
     return porcentaje
 
 
+def _validar_deposito_monto(valor) -> Decimal | None:
+    """Valida el depósito en garantía: ausente/vacío -> None (no exigible).
+
+    Un monto presente debe ser Decimal(12, 2) mayor a cero; el contrato
+    nace entonces con deposito_estado 'PENDIENTE'.
+    """
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
+        return None
+    try:
+        monto = Decimal(str(valor)).quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError, TypeError, AttributeError):
+        raise ValueError("El monto del depósito debe ser un número válido con hasta 2 decimales.")
+    if monto <= Decimal("0.00"):
+        raise ValueError("El monto del depósito debe ser mayor a cero.")
+    return monto
+
+
 def _resolver_cuenta_creacion(cuenta_id) -> int:
     """Cuenta para altas: explícita, g.cuenta_id o 1 por defecto."""
     if cuenta_id is not None:
@@ -149,8 +166,14 @@ def crear_contrato(
     dia_pago=None,
     porcentaje_mora_diaria=None,
     cuenta_id: int | None = None,
+    deposito_monto=None,
 ) -> Contrato:
-    """Crea un contrato activo y marca la propiedad como alquilada (atómico)."""
+    """Crea un contrato activo y marca la propiedad como alquilada (atómico).
+
+    Con `deposito_monto` mayor a cero pacta el depósito en garantía
+    (deposito_estado inicial 'PENDIENTE'); ausente deja el depósito
+    no exigible (monto y estado en None, neutral para listados y saldos).
+    """
     cuenta_resuelta = _resolver_cuenta_creacion(cuenta_id)
     _exigir_cuenta_existente(cuenta_resuelta)
     propiedad = Propiedad.query.filter_by(
@@ -180,6 +203,7 @@ def crear_contrato(
     if inicio >= fin:
         raise ValueError("La fecha de inicio debe ser anterior a la fecha de fin.")
     monto = _convertir_monto(monto_mensual)
+    deposito = _validar_deposito_monto(deposito_monto)
 
     contrato = Contrato(
         cuenta_id=cuenta_resuelta,
@@ -191,6 +215,8 @@ def crear_contrato(
         dia_pago=_validar_dia_pago(dia_pago),
         porcentaje_mora_diaria=_validar_porcentaje_mora(porcentaje_mora_diaria),
         estado="activo",
+        deposito_monto=deposito,
+        deposito_estado="PENDIENTE" if deposito is not None else None,
     )
     try:
         db.session.add(contrato)
@@ -382,7 +408,8 @@ def renovar_contrato(
 
 
 def asegurar_esquema_contratos() -> None:
-    """Migración defensiva: agrega día de pago, mora, aviso y rescisión si faltan."""
+    """Migración defensiva: agrega día de pago, mora, aviso, rescisión,
+    cuenta y depósito en garantía si faltan."""
     from sqlalchemy import inspect, text
 
     inspector = inspect(db.engine)
@@ -407,6 +434,12 @@ def asegurar_esquema_contratos() -> None:
         "cuenta_id": "ADD COLUMN cuenta_id INTEGER DEFAULT 1"
         if es_sqlite
         else "ADD COLUMN cuenta_id INT NOT NULL DEFAULT 1",
+        "deposito_monto": "ADD COLUMN deposito_monto NUMERIC(12, 2)"
+        if es_sqlite
+        else "ADD COLUMN deposito_monto DECIMAL(12, 2) NULL",
+        "deposito_estado": "ADD COLUMN deposito_estado VARCHAR(20)"
+        if es_sqlite
+        else "ADD COLUMN deposito_estado VARCHAR(20) NULL",
     }
     for columna, clausula in agregados.items():
         if columna not in existentes:

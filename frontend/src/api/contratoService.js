@@ -41,6 +41,24 @@ export const procesarVencimientosContratos = async () => {
   return response.data.data;
 };
 
+// Depósito en garantía: estado (monto, cobrado, saldo), cobro sin mora
+// (emite comprobante por el canal habitual de recibos) y cierre
+// terminal DEVUELTO | RETENIDO (solo desde PAGADO).
+export const getDeposito = async (id) => {
+  const response = await api.get(`/contratos/${id}/deposito`);
+  return response.data.data;
+};
+
+export const cobrarDeposito = async (id, data) => {
+  const response = await api.post(`/contratos/${id}/deposito/cobros`, data);
+  return response.data.data;
+};
+
+export const actualizarDeposito = async (id, depositoEstado) => {
+  const response = await api.put(`/contratos/${id}/deposito`, { deposito_estado: depositoEstado });
+  return response.data.data;
+};
+
 // Elimina un contrato no activo sin pagos (409 si tiene historial financiero)
 export const deleteContrato = async (id) => {
   const response = await api.delete(`/contratos/${id}`);

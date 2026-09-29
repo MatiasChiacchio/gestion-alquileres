@@ -81,6 +81,7 @@ def crear_contrato():
             dia_pago=datos.get("dia_pago"),
             porcentaje_mora_diaria=datos.get("porcentaje_mora_diaria"),
             cuenta_id=getattr(g, "cuenta_id", None),
+            deposito_monto=datos.get("deposito_monto"),
         )
         return jsonify({"data": contrato.to_dict()}), 201
     except ValueError as exc:
@@ -134,6 +135,68 @@ def estado_saldo_periodo(contrato_id: int, periodo: str):
             fecha_liquidacion=fecha,
         )
         return jsonify({"data": estado}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@contrato_bp.route("/<int:contrato_id>/deposito", methods=["GET"])
+@jwt_required
+def estado_deposito(contrato_id: int):
+    """Retorna monto, estado, cobrado y saldo del depósito en garantía.
+
+    Contratos sin depósito responden neutral (exigible False) sin
+    romper listados ni cálculos de alquiler.
+    """
+    try:
+        estado = pago_service.obtener_estado_deposito(
+            contrato_id, cuenta_id=getattr(g, "cuenta_id", None)
+        )
+        return jsonify({"data": estado}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@contrato_bp.route("/<int:contrato_id>/deposito/cobros", methods=["POST"])
+@jwt_required
+def cobrar_deposito(contrato_id: int):
+    """Registra un cobro del depósito en garantía (sin mora ni día de corte).
+
+    Cuerpo: {"monto", "fecha_pago": "YYYY-MM-DD", "medio_pago"}.
+    Emite comprobante por el canal habitual de recibos del pago creado.
+    """
+    datos = _cuerpo_json()
+    if datos is None:
+        return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    try:
+        pago = pago_service.registrar_cobro_deposito(
+            contrato_id,
+            datos.get("monto"),
+            datos.get("fecha_pago"),
+            datos.get("medio_pago"),
+            cuenta_id=getattr(g, "cuenta_id", None),
+        )
+        return jsonify({"data": pago.to_dict()}), 201
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@contrato_bp.route("/<int:contrato_id>/deposito", methods=["PUT"])
+@jwt_required
+def actualizar_deposito(contrato_id: int):
+    """Marca el depósito DEVUELTO o RETENIDO (solo desde PAGADO, terminal).
+
+    Cuerpo: {"deposito_estado": "DEVUELTO" | "RETENIDO"}.
+    """
+    datos = _cuerpo_json()
+    if datos is None:
+        return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    try:
+        contrato = pago_service.actualizar_estado_deposito(
+            contrato_id,
+            datos.get("deposito_estado"),
+            cuenta_id=getattr(g, "cuenta_id", None),
+        )
+        return jsonify({"data": contrato.to_dict()}), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
 

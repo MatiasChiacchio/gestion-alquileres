@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Bell, FileCheck, History, RefreshCw, Search, X, XCircle } from 'lucide-react';
-import { cambiarEstadoContrato, createContrato, deleteContrato, getContratos, procesarVencimientosContratos, renovarContrato } from '../api/contratoService';
+import { Bell, FileCheck, HandCoins, History, RefreshCw, Search, X, XCircle } from 'lucide-react';
+import { cambiarEstadoContrato, cobrarDeposito, createContrato, deleteContrato, getContratos, getDeposito, procesarVencimientosContratos, renovarContrato } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { getPropiedades } from '../api/propiedadService';
 import { useAuth } from '../context/AuthContext.jsx';
 import ConfirmModal from '../components/ConfirmModal.jsx';
+import ModalComprobante from '../components/ModalComprobante.jsx';
 import BadgeEstado from '../components/ui/BadgeEstado.jsx';
 import BotonEliminar from '../components/ui/BotonEliminar.jsx';
 import { estaProximoAVencer, estaVencido } from '../utils/vencimientos.js';
@@ -21,6 +22,8 @@ const valoresIniciales = {
   monto_mensual: '',
   dia_pago: '10',
   porcentaje_mora_diaria: '0',
+  requiere_deposito: true,
+  deposito_monto: '',
 };
 
 const filtrarMontoPositivo = (valor) => {
@@ -55,6 +58,13 @@ const validarContrato = (datos) => {
   const mora = String(datos.porcentaje_mora_diaria ?? '').trim();
   if (mora !== '' && (Number.isNaN(Number(mora)) || Number(mora) < 0 || Number(mora) > 100)) {
     fallos.porcentaje_mora_diaria = 'El % de mora debe estar entre 0 y 100.';
+  }
+  if (datos.requiere_deposito) {
+    const dep = String(datos.deposito_monto ?? '').trim();
+    if (dep === '') fallos.deposito_monto = 'El monto del depósito es obligatorio.';
+    else if (Number.isNaN(Number(dep)) || Number(dep) <= 0) {
+      fallos.deposito_monto = 'El monto del depósito debe ser mayor a 0.';
+    }
   }
   return fallos;
 };
@@ -134,6 +144,16 @@ export default function ContratosPage() {
   // Indica si el monto actual proviene del autocompletado (precio base).
   // Se apaga ante edición manual para respetar el valor del usuario.
   const [montoSugerido, setMontoSugerido] = useState(false);
+  // El depósito se prellena con el canon por conveniencia (editable);
+  // el flag se apaga ante edición manual del depósito.
+  const [depositoSugerido, setDepositoSugerido] = useState(false);
+  // Cobro rápido del depósito en garantía (badge Pendiente -> modal).
+  const [cobroDeposito, setCobroDeposito] = useState(null);
+  const [formDeposito, setFormDeposito] = useState({ monto: '', fecha_pago: '', medio_pago: '' });
+  const [guardandoDeposito, setGuardandoDeposito] = useState(false);
+  const [errorDeposito, setErrorDeposito] = useState(null);
+  const [erroresDeposito, setErroresDeposito] = useState({});
+  const [comprobanteDeposito, setComprobanteDeposito] = useState(null);
   const [procesandoVencimientos, setProcesandoVencimientos] = useState(false);
   const [avisoVencimientos, setAvisoVencimientos] = useState(null);
 
@@ -166,31 +186,71 @@ export default function ContratosPage() {
   const propiedadesDisponibles = propiedades.filter((p) => p.estado === 'disponible');
 
   const actualizarCampo = (campo) => (evento) => {
+    // Checkbox de garantía: al activar prellena con el canon vigente
+    // (o conserva lo ya cargado); al desactivar limpia y su error.
+    if (campo === 'requiere_deposito') {
+      const checked = evento.target.checked;
+      setFormulario((previo) => ({
+        ...previo,
+        requiere_deposito: checked,
+        deposito_monto: checked
+          ? (String(previo.deposito_monto ?? '').trim() !== '' ? previo.deposito_monto : String(previo.monto_mensual ?? ''))
+          : '',
+      }));
+      setDepositoSugerido(checked);
+      setErrores((previo) => {
+        if (!previo.deposito_monto) return previo;
+        const copia = { ...previo };
+        delete copia.deposito_monto;
+        return copia;
+      });
+      return;
+    }
     let valor = evento.target.value;
-    if (campo === 'monto_mensual' || campo === 'porcentaje_mora_diaria') valor = filtrarMontoPositivo(valor);
+    if (campo === 'monto_mensual' || campo === 'porcentaje_mora_diaria' || campo === 'deposito_monto') {
+      valor = filtrarMontoPositivo(valor);
+    }
     if (campo === 'dia_pago') valor = filtrarDiaPago(valor);
     // Autorrelleno reactivo: al elegir propiedad se sugiere su precio base
-    // como monto mensual; al deseleccionar se limpia al placeholder.
+    // como monto mensual (y como depósito si la garantía sigue sugerida);
+    // al deseleccionar se limpia al placeholder.
     if (campo === 'propiedad_id') {
       const propiedad = propiedadPorId[valor];
       const precio = propiedad?.precio_base ?? propiedad?.precio;
       const sugerencia = valor !== '' && precio !== null && precio !== undefined && String(precio) !== ''
         ? String(precio)
         : '';
-      setFormulario((previo) => ({ ...previo, propiedad_id: valor, monto_mensual: sugerencia }));
+      setFormulario((previo) => ({
+        ...previo,
+        propiedad_id: valor,
+        monto_mensual: sugerencia,
+        ...(previo.requiere_deposito ? { deposito_monto: sugerencia } : {}),
+      }));
       setMontoSugerido(sugerencia !== '');
+      setDepositoSugerido(sugerencia !== '' && formulario.requiere_deposito);
       setErrores((previo) => {
-        if (!previo.propiedad_id && !previo.monto_mensual) return previo;
+        if (!previo.propiedad_id && !previo.monto_mensual && !previo.deposito_monto) return previo;
         const copia = { ...previo };
         delete copia.propiedad_id;
         delete copia.monto_mensual;
+        delete copia.deposito_monto;
         return copia;
       });
       return;
     }
     // Edición manual del monto: respetar el valor (apaga la sugerencia).
-    if (campo === 'monto_mensual') setMontoSugerido(false);
-    setFormulario((previo) => ({ ...previo, [campo]: valor }));
+    // El depósito sugerido acompaña al canon hasta su primera edición.
+    if (campo === 'monto_mensual') {
+      setMontoSugerido(false);
+      setFormulario((previo) => ({
+        ...previo,
+        monto_mensual: valor,
+        ...(depositoSugerido && previo.requiere_deposito ? { deposito_monto: valor } : {}),
+      }));
+    } else {
+      if (campo === 'deposito_monto') setDepositoSugerido(false);
+      setFormulario((previo) => ({ ...previo, [campo]: valor }));
+    }
     setErrores((previo) => {
       if (!previo[campo]) return previo;
       const copia = { ...previo };
@@ -205,6 +265,7 @@ export default function ContratosPage() {
     setErrorFormulario(null);
     setErrores({});
     setMontoSugerido(false);
+    setDepositoSugerido(false);
   };
 
   const hayCambiosCreacion =
@@ -214,7 +275,9 @@ export default function ContratosPage() {
     formulario.fecha_fin !== '' ||
     String(formulario.monto_mensual) !== '' ||
     String(formulario.dia_pago) !== '10' ||
-    String(formulario.porcentaje_mora_diaria) !== '0';
+    String(formulario.porcentaje_mora_diaria) !== '0' ||
+    formulario.requiere_deposito !== true ||
+    String(formulario.deposito_monto) !== '';
 
   const solicitarCerrarCreacion = () => {
     if (!hayCambiosCreacion) cerrarFormulario();
@@ -239,6 +302,7 @@ export default function ContratosPage() {
         monto_mensual: formulario.monto_mensual,
         dia_pago: formulario.dia_pago,
         porcentaje_mora_diaria: formulario.porcentaje_mora_diaria,
+        deposito_monto: formulario.requiere_deposito ? formulario.deposito_monto : null,
       });
       cerrarFormulario();
       await cargarDatos();
@@ -401,6 +465,95 @@ export default function ContratosPage() {
   };
 
   const dniInquilino = (contrato) => inquilinoPorId[contrato.inquilino_id]?.dni ?? '—';
+
+  // Badge de garantía: neutral sin monto pactado; PENDIENTE pulsante
+  // con acción de cobro; terminales sin acción.
+  const insigniaDeposito = (contrato) => {
+    if (contrato.deposito_monto === null || contrato.deposito_monto === undefined) {
+      return <span className="text-xs text-slate-500">Sin depósito</span>;
+    }
+    if (contrato.deposito_estado === 'PAGADO') return <BadgeEstado tono="verde" texto="Cobrado" />;
+    if (contrato.deposito_estado === 'DEVUELTO') return <BadgeEstado tono="gris" texto="Devuelto" />;
+    if (contrato.deposito_estado === 'RETENIDO') return <BadgeEstado tono="rojo" texto="Retenido" />;
+    return <BadgeEstado tono="ambar" texto="Pendiente" pulsante />;
+  };
+
+  const puedeCobrarDeposito = (contrato) =>
+    contrato.estado === 'activo' &&
+    contrato.deposito_monto !== null &&
+    contrato.deposito_monto !== undefined &&
+    (contrato.deposito_estado ?? 'PENDIENTE') === 'PENDIENTE';
+
+  const abrirCobroDeposito = async (contrato) => {
+    setCobroDeposito({ contrato, saldo: null });
+    setFormDeposito({ monto: '', fecha_pago: fechaHoy(), medio_pago: '' });
+    setErrorDeposito(null);
+    setErroresDeposito({});
+    try {
+      const estado = await getDeposito(contrato.id);
+      const saldo = Number(estado?.saldo_pendiente) || 0;
+      if (saldo <= 0) {
+        setErrorDeposito('El depósito ya se encuentra totalmente cobrado.');
+        return;
+      }
+      setCobroDeposito({ contrato, saldo });
+      setFormDeposito({ monto: String(estado.saldo_pendiente), fecha_pago: fechaHoy(), medio_pago: '' });
+    } catch (err) {
+      console.error('Error al traer el depósito:', err);
+      setErrorDeposito(err.response?.data?.error || 'No se pudo cargar el estado del depósito.');
+    }
+  };
+
+  const cerrarCobroDeposito = () => {
+    if (guardandoDeposito) return;
+    setCobroDeposito(null);
+    setErrorDeposito(null);
+    setErroresDeposito({});
+    setGuardandoDeposito(false);
+  };
+
+  const actualizarCampoDeposito = (campo) => (evento) => {
+    const valor = campo === 'monto' ? filtrarMontoPositivo(evento.target.value) : evento.target.value;
+    setFormDeposito((previo) => ({ ...previo, [campo]: valor }));
+    setErroresDeposito((previo) => {
+      if (!previo[campo]) return previo;
+      const copia = { ...previo };
+      delete copia[campo];
+      return copia;
+    });
+  };
+
+  const manejarCobroDeposito = async (evento) => {
+    evento.preventDefault();
+    if (!cobroDeposito?.contrato || guardandoDeposito) return;
+    const fallos = {};
+    const monto = String(formDeposito.monto ?? '').trim();
+    if (monto === '') fallos.monto = 'El monto es obligatorio.';
+    else if (Number.isNaN(Number(monto)) || Number(monto) <= 0) fallos.monto = 'El monto debe ser mayor a 0.';
+    if (!formDeposito.fecha_pago) fallos.fecha_pago = 'La fecha de cobro es obligatoria.';
+    if (!formDeposito.medio_pago) fallos.medio_pago = 'Seleccioná un medio de pago.';
+    setErroresDeposito(fallos);
+    if (Object.keys(fallos).length > 0) return;
+    try {
+      setGuardandoDeposito(true);
+      setErrorDeposito(null);
+      const pago = await cobrarDeposito(cobroDeposito.contrato.id, {
+        monto: formDeposito.monto,
+        fecha_pago: formDeposito.fecha_pago,
+        medio_pago: formDeposito.medio_pago,
+      });
+      setCobroDeposito(null);
+      await cargarDatos();
+      setComprobanteDeposito({ pago, contrato: cobroDeposito.contrato });
+    } catch (err) {
+      console.error('Error al cobrar el depósito:', err);
+      setErrorDeposito(err.response?.data?.error || 'No se pudo registrar el cobro del depósito.');
+    } finally {
+      setGuardandoDeposito(false);
+    }
+  };
+
+  const cerrarComprobanteDeposito = () => setComprobanteDeposito(null);
 
   // Historial: en rescindidos muestra fecha/motivo de rescisión en lugar
   // de la fecha de fin pactada; en finalizados conserva el fin pactado.
@@ -723,6 +876,40 @@ export default function ContratosPage() {
               {errores.porcentaje_mora_diaria && <p className="mt-1 text-xs text-rose-400">{errores.porcentaje_mora_diaria}</p>}
             </label>
           </div>
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2.5">
+            <input
+              type="checkbox"
+              checked={!!formulario.requiere_deposito}
+              onChange={actualizarCampo('requiere_deposito')}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-600"
+            />
+            <span className="text-sm font-medium text-slate-200">
+              Requiere depósito en garantía
+              <span className="block text-xs font-normal text-slate-400">
+                Se cobra por separado del alquiler, sin mora ni vencimiento mensual.
+              </span>
+            </span>
+          </label>
+          {formulario.requiere_deposito && (
+            <label>
+              Monto del depósito
+              <input
+                type="text"
+                inputMode="decimal"
+                value={formulario.deposito_monto}
+                onChange={actualizarCampo('deposito_monto')}
+                placeholder="Ej: 150000.00"
+                aria-invalid={!!errores.deposito_monto}
+                className={claseCampoContrato(!!errores.deposito_monto)}
+              />
+              {depositoSugerido && String(formulario.monto_mensual ?? '').trim() !== '' && !errores.deposito_monto && (
+                <p className="mt-1 text-xs text-slate-400">
+                  Sugerido igual al canon mensual. Podés editarlo según lo pactado.
+                </p>
+              )}
+              {errores.deposito_monto && <p className="mt-1 text-xs text-rose-400">{errores.deposito_monto}</p>}
+            </label>
+          )}
           {errorFormulario && (
             <p role="alert" className="m-0 text-sm text-rose-400">{errorFormulario}</p>
           )}
@@ -822,6 +1009,7 @@ export default function ContratosPage() {
                         <th scope="col" className="min-w-[200px] px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">Inquilino</th>
                         <th scope="col" className="w-52 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">Vigencia</th>
                         <th scope="col" className="w-36 px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-400">Canon mensual</th>
+                        <th scope="col" className="w-40 px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-400">Depósito</th>
                         <th scope="col" className="w-36 px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-400">Estado</th>
                         <th scope="col" className="w-52 px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-400">Acciones</th>
                       </tr>
@@ -848,6 +1036,25 @@ export default function ContratosPage() {
                             <p className="text-xs font-normal text-slate-400">
                               Día {contrato.dia_pago ?? 10} · Mora {contrato.porcentaje_mora_diaria ?? 0}%/día
                             </p>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-center">
+                            {contrato.deposito_monto !== null && contrato.deposito_monto !== undefined && (
+                              <p className="font-bold tabular-nums text-slate-100">{formatCurrency(contrato.deposito_monto)}</p>
+                            )}
+                            <span className="mt-1 inline-block">{insigniaDeposito(contrato)}</span>
+                            {puedeCobrarDeposito(contrato) && (
+                              <span className="mt-1 block">
+                                <button
+                                  type="button"
+                                  onClick={() => abrirCobroDeposito(contrato)}
+                                  title="Cobrar el depósito en garantía"
+                                  aria-label={`Cobrar depósito del contrato ${contrato.id}`}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-800/60 bg-amber-950/40 px-2 py-1 text-xs font-medium text-amber-300 transition-all hover:bg-amber-900/40"
+                                >
+                                  <HandCoins size={14} /> Cobrar
+                                </button>
+                              </span>
+                            )}
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 text-center">
                             {insigniaContrato(contrato)}
@@ -886,6 +1093,20 @@ export default function ContratosPage() {
                           <p className="font-bold tabular-nums text-slate-100">{formatCurrency(contrato.monto_mensual)}</p>
                           <p className="text-xs text-slate-400">
                             Día {contrato.dia_pago ?? 10} · Mora {contrato.porcentaje_mora_diaria ?? 0}%/día
+                          </p>
+                          <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
+                            Depósito {contrato.deposito_monto !== null && contrato.deposito_monto !== undefined ? formatCurrency(contrato.deposito_monto) : '—'}
+                            {insigniaDeposito(contrato)}
+                            {puedeCobrarDeposito(contrato) && (
+                              <button
+                                type="button"
+                                onClick={() => abrirCobroDeposito(contrato)}
+                                aria-label={`Cobrar depósito del contrato ${contrato.id}`}
+                                className="inline-flex items-center gap-1 rounded-lg border border-amber-800/60 bg-amber-950/40 px-2 py-1 text-xs font-medium text-amber-300 transition-all hover:bg-amber-900/40"
+                              >
+                                <HandCoins size={14} /> Cobrar
+                              </button>
+                            )}
                           </p>
                         </div>
                         {accionesContrato(contrato, 'compacto')}
@@ -1049,6 +1270,97 @@ export default function ContratosPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {cobroDeposito && (
+        <div role="dialog" aria-modal="true" aria-label={`Cobrar depósito del contrato ${cobroDeposito.contrato.id}`} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={manejarCobroDeposito}
+            className="grid w-full max-w-md gap-3 rounded-2xl border border-slate-800/90 bg-slate-900/95 p-6 text-sm text-slate-200 shadow-2xl backdrop-blur-xl"
+          >
+            <h2 className="m-0 text-base font-bold tracking-tight text-slate-100">
+              Cobrar depósito · Contrato #{cobroDeposito.contrato.id}
+            </h2>
+            <p className="m-0 text-xs text-slate-400">
+              {nombreInquilino(cobroDeposito.contrato)} · {direccionPropiedad(cobroDeposito.contrato)}
+              {cobroDeposito.saldo !== null && cobroDeposito.saldo !== undefined && (
+                <> · Saldo: <span className="font-semibold text-amber-300">{formatCurrency(cobroDeposito.saldo)}</span></>
+              )}
+            </p>
+            <p className="m-0 text-xs text-slate-500">
+              Cobro sin mora ni vencimiento mensual. Emite su comprobante en PDF.
+            </p>
+            <label>
+              Monto a cobrar
+              <input
+                type="text"
+                inputMode="decimal"
+                value={formDeposito.monto}
+                onChange={actualizarCampoDeposito('monto')}
+                placeholder="Ej: 150000.00"
+                aria-invalid={!!erroresDeposito.monto}
+                className={claseCampoContrato(!!erroresDeposito.monto)}
+              />
+              {erroresDeposito.monto && <p className="mt-1 text-xs text-rose-400">{erroresDeposito.monto}</p>}
+            </label>
+            <label>
+              Fecha de cobro
+              <input
+                type="date"
+                value={formDeposito.fecha_pago}
+                onChange={actualizarCampoDeposito('fecha_pago')}
+                aria-invalid={!!erroresDeposito.fecha_pago}
+                className={claseCampoContrato(!!erroresDeposito.fecha_pago)}
+              />
+              {erroresDeposito.fecha_pago && <p className="mt-1 text-xs text-rose-400">{erroresDeposito.fecha_pago}</p>}
+            </label>
+            <label>
+              Medio de pago
+              <select
+                value={formDeposito.medio_pago}
+                onChange={actualizarCampoDeposito('medio_pago')}
+                aria-invalid={!!erroresDeposito.medio_pago}
+                className={claseCampoContrato(!!erroresDeposito.medio_pago)}
+              >
+                <option value="">Seleccionar...</option>
+                <option value="efectivo">Efectivo</option>
+                <option value="transferencia">Transferencia</option>
+                <option value="deposito">Depósito</option>
+              </select>
+              {erroresDeposito.medio_pago && <p className="mt-1 text-xs text-rose-400">{erroresDeposito.medio_pago}</p>}
+            </label>
+            {errorDeposito && (
+              <p role="alert" className="m-0 text-sm text-rose-400">{errorDeposito}</p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={cerrarCobroDeposito}
+                disabled={guardandoDeposito}
+                className="rounded-xl border border-slate-800/80 bg-slate-900/60 px-4 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80 disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={guardandoDeposito}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-amber-600/20 transition-all hover:bg-amber-500 disabled:cursor-wait disabled:opacity-50"
+              >
+                <HandCoins size={16} />
+                {guardandoDeposito ? 'Cobrando...' : 'Confirmar cobro'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {comprobanteDeposito && (
+        <ModalComprobante
+          pago={comprobanteDeposito.pago}
+          inquilino={inquilinoPorId[comprobanteDeposito.contrato.inquilino_id]}
+          propiedad={propiedadPorId[comprobanteDeposito.contrato.propiedad_id]}
+          onClose={cerrarComprobanteDeposito}
+        />
       )}
 
       <ConfirmModal

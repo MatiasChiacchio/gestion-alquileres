@@ -26,8 +26,8 @@ def _cuerpo_json():
 @jwt_required
 def listar_pagos():
     """Lista pagos de la cuenta con filtros ?contrato_id=, ?periodo= (YYYY-MM)
-    o ?mes= (1-12) combinado con ?anio= (YYYY). Si se envía periodo,
-    tiene prioridad sobre mes/anio."""
+    o ?mes= (1-12) combinado con ?anio= (YYYY), más ?concepto= (ALQUILER o
+    DEPOSITO). Si se envía periodo, tiene prioridad sobre mes/anio."""
     contrato_id = request.args.get("contrato_id")
     if contrato_id is not None and contrato_id != "":
         try:
@@ -54,6 +54,7 @@ def listar_pagos():
             contrato_id=contrato_id,
             periodo=periodo,
             cuenta_id=getattr(g, "cuenta_id", None),
+            concepto=request.args.get("concepto") or None,
         )
         return jsonify({"data": [p.to_dict() for p in pagos]}), 200
     except ValueError as exc:
@@ -80,6 +81,8 @@ def registrar_pago():
 
     Acepta `incluir_mora` booleano opcional (default True): en False el
     interés punitorio se bonifica (0) aunque haya días de atraso.
+    Con `concepto="DEPOSITO"` registra un cobro de garantía (sin mora
+    ni día de corte; el período se deriva del mes de la fecha de pago).
     """
     datos = _cuerpo_json()
     if datos is None:
@@ -93,6 +96,7 @@ def registrar_pago():
             medio_pago=datos.get("medio_pago"),
             incluir_mora=datos.get("incluir_mora", True),
             cuenta_id=getattr(g, "cuenta_id", None),
+            concepto=datos.get("concepto"),
         )
         return jsonify({"data": pago.to_dict()}), 201
     except ValueError as exc:
@@ -191,6 +195,8 @@ def actualizar_pago(pago_id: int):
 
     Acepta además "incluir_mora" opcional (default True): en False bonifica
     el interés punitorio al recalcular, conservando los días de atraso.
+    El concepto es inmutable; en cobros de depósito el período tampoco
+    se puede cambiar y jamás se calcula mora.
     """
     datos = _cuerpo_json()
     if datos is None:

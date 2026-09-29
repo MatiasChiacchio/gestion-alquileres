@@ -14,7 +14,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
-from sqlalchemy import func
+from sqlalchemy import func, or_
 
 from app import db
 from app.models.pago import Pago
@@ -85,50 +85,92 @@ def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
     medio = _texto_plano(_MEDIOS_LEGIBLES.get(pago.medio_pago, str(pago.medio_pago or "-")))
 
     # Acumulado del período hasta esta transacción (RF05: bases sin interés).
-    canon = Decimal(str(getattr(contrato, "monto_mensual", 0) or 0))
-    total_acumulado = Decimal(str(pago.monto or 0)) - Decimal(str(pago.interes_mora or 0))
-    if getattr(pago, "contrato_id", None) and pago.periodo and getattr(pago, "id", None):
-        suma = (
-            db.session.query(func.coalesce(func.sum(Pago.monto - func.coalesce(Pago.interes_mora, 0)), 0))
-            .filter(
-                Pago.contrato_id == pago.contrato_id,
-                Pago.periodo == pago.periodo,
-                Pago.id <= pago.id,
+    # Los cobros de depósito llevan comprobante propio de garantía, con
+    # acumulado solo de DEPOSITO y sin mora ni canon locativo.
+    concepto_pago = str(getattr(pago, "concepto", None) or "ALQUILER").upper()
+    if concepto_pago == "DEPOSITO":
+        pactado = Decimal(str(getattr(contrato, "deposito_monto", 0) or 0))
+        total_acumulado = Decimal(str(pago.monto or 0)) - Decimal(str(pago.interes_mora or 0))
+        if getattr(pago, "contrato_id", None) and getattr(pago, "id", None):
+            suma = (
+                db.session.query(func.coalesce(func.sum(Pago.monto - func.coalesce(Pago.interes_mora, 0)), 0))
+                .filter(
+                    Pago.contrato_id == pago.contrato_id,
+                    Pago.concepto == "DEPOSITO",
+                    Pago.id <= pago.id,
+                )
+                .scalar()
             )
-            .scalar()
-        )
-        total_acumulado = Decimal(str(suma or 0))
-    saldo_restante = canon - total_acumulado
-    if saldo_restante < Decimal("0.00"):
-        saldo_restante = Decimal("0.00")
-    periodo_txt = _texto_plano(_periodo_legible(pago.periodo))
-    dias_retraso = int(getattr(pago, "dias_retraso", 0) or 0)
-    interes_mora = Decimal(str(getattr(pago, "interes_mora", 0) or 0))
-    base_comprobante = Decimal(str(pago.monto or 0)) - interes_mora
-    if base_comprobante < Decimal("0.00"):
-        base_comprobante = Decimal("0.00")
-    if canon > Decimal("0.00") and total_acumulado >= canon:
-        concepto = f"Concepto: Cancelación total de canon locativo - Período {periodo_txt}"
+            total_acumulado = Decimal(str(suma or 0))
+        saldo_restante = pactado - total_acumulado
+        if saldo_restante < Decimal("0.00"):
+            saldo_restante = Decimal("0.00")
+        base_comprobante = Decimal(str(pago.monto or 0))
+        if base_comprobante < Decimal("0.00"):
+            base_comprobante = Decimal("0.00")
+        dias_retraso = 0
+        interes_mora = Decimal("0.00")
+        titulo_recibo = "RECIBO DE DEPÓSITO EN GARANTÍA"
+        concepto = "Concepto: Depósito en garantía"
+        linea_pactado = f"Depósito pactado: {_formato_moneda(pactado)}"
         leyenda = (
-            "Recibimos la suma antes indicada en concepto de "
-            "cancelación total del período descripto."
+            "Recibimos la suma antes indicada en concepto de depósito en "
+            "garantía del contrato descripto."
         )
-        estado_comprobante = "Cancelación total del período"
+        linea_saldo = (
+            "Depósito saldado"
+            if saldo_restante <= Decimal("0.00")
+            else f"Saldo restante del depósito: {_formato_moneda(saldo_restante)}"
+        )
+        estado_comprobante = "Cobro de depósito en garantía"
     else:
-        concepto = (
-            f"Concepto: Pago a cuenta de canon locativo - Período {periodo_txt} "
-            f"(Saldo remanente: {_formato_moneda(saldo_restante)})"
+        canon = Decimal(str(getattr(contrato, "monto_mensual", 0) or 0))
+        total_acumulado = Decimal(str(pago.monto or 0)) - Decimal(str(pago.interes_mora or 0))
+        if getattr(pago, "contrato_id", None) and pago.periodo and getattr(pago, "id", None):
+            suma = (
+                db.session.query(func.coalesce(func.sum(Pago.monto - func.coalesce(Pago.interes_mora, 0)), 0))
+                .filter(
+                    Pago.contrato_id == pago.contrato_id,
+                    Pago.periodo == pago.periodo,
+                    Pago.id <= pago.id,
+                    or_(Pago.concepto == "ALQUILER", Pago.concepto.is_(None)),
+                )
+                .scalar()
+            )
+            total_acumulado = Decimal(str(suma or 0))
+        saldo_restante = canon - total_acumulado
+        if saldo_restante < Decimal("0.00"):
+            saldo_restante = Decimal("0.00")
+        periodo_txt = _texto_plano(_periodo_legible(pago.periodo))
+        dias_retraso = int(getattr(pago, "dias_retraso", 0) or 0)
+        interes_mora = Decimal(str(getattr(pago, "interes_mora", 0) or 0))
+        base_comprobante = Decimal(str(pago.monto or 0)) - interes_mora
+        if base_comprobante < Decimal("0.00"):
+            base_comprobante = Decimal("0.00")
+        titulo_recibo = "RECIBO DE PAGO DE ALQUILER"
+        if canon > Decimal("0.00") and total_acumulado >= canon:
+            concepto = f"Concepto: Cancelación total de canon locativo - Período {periodo_txt}"
+            leyenda = (
+                "Recibimos la suma antes indicada en concepto de "
+                "cancelación total del período descripto."
+            )
+            estado_comprobante = "Cancelación total del período"
+        else:
+            concepto = (
+                f"Concepto: Pago a cuenta de canon locativo - Período {periodo_txt} "
+                f"(Saldo remanente: {_formato_moneda(saldo_restante)})"
+            )
+            leyenda = (
+                "Recibimos la suma antes indicada como pago parcial; "
+                "resta cancelar el saldo remanente del período descripto."
+            )
+            estado_comprobante = "Pago a cuenta del período"
+        linea_pactado = f"Canon locativo del período: {_formato_moneda(canon)}"
+        linea_saldo = (
+            "Período saldado"
+            if saldo_restante <= Decimal("0.00")
+            else f"Saldo restante del período: {_formato_moneda(saldo_restante)}"
         )
-        leyenda = (
-            "Recibimos la suma antes indicada como pago parcial; "
-            "resta cancelar el saldo remanente del período descripto."
-        )
-        estado_comprobante = "Pago a cuenta del período"
-    linea_saldo = (
-        "Período saldado"
-        if saldo_restante <= Decimal("0.00")
-        else f"Saldo restante del período: {_formato_moneda(saldo_restante)}"
-    )
     base_validacion = f"{pago.id}|{pago.monto}|{pago.fecha_pago}|{pago.periodo}"
     codigo_validacion = (
         f"REC-{str(pago.id).zfill(6)}-"
@@ -153,9 +195,9 @@ def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
     importe = ParagraphStyle("ImporteRecibo", parent=estilos["Normal"], fontSize=16, leading=20)
     pie = ParagraphStyle("PieRecibo", parent=estilos["Normal"], fontSize=9, leading=12, textColor="#6b7280")
 
-    # Desglose contable del comprobante: canon, base imputada, mora
-    # (cobrada o bonificada) y saldo del período. Sin interés cobrado y
-    # sin atraso no se agregan renglones de mora.
+    # Desglose contable del comprobante: pactado, base imputada, mora
+    # (cobrada o bonificada) y saldo. Sin interés cobrado y sin atraso no
+    # se agregan renglones de mora; el depósito nunca lleva mora.
     if interes_mora > Decimal("0.00"):
         desglose_mora = [
             Paragraph(f"Días de atraso: {dias_retraso}", normal),
@@ -170,7 +212,7 @@ def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
         desglose_mora = []
 
     elementos = [
-        Paragraph("RECIBO DE PAGO DE ALQUILER", titulo),
+        Paragraph(titulo_recibo, titulo),
         Spacer(1, 4 * mm),
         Paragraph(f"N° REC-{str(pago.id).zfill(6)}", centrado),
         Paragraph(f"Fecha de emisión: {_fecha_legible(pago.fecha_pago)}", centrado),
@@ -182,7 +224,7 @@ def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
         Spacer(1, 5 * mm),
         Paragraph("<b>Detalle del cobro</b>", normal),
         Paragraph(concepto, normal),
-        Paragraph(f"Canon locativo del período: {_formato_moneda(canon)}", normal),
+        Paragraph(linea_pactado, normal),
         Paragraph(f"Base imputada en este comprobante: {_formato_moneda(base_comprobante)}", normal),
         *desglose_mora,
         Paragraph(f"Medio de pago acreditado: {medio}", normal),

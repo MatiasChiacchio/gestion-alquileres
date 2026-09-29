@@ -9,7 +9,7 @@ from calendar import monthrange
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 
 from app import db
@@ -17,6 +17,7 @@ from app.models.contrato import Contrato
 from app.models.pago import Pago
 
 MEDIOS_PAGO = ("efectivo", "transferencia", "deposito")
+CONCEPTOS_PAGO = ("ALQUILER", "DEPOSITO")
 _PATRON_PERIODO = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 
 
@@ -59,6 +60,29 @@ def _validar_medio_pago(medio_pago) -> str:
     if medio_pago not in MEDIOS_PAGO:
         raise ValueError(f"Medio de pago inválido. Permitidos: {', '.join(MEDIOS_PAGO)}.")
     return medio_pago
+
+
+def _validar_concepto(concepto) -> str:
+    """Normaliza el concepto del cobro (default ALQUILER).
+
+    ALQUILER: canon mensual con mora por día de vencimiento.
+    DEPOSITO: garantía sin mora ni devengamiento por período.
+    """
+    if concepto is None or (isinstance(concepto, str) and not concepto.strip()):
+        return "ALQUILER"
+    if isinstance(concepto, str) and concepto.strip().upper() in CONCEPTOS_PAGO:
+        return concepto.strip().upper()
+    raise ValueError(f"Concepto inválido. Permitidos: {', '.join(CONCEPTOS_PAGO)}.")
+
+
+def _es_alquiler(consulta):
+    """Restringe una consulta de pagos al canon mensual.
+
+    Los cobros de depósito (concepto DEPOSITO) nunca integran saldos,
+    mora ni bandejas de alquiler. Las filas históricas sin concepto
+    (NULL, previas a la migración) se tratan como ALQUILER.
+    """
+    return consulta.filter(or_(Pago.concepto == "ALQUILER", Pago.concepto.is_(None)))
 
 
 def _normalizar_incluir_mora(valor) -> bool:
@@ -278,8 +302,9 @@ def listar_pagos(
     contrato_id: int | None = None,
     periodo: str | None = None,
     cuenta_id: int | None = None,
+    concepto: str | None = None,
 ) -> list[Pago]:
-    """Lista pagos con filtros opcionales por contrato, período y cuenta."""
+    """Lista pagos con filtros opcionales por contrato, período, cuenta y concepto."""
     consulta = Pago.query
     if cuenta_id is not None:
         cuenta = int(cuenta_id)
@@ -292,22 +317,27 @@ def listar_pagos(
         consulta = consulta.filter_by(contrato_id=contrato_id)
     if periodo is not None:
         consulta = consulta.filter_by(periodo=_validar_periodo(periodo))
+    if concepto is not None and (isinstance(concepto, str) and concepto.strip()):
+        consulta = consulta.filter_by(concepto=_validar_concepto(concepto))
     return consulta.order_by(Pago.fecha_pago.desc(), Pago.id.desc()).all()
 
 
 def _total_abonado_periodo(
     contrato_id: int, periodo: str, excluir_pago_id: int | None = None
 ) -> Decimal:
-    """Suma las bases (monto menos interés) registradas para contrato+período.
+    """Suma las bases de ALQUILER (monto menos interés) de contrato+período.
 
     El canon se cubre con bases; el interés por mora es un extra que no
-    integra el saldo del alquiler.
+    integra el saldo del alquiler. Los cobros de depósito (concepto
+    DEPOSITO) jamás integran esta suma: no mezclan bases imponibles.
     """
-    consulta = db.session.query(
-        func.coalesce(func.sum(Pago.monto - func.coalesce(Pago.interes_mora, 0)), 0)
-    ).filter(
-        Pago.contrato_id == contrato_id,
-        Pago.periodo == periodo,
+    consulta = _es_alquiler(
+        db.session.query(
+            func.coalesce(func.sum(Pago.monto - func.coalesce(Pago.interes_mora, 0)), 0)
+        ).filter(
+            Pago.contrato_id == contrato_id,
+            Pago.periodo == periodo,
+        )
     )
     if excluir_pago_id is not None:
         consulta = consulta.filter(Pago.id != excluir_pago_id)
@@ -489,6 +519,7 @@ def registrar_pago(
     medio_pago: str,
     incluir_mora=True,
     cuenta_id: int | None = None,
+    concepto: str | None = None,
 ) -> Pago:
     """Registra un pago calculando mora por día de vencimiento (RF05 + mora).
 
@@ -500,7 +531,15 @@ def registrar_pago(
     es verdadero (opt-in del operador para bonificar o diferir la
     mora); los días de atraso siempre se persisten como trazabilidad
     fáctica del pago tardío.
+
+    Con `concepto="DEPOSITO"` delega al cobro de garantía: sin mora ni
+    día de corte (el período se deriva del mes de la fecha de pago).
     """
+    if _validar_concepto(concepto) == "DEPOSITO":
+        return registrar_cobro_deposito(
+            contrato_id, monto, fecha_pago, medio_pago,
+            cuenta_id=cuenta_id,
+        )
     cuenta_resuelta = _resolver_cuenta_creacion(cuenta_id)
     contrato = _exigir_contrato_activo(contrato_id, cuenta_id=cuenta_resuelta)
     _exigir_cuenta_existente(cuenta_resuelta)
@@ -527,6 +566,7 @@ def registrar_pago(
         medio_pago=medio_pago,
         dias_retraso=mora["dias_retraso"],
         interes_mora=interes,
+        concepto="ALQUILER",
     )
     try:
         db.session.add(pago)
@@ -550,11 +590,17 @@ def actualizar_pago(pago_id: int, datos: dict, cuenta_id: int | None = None) -> 
     punitorio se bonifica (0) aunque haya días de atraso; los días siempre
     se persisten como trazabilidad fáctica del pago tardío. El campo
     `cuenta_id` del cuerpo se ignora (el tenant lo impone la sesión).
+    El `concepto` es inmutable; los cobros DEPOSITO solo admiten
+    monto/fecha/medio (período fijo, sin mora) y refrescan la garantía.
     """
     if not isinstance(datos, dict):
         raise ValueError("Los datos del pago deben ser un diccionario.")
     datos = {k: v for k, v in datos.items() if k != "cuenta_id"}
     pago = obtener_pago_por_id(pago_id, cuenta_id=cuenta_id)
+    if "concepto" in datos and _validar_concepto(datos.get("concepto")) != (pago.concepto or "ALQUILER"):
+        raise ValueError("No se puede cambiar el concepto de un pago registrado.")
+    if (pago.concepto or "ALQUILER") == "DEPOSITO":
+        return _actualizar_cobro_deposito(pago, datos)
     normalizados = {}
 
     base_actual = Decimal(str(pago.monto or 0)) - Decimal(str(pago.interes_mora or 0))
@@ -610,8 +656,252 @@ def actualizar_pago(pago_id: int, datos: dict, cuenta_id: int | None = None) -> 
     return pago
 
 
+# ---------------------------------------------------------------------------
+# Depósito en garantía: cobros sin mora ni devengamiento por período.
+# Bases imponibles aisladas: estos cobros nunca integran saldos de alquiler
+# (_total_abonado_periodo los excluye por concepto) ni generan punitorios.
+# ---------------------------------------------------------------------------
+
+def _monto_deposito_exigible(contrato: Contrato) -> Decimal:
+    """Retorna el depósito pactado o lanza si no es exigible (None o <= 0)."""
+    bruto = getattr(contrato, "deposito_monto", None)
+    if bruto is None:
+        raise ValueError("El contrato no tiene depósito en garantía exigible.")
+    monto = Decimal(str(bruto))
+    if monto <= Decimal("0.00"):
+        raise ValueError("El contrato no tiene depósito en garantía exigible.")
+    return monto
+
+
+def _total_deposito_cobrado(
+    contrato_id: int, excluir_pago_id: int | None = None
+) -> Decimal:
+    """Suma las bases de DEPOSITO del contrato (interés siempre $0)."""
+    consulta = db.session.query(
+        func.coalesce(func.sum(Pago.monto - func.coalesce(Pago.interes_mora, 0)), 0)
+    ).filter(
+        Pago.contrato_id == contrato_id,
+        Pago.concepto == "DEPOSITO",
+    )
+    if excluir_pago_id is not None:
+        consulta = consulta.filter(Pago.id != excluir_pago_id)
+    return Decimal(str(consulta.scalar() or 0))
+
+
+def _validar_saldo_deposito(
+    contrato: Contrato,
+    nuevo_monto: Decimal,
+    excluir_pago_id: int | None = None,
+) -> Decimal:
+    """Exige depósito exigible con saldo y que el monto no lo exceda.
+
+    Retorna el saldo pendiente de garantía.
+    """
+    exigible = _monto_deposito_exigible(contrato)
+    cobrado = _total_deposito_cobrado(contrato.id, excluir_pago_id)
+    saldo = exigible - cobrado
+    if saldo <= Decimal("0.00"):
+        raise ValueError(
+            "El depósito en garantía ya se encuentra totalmente cobrado "
+            f"(Monto pactado: ${exigible:,.2f})."
+        )
+    if nuevo_monto > saldo:
+        raise ValueError(
+            f"El monto ingresado (${nuevo_monto:,.2f}) excede el saldo "
+            f"del depósito (${saldo:,.2f})."
+        )
+    return saldo
+
+
+def _actualizar_estado_deposito_por_cobros(contrato: Contrato) -> str | None:
+    """Sincroniza PENDIENTE <-> PAGADO según cobros acumulados (Decimal).
+
+    No toca contratos sin depósito ni estados terminales (DEVUELTO,
+    RETENIDO). Repara el estado None heredado de altas previas a la
+    funcionalidad. Retorna el estado resultante.
+    """
+    try:
+        exigible = _monto_deposito_exigible(contrato)
+    except ValueError:
+        return getattr(contrato, "deposito_estado", None)
+    estado = getattr(contrato, "deposito_estado", None)
+    if estado in ("DEVUELTO", "RETENIDO"):
+        return estado
+    cobrado = _total_deposito_cobrado(contrato.id)
+    nuevo = "PAGADO" if cobrado >= exigible else "PENDIENTE"
+    if nuevo != estado:
+        contrato.deposito_estado = nuevo
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            raise
+    return contrato.deposito_estado
+
+
+def obtener_estado_deposito(
+    contrato_id: int, cuenta_id: int | None = None
+) -> dict:
+    """Retorna monto, estado, cobrado y saldo del depósito (RF garantía).
+
+    Contratos antiguos sin depósito responden neutral (exigible False)
+    sin romper listados ni cálculos de alquiler.
+    """
+    if cuenta_id is None:
+        contrato = db.session.get(Contrato, contrato_id)
+    else:
+        contrato = Contrato.query.filter_by(
+            id=contrato_id, cuenta_id=int(cuenta_id)
+        ).first()
+    if contrato is None:
+        raise ValueError(f"Contrato con id {contrato_id} no encontrado.")
+    bruto = getattr(contrato, "deposito_monto", None)
+    exigible = bruto is not None and Decimal(str(bruto)) > Decimal("0.00")
+    pactado = Decimal(str(bruto)) if exigible else Decimal("0.00")
+    cobrado = _total_deposito_cobrado(contrato.id) if exigible else Decimal("0.00")
+    saldo = pactado - cobrado
+    if saldo < Decimal("0.00"):
+        saldo = Decimal("0.00")
+    return {
+        "contrato_id": contrato.id,
+        "exigible": exigible,
+        "deposito_monto": float(pactado) if exigible else None,
+        "deposito_estado": contrato.deposito_estado if exigible else None,
+        "total_cobrado": float(cobrado),
+        "saldo_pendiente": float(saldo),
+        "estado_cobro": (
+            "saldado"
+            if exigible and saldo == Decimal("0.00")
+            else ("pendiente" if exigible else "no_exigible")
+        ),
+    }
+
+
+def registrar_cobro_deposito(
+    contrato_id: int,
+    monto,
+    fecha_pago,
+    medio_pago: str,
+    cuenta_id: int | None = None,
+) -> Pago:
+    """Cobra el depósito en garantía sin mora ni día de corte.
+
+    El período se deriva del mes de la fecha de pago (agrupación
+    informativa: estos cobros nunca integran saldos de alquiler).
+    Al cubrir el exigible, el contrato pasa a PAGADO automáticamente.
+    """
+    cuenta_resuelta = _resolver_cuenta_creacion(cuenta_id)
+    contrato = _exigir_contrato_activo(contrato_id, cuenta_id=cuenta_resuelta)
+    _exigir_cuenta_existente(cuenta_resuelta)
+    estado = getattr(contrato, "deposito_estado", None)
+    if estado in ("DEVUELTO", "RETENIDO"):
+        raise ValueError(
+            f"El depósito en garantía ya fue {estado.lower()} y no admite más cobros."
+        )
+    base = _convertir_monto(monto)
+    fecha = _convertir_fecha_pago(fecha_pago)
+    _validar_medio_pago(medio_pago)
+    _validar_saldo_deposito(contrato, base)
+    pago = Pago(
+        cuenta_id=contrato.cuenta_id,
+        contrato_id=contrato.id,
+        monto=base,
+        fecha_pago=fecha,
+        periodo=fecha.strftime("%Y-%m"),
+        medio_pago=medio_pago,
+        dias_retraso=0,
+        interes_mora=Decimal("0.00"),
+        concepto="DEPOSITO",
+    )
+    try:
+        db.session.add(pago)
+        db.session.commit()
+    except IntegrityError as exc:
+        db.session.rollback()
+        raise ValueError(f"No se pudo registrar el pago: {exc.orig}")
+    except Exception:
+        db.session.rollback()
+        raise
+    _actualizar_estado_deposito_por_cobros(contrato)
+    return pago
+
+
+def _actualizar_cobro_deposito(pago: Pago, datos: dict) -> Pago:
+    """Edita monto/fecha/medio de un cobro de depósito (sin mora).
+
+    El período es inmutable y jamás se calcula mora: días 0 e interés
+    $0.00. Valida contra el saldo de garantía sin contar el propio
+    cobro y refresca el estado del contrato.
+    """
+    if "periodo" in datos:
+        raise ValueError("No se puede cambiar el período de un cobro de depósito.")
+    normalizados = {}
+    base_actual = Decimal(str(pago.monto or 0)) - Decimal(str(pago.interes_mora or 0))
+    if "monto" in datos:
+        base_final = _convertir_monto(datos.get("monto"))
+    else:
+        base_final = base_actual
+    if "fecha_pago" in datos:
+        normalizados["fecha_pago"] = _convertir_fecha_pago(datos.get("fecha_pago"))
+    if "medio_pago" in datos:
+        normalizados["medio_pago"] = _validar_medio_pago(datos.get("medio_pago"))
+    if "monto" not in datos and not normalizados:
+        raise ValueError("No hay campos válidos para actualizar.")
+    contrato = pago.contrato or db.session.get(Contrato, pago.contrato_id)
+    _validar_saldo_deposito(contrato, base_final, excluir_pago_id=pago.id)
+    pago.monto = base_final
+    pago.dias_retraso = 0
+    pago.interes_mora = Decimal("0.00")
+    for campo, valor in normalizados.items():
+        setattr(pago, campo, valor)
+    try:
+        db.session.commit()
+    except IntegrityError as exc:
+        db.session.rollback()
+        raise ValueError(f"No se pudo actualizar el pago: {exc.orig}")
+    except Exception:
+        db.session.rollback()
+        raise
+    _actualizar_estado_deposito_por_cobros(contrato)
+    return pago
+
+
+def actualizar_estado_deposito(
+    contrato_id: int, nuevo_estado: str, cuenta_id: int | None = None
+) -> Contrato:
+    """Marca el depósito DEVUELTO o RETENIDO (solo desde PAGADO, terminal)."""
+    if (
+        not isinstance(nuevo_estado, str)
+        or nuevo_estado.strip().upper() not in ("DEVUELTO", "RETENIDO")
+    ):
+        raise ValueError("Estado inválido. Permitidos: DEVUELTO, RETENIDO.")
+    destino = nuevo_estado.strip().upper()
+    if cuenta_id is None:
+        contrato = db.session.get(Contrato, contrato_id)
+    else:
+        contrato = Contrato.query.filter_by(
+            id=contrato_id, cuenta_id=int(cuenta_id)
+        ).first()
+    if contrato is None:
+        raise ValueError(f"Contrato con id {contrato_id} no encontrado.")
+    _monto_deposito_exigible(contrato)
+    actual = contrato.deposito_estado or "PENDIENTE"
+    if actual != "PAGADO":
+        raise ValueError(
+            f"Solo se puede registrar la devolución o retención de un depósito "
+            f"totalmente cobrado (estado actual: {actual})."
+        )
+    contrato.deposito_estado = destino
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+    return contrato
+
+
 def asegurar_esquema_pagos() -> None:
-    """Migración defensiva: agrega mora contable y cuenta si faltan en 'pagos'."""
+    """Migración defensiva: agrega mora contable, cuenta y concepto si faltan."""
     from sqlalchemy import inspect, text
 
     inspector = inspect(db.engine)
@@ -627,6 +917,9 @@ def asegurar_esquema_pagos() -> None:
         "cuenta_id": "ADD COLUMN cuenta_id INTEGER DEFAULT 1"
         if es_sqlite
         else "ADD COLUMN cuenta_id INT NOT NULL DEFAULT 1",
+        "concepto": "ADD COLUMN concepto VARCHAR(20) DEFAULT 'ALQUILER'"
+        if es_sqlite
+        else "ADD COLUMN concepto VARCHAR(20) NOT NULL DEFAULT 'ALQUILER'",
     }
     for columna, clausula in agregados.items():
         if columna not in existentes:
@@ -634,14 +927,21 @@ def asegurar_esquema_pagos() -> None:
     db.session.commit()
     try:
         db.session.execute(text("UPDATE pagos SET cuenta_id = 1 WHERE cuenta_id IS NULL"))
+        db.session.execute(text("UPDATE pagos SET concepto = 'ALQUILER' WHERE concepto IS NULL"))
         db.session.commit()
     except Exception:
         db.session.rollback()
 
 
 def eliminar_pago(pago_id: int, cuenta_id: int | None = None) -> None:
-    """Anula un pago registrado eliminándolo por id (filtrado por cuenta)."""
+    """Anula un pago registrado eliminándolo por id (filtrado por cuenta).
+
+    Si era un cobro de depósito, refresca el estado de garantía del
+    contrato (PAGADO vuelve a PENDIENTE al quedar saldo).
+    """
     pago = obtener_pago_por_id(pago_id, cuenta_id=cuenta_id)
+    era_deposito = (pago.concepto or "ALQUILER") == "DEPOSITO"
+    contrato_id = pago.contrato_id
     try:
         db.session.delete(pago)
         db.session.commit()
@@ -651,3 +951,7 @@ def eliminar_pago(pago_id: int, cuenta_id: int | None = None) -> None:
     except Exception:
         db.session.rollback()
         raise
+    if era_deposito:
+        contrato = db.session.get(Contrato, contrato_id)
+        if contrato is not None:
+            _actualizar_estado_deposito_por_cobros(contrato)
