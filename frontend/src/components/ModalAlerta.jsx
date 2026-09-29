@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { AlertTriangle, OctagonAlert } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, OctagonAlert } from 'lucide-react';
 
 const CONFIG_VARIANTE = {
   error: {
@@ -16,12 +16,19 @@ const CONFIG_VARIANTE = {
     boton:
       'bg-amber-600 shadow-lg shadow-amber-600/20 hover:bg-amber-500 focus:ring-amber-500/30',
   },
+  exito: {
+    icono: CheckCircle2,
+    contenedorIcono:
+      'border border-emerald-500/30 bg-emerald-500/10 text-emerald-400',
+    boton:
+      'bg-emerald-600 shadow-lg shadow-emerald-600/20 hover:bg-emerald-500 focus:ring-emerald-500/30',
+  },
 };
 
-// Modal de alerta/error estandarizado para acciones bloqueadas por reglas de
-// negocio (bajas con contratos asociados, pagos liquidados, etc.).
+// Modal de alerta/error/éxito estandarizado para acciones bloqueadas por
+// reglas de negocio o confirmaciones de éxito (variante 'exito' en verde).
 // Props: isOpen, titulo, mensaje (motivo del backend), textoBoton,
-// variante ('error' | 'advertencia'), onClose.
+// variante ('error' | 'advertencia' | 'exito'), onClose.
 // Cierra con Escape o clic fuera; z-[70] para quedar sobre ConfirmModal.
 export default function ModalAlerta({
   isOpen,

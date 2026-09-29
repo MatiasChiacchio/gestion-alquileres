@@ -623,6 +623,7 @@ export default function ContratosPage() {
       setAlerta({
         titulo: 'Adjunto guardado',
         mensaje: `El documento del contrato #${contratoId} se guardó correctamente.`,
+        variante: 'exito',
       });
     } catch (err) {
       console.error('Error al subir el adjunto:', err);
@@ -1583,6 +1584,7 @@ export default function ContratosPage() {
         isOpen={!!alerta}
         titulo={alerta?.titulo}
         mensaje={alerta?.mensaje}
+        variante={alerta?.variante}
         onClose={() => setAlerta(null)}
       />
     </div>
