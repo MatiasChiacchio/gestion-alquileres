@@ -19,11 +19,26 @@ class Cuenta(db.Model):
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
     # Relaciones uno a muchos con cada entidad del tenant.
-    usuarios = db.relationship("Usuario", back_populates="cuenta", lazy="select")
-    propiedades = db.relationship("Propiedad", back_populates="cuenta", lazy="select")
-    inquilinos = db.relationship("Inquilino", back_populates="cuenta", lazy="select")
-    contratos = db.relationship("Contrato", back_populates="cuenta", lazy="select")
-    pagos = db.relationship("Pago", back_populates="cuenta", lazy="select")
+    # Cascada a nivel ORM: al eliminar la cuenta se borra todo su grafo
+    # (usuarios, propiedades, inquilinos, contratos y, vía Contrato, pagos).
+    # Se resuelve en Python sin ON DELETE CASCADE porque las tablas
+    # existentes en TiDB/MariaDB no lo tienen y no hay migración que lo
+    # agregue; por eso no se usa passive_deletes (asumiría cascada en BD).
+    usuarios = db.relationship(
+        "Usuario", back_populates="cuenta", lazy="select", cascade="all, delete-orphan"
+    )
+    propiedades = db.relationship(
+        "Propiedad", back_populates="cuenta", lazy="select", cascade="all, delete-orphan"
+    )
+    inquilinos = db.relationship(
+        "Inquilino", back_populates="cuenta", lazy="select", cascade="all, delete-orphan"
+    )
+    contratos = db.relationship(
+        "Contrato", back_populates="cuenta", lazy="select", cascade="all, delete-orphan"
+    )
+    pagos = db.relationship(
+        "Pago", back_populates="cuenta", lazy="select", cascade="all, delete-orphan"
+    )
 
     def __repr__(self) -> str:
         """Representación legible de la cuenta."""

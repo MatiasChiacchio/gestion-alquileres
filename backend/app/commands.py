@@ -70,3 +70,42 @@ def registrar_comandos(app) -> None:
             f"Propietario '{nombre_limpio}' creado con éxito. "
             f"Cuenta id={cuenta.id}, admin={correo_limpio}."
         )
+
+    @app.cli.command("eliminar-cuenta")
+    @click.option(
+        "--id",
+        "cuenta_id",
+        required=True,
+        type=int,
+        help="ID de la cuenta a eliminar.",
+    )
+    @click.option(
+        "--force",
+        is_flag=True,
+        default=False,
+        show_default=True,
+        help="Elimina sin pedir confirmación interactiva.",
+    )
+    def eliminar_cuenta(cuenta_id: int, force: bool):
+        """Elimina una cuenta (tenant) y todos sus datos asociados."""
+        from app.services import cuenta_service
+
+        try:
+            cuenta = cuenta_service.obtener_cuenta(cuenta_id)
+        except ValueError as exc:
+            raise click.ClickException(str(exc))
+        # Se capturan antes del borrado: tras el commit la instancia queda
+        # desvinculada y sus atributos ya no son legibles.
+        identificador = cuenta.id
+        nombre = cuenta.nombre
+        if not force:
+            click.confirm(
+                f"¿Eliminar la cuenta id={identificador} ('{nombre}') "
+                "y TODOS sus datos? Esta acción no se puede deshacer.",
+                abort=True,
+            )
+        try:
+            cuenta_service.eliminar_cuenta(identificador)
+        except ValueError as exc:
+            raise click.ClickException(str(exc))
+        click.echo(f"Cuenta id={identificador} ('{nombre}') eliminada con éxito.")
