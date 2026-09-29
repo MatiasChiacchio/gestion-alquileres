@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { KeyRound, Plus, Power, Search, ShieldCheck, X } from 'lucide-react';
+import { KeyRound, Pencil, Plus, Power, Search, ShieldCheck, X } from 'lucide-react';
 import {
+  actualizarUsuario,
   cambiarEstadoUsuario,
   cambiarRolUsuario,
   createUsuario,
@@ -63,6 +64,11 @@ export default function UsuariosPage() {
   const [errorClave, setErrorClave] = useState(null);
   const [guardandoClave, setGuardandoClave] = useState(false);
 
+  const [editandoUsuario, setEditandoUsuario] = useState(null);
+  const [formEdicion, setFormEdicion] = useState({ nombre: '', username: '', email: '' });
+  const [errorEdicion, setErrorEdicion] = useState(null);
+  const [guardandoEdicion, setGuardandoEdicion] = useState(false);
+
   const cargarUsuarios = async () => {
     try {
       setCargando(true);
@@ -118,9 +124,69 @@ export default function UsuariosPage() {
     else setDescartePendiente('clave');
   };
 
+  const abrirEdicion = (usuario) => {
+    setEditandoUsuario(usuario);
+    setFormEdicion({
+      nombre: usuario.nombre ?? '',
+      username: usuario.username ?? '',
+      email: usuario.email ?? '',
+    });
+    setErrorEdicion(null);
+  };
+
+  const cerrarModalEdicion = () => {
+    setEditandoUsuario(null);
+    setFormEdicion({ nombre: '', username: '', email: '' });
+    setErrorEdicion(null);
+  };
+
+  const hayCambiosEdicion =
+    editandoUsuario != null &&
+    (formEdicion.nombre.trim() !== (editandoUsuario.nombre ?? '') ||
+      formEdicion.username.trim() !== (editandoUsuario.username ?? '') ||
+      formEdicion.email.trim() !== (editandoUsuario.email ?? ''));
+
+  const solicitarCerrarEdicion = () => {
+    if (!hayCambiosEdicion) cerrarModalEdicion();
+    else setDescartePendiente('editar');
+  };
+
+  const actualizarCampoEdicion = (campo) => (evento) => {
+    setFormEdicion((previo) => ({ ...previo, [campo]: evento.target.value }));
+  };
+
+  const manejarGuardarEdicion = async (evento) => {
+    evento.preventDefault();
+    if (!editandoUsuario) return;
+    setErrorEdicion(null);
+    const nombre = formEdicion.nombre.trim();
+    const username = formEdicion.username.trim();
+    const email = formEdicion.email.trim();
+    if (!nombre || !username) {
+      setErrorEdicion('Nombre y usuario son obligatorios.');
+      return;
+    }
+    if (!PATRON_EMAIL.test(email)) {
+      setErrorEdicion('El correo no tiene un formato válido.');
+      return;
+    }
+    setGuardandoEdicion(true);
+    try {
+      const actualizado = await actualizarUsuario(editandoUsuario.id, { nombre, username, email });
+      setUsuarios((previos) => previos.map((u) => (u.id === actualizado.id ? actualizado : u)));
+      setEditandoUsuario(null);
+      setErrorEdicion(null);
+    } catch (err) {
+      setErrorEdicion(err?.response?.data?.error ?? 'No se pudo actualizar el usuario.');
+    } finally {
+      setGuardandoEdicion(false);
+    }
+  };
+
   const confirmarDescarte = () => {
     if (descartePendiente === 'crear') cerrarFormularioCreacion();
     if (descartePendiente === 'clave') cerrarModalClave();
+    if (descartePendiente === 'editar') cerrarModalEdicion();
     setDescartePendiente(null);
   };
 
@@ -230,6 +296,16 @@ export default function UsuariosPage() {
       : 'inline-flex items-center gap-1 rounded p-1.5 text-xs disabled:opacity-50';
     return (
       <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => abrirEdicion(usuario)}
+          title="Editar datos del usuario"
+          aria-label={`Editar datos de ${usuario.username}`}
+          className={`${claseBase} text-sky-400 transition-colors hover:bg-slate-800/60 hover:text-sky-300`}
+        >
+          <Pencil size={16} />
+          {!compacto && 'Editar'}
+        </button>
         <button
           type="button"
           onClick={() => solicitarCambiarRol(usuario)}
@@ -507,6 +583,61 @@ export default function UsuariosPage() {
                 className="rounded-xl bg-emerald-600 px-3 py-2 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {guardandoClave ? 'Guardando…' : 'Asignar clave'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {editandoUsuario && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Editar usuario"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+          onClick={(e) => { if (e.target === e.currentTarget) solicitarCerrarEdicion(); }}
+        >
+          <form
+            onSubmit={manejarGuardarEdicion}
+            className="relative max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-800/90 bg-slate-900/95 p-6 text-slate-100 shadow-2xl backdrop-blur-xl [scrollbar-width:thin] [scrollbar-color:var(--color-slate-700)_transparent]"
+          >
+            <button
+              type="button"
+              onClick={solicitarCerrarEdicion}
+              title="Cerrar"
+              aria-label="Cerrar edición"
+              className="absolute right-3 top-3 rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-800/60 hover:text-slate-100"
+            >
+              <X size={18} />
+            </button>
+            <p className="mb-1 text-base font-semibold text-slate-100">Editar usuario</p>
+            <p className="mb-4 text-sm text-slate-400">Modificá los datos personales de &quot;{editandoUsuario.username}&quot;.</p>
+            {errorEdicion && (
+              <p role="alert" className="mb-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-300">
+                {errorEdicion}
+              </p>
+            )}
+            <label className={etiquetaClase} htmlFor="editar-nombre">Nombre completo</label>
+            <input id="editar-nombre" type="text" value={formEdicion.nombre} onChange={actualizarCampoEdicion('nombre')} required disabled={guardandoEdicion} className={`${entradaClase} mb-3`} />
+            <label className={etiquetaClase} htmlFor="editar-usuario">Nombre de usuario</label>
+            <input id="editar-usuario" type="text" value={formEdicion.username} onChange={actualizarCampoEdicion('username')} required disabled={guardandoEdicion} className={`${entradaClase} mb-3`} />
+            <label className={etiquetaClase} htmlFor="editar-email">Correo electrónico</label>
+            <input id="editar-email" type="email" value={formEdicion.email} onChange={actualizarCampoEdicion('email')} required placeholder="ejemplo@gmail.com" disabled={guardandoEdicion} className={`${entradaClase} mb-4`} />
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={solicitarCerrarEdicion}
+                disabled={guardandoEdicion}
+                className="rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80 disabled:opacity-60"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={guardandoEdicion}
+                className="rounded-xl bg-emerald-600 px-3 py-2 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {guardandoEdicion ? 'Guardando…' : 'Guardar cambios'}
               </button>
             </div>
           </form>

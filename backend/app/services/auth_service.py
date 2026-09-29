@@ -297,6 +297,59 @@ def cambiar_rol_usuario(usuario_id: int, rol: str, cuenta_id: int | None = None)
     return usuario
 
 
+def actualizar_usuario(
+    usuario_id: int,
+    nombre: str | None = None,
+    username: str | None = None,
+    email: str | None = None,
+    cuenta_id: int | None = None,
+) -> Usuario:
+    """Actualiza los datos personales de un usuario (nombre, username, email).
+
+    Sanitiza con .strip() (email además en minúsculas) y rechaza valores
+    vacíos. Control de colisión excluyendo al propio usuario: username
+    exacto y email insensible a mayúsculas (409 en la ruta). Con
+    cuenta_id, el objetivo debe pertenecer a esa cuenta (404 multi-tenant).
+    Solo persiste los campos provistos (no None); sin cambios lanza
+    ValueError. No toca rol, clave ni estado (rutas dedicadas).
+    """
+    usuario = obtener_usuario_por_id(usuario_id, cuenta_id=cuenta_id)
+    cambios = {}
+    if nombre is not None:
+        nombre_limpio = (nombre or "").strip()
+        if not nombre_limpio:
+            raise ValueError("El nombre no puede estar vacío.")
+        cambios["nombre"] = nombre_limpio
+    if username is not None:
+        alias = (username or "").strip()
+        if not alias:
+            raise ValueError("El nombre de usuario no puede estar vacío.")
+        duplicado = Usuario.query.filter(
+            Usuario.username == alias, Usuario.id != usuario.id
+        ).first()
+        if duplicado is not None:
+            raise ValueError("El nombre de usuario ya está en uso.")
+        cambios["username"] = alias
+    if email is not None:
+        correo = (email or "").strip().lower()
+        if not correo:
+            raise ValueError("El correo no puede estar vacío.")
+        if not PATRON_EMAIL.match(correo):
+            raise ValueError("El correo electrónico no tiene un formato válido.")
+        duplicado = Usuario.query.filter(
+            db.func.lower(Usuario.email) == correo, Usuario.id != usuario.id
+        ).first()
+        if duplicado is not None:
+            raise ValueError("El correo ya está registrado.")
+        cambios["email"] = correo
+    if not cambios:
+        raise ValueError("No hay datos para actualizar.")
+    for campo, valor in cambios.items():
+        setattr(usuario, campo, valor)
+    db.session.commit()
+    return usuario
+
+
 def asegurar_esquema_usuarios() -> None:
     """Migración defensiva: agrega columnas faltantes a 'usuarios' si no existen."""
     from sqlalchemy import inspect, text

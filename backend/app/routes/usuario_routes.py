@@ -50,6 +50,39 @@ def crear_usuario():
         return jsonify({"error": mensaje}), codigo
 
 
+@usuario_bp.route("/<int:usuario_id>", methods=["PUT"])
+@jwt_required
+@roles_required("ADMIN")
+def actualizar_usuario(usuario_id: int):
+    """Actualiza nombre, username y email de un usuario de la cuenta.
+
+    Acepta `nombre` (o `nombre_completo` como alias), `username` y `email`;
+    solo se persisten los campos provistos. Colisiones → 409, objetivo de
+    otra cuenta o inexistente → 404.
+    """
+    datos = _cuerpo_json()
+    if datos is None:
+        return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    try:
+        usuario = auth_service.actualizar_usuario(
+            usuario_id,
+            nombre=datos.get("nombre", datos.get("nombre_completo")),
+            username=datos.get("username"),
+            email=datos.get("email"),
+            cuenta_id=getattr(g, "cuenta_id", None),
+        )
+        return jsonify({"data": usuario.to_dict()}), 200
+    except ValueError as exc:
+        mensaje = str(exc)
+        if mensaje == "Usuario no encontrado.":
+            codigo = 404
+        elif "ya está en uso" in mensaje or "ya está registrado" in mensaje:
+            codigo = 409
+        else:
+            codigo = 400
+        return jsonify({"error": mensaje}), codigo
+
+
 @usuario_bp.route("/<int:usuario_id>/estado", methods=["PUT"])
 @jwt_required
 @roles_required("ADMIN")

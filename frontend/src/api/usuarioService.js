@@ -12,6 +12,12 @@ export const createUsuario = async (data) => {
   return response.data;
 };
 
+// Actualiza datos personales (nombre, username, email) — 409 ante duplicados
+export const actualizarUsuario = async (id, data) => {
+  const response = await api.put(`/usuarios/${id}`, data);
+  return response.data.data;
+};
+
 // Conmuta la baja lógica (activo true/false)
 export const cambiarEstadoUsuario = async (id, activo) => {
   const response = await api.put(`/usuarios/${id}/estado`, { activo });
