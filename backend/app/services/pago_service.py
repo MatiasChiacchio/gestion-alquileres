@@ -221,12 +221,34 @@ def calcular_mora(contrato: Contrato, periodo: str, fecha_liquidacion: date) -> 
 
 
 def _interes_mora(monto_base: Decimal, tasa_diaria: Decimal, dias: int) -> Decimal:
-    """Aplica la fórmula de punitorios con precisión Decimal(12, 2)."""
-    if dias <= 0 or tasa_diaria <= Decimal("0"):
+    """Aplica la fórmula de punitorios con precisión Decimal(12, 2).
+
+    Si el saldo base es menor o igual a cero, la mora es $0.00 aunque
+    haya días de atraso (cuota totalmente saldada en fecha).
+    """
+    if dias <= 0 or tasa_diaria <= Decimal("0") or monto_base <= Decimal("0"):
         return Decimal("0.00")
     return (monto_base * tasa_diaria / Decimal("100") * dias).quantize(
         Decimal("0.01"), rounding=ROUND_HALF_UP
     )
+
+
+def _saldo_base_mora(
+    contrato: Contrato, periodo: str, excluir_pago_id: int | None = None
+) -> Decimal:
+    """Saldo de capital sobre el que se devenga la mora del período.
+
+    Saldo Base = max(0.00, canon - pagos_base_acreditados). Solo las
+    bases cubren el canon; el interés punitorio es un extra que no
+    integra el saldo. Si el período está totalmente saldado, retorna
+    Decimal("0.00") y la mora resultante es $0.
+    """
+    canon = Decimal(str(contrato.monto_mensual))
+    abonado = _total_abonado_periodo(contrato.id, periodo, excluir_pago_id)
+    saldo = canon - abonado
+    if saldo < Decimal("0.00"):
+        saldo = Decimal("0.00")
+    return saldo
 
 
 def listar_pagos(
@@ -291,8 +313,20 @@ def _validar_saldo_disponible(
         )
 
 
-def obtener_estado_saldo(contrato_id: int, periodo: str, cuenta_id: int | None = None) -> dict:
-    """Retorna canon, acumulado, saldo, vencimiento y mora estimada (RF05)."""
+def obtener_estado_saldo(
+    contrato_id: int,
+    periodo: str,
+    cuenta_id: int | None = None,
+    fecha_liquidacion: date | str | None = None,
+) -> dict:
+    """Retorna canon, acumulado, saldo, vencimiento y mora estimada (RF05).
+
+    La mora se devenga exclusivamente sobre el saldo de capital
+    pendiente (canon menos bases acreditadas), nunca sobre el nominal
+    original: los parciales pagados en fecha reducen la base punible.
+    `fecha_liquidacion` permite liquidar a una fecha dada (default: hoy)
+    y acepta date o cadena YYYY-MM-DD.
+    """
     if cuenta_id is None:
         contrato = db.session.get(Contrato, contrato_id)
     else:
@@ -302,12 +336,20 @@ def obtener_estado_saldo(contrato_id: int, periodo: str, cuenta_id: int | None =
     if contrato is None:
         raise ValueError(f"Contrato con id {contrato_id} no encontrado.")
     periodo_normalizado = _validar_periodo(periodo)
+    if fecha_liquidacion is None:
+        fecha_corte = date.today()
+    elif isinstance(fecha_liquidacion, str):
+        fecha_corte = _convertir_fecha_pago(fecha_liquidacion)
+    elif isinstance(fecha_liquidacion, datetime):
+        fecha_corte = fecha_liquidacion.date()
+    elif isinstance(fecha_liquidacion, date):
+        fecha_corte = fecha_liquidacion
+    else:
+        raise ValueError("La fecha de liquidación debe tener formato YYYY-MM-DD.")
     canon_pactado = Decimal(str(contrato.monto_mensual))
     total_abonado = _total_abonado_periodo(contrato.id, periodo_normalizado)
-    saldo_restante = canon_pactado - total_abonado
-    if saldo_restante < Decimal("0.00"):
-        saldo_restante = Decimal("0.00")
-    mora = calcular_mora(contrato, periodo_normalizado, date.today())
+    saldo_restante = _saldo_base_mora(contrato, periodo_normalizado)
+    mora = calcular_mora(contrato, periodo_normalizado, fecha_corte)
     interes_estimado = _interes_mora(saldo_restante, mora["tasa_mora_diaria"], mora["dias_retraso"])
     return {
         "contrato_id": contrato.id,
@@ -322,6 +364,12 @@ def obtener_estado_saldo(contrato_id: int, periodo: str, cuenta_id: int | None =
         "dias_retraso": mora["dias_retraso"],
         "interes_estimado": float(interes_estimado),
         "total_estimado": float(saldo_restante + interes_estimado),
+        # Desglose de liquidación sobre saldo insoluto.
+        "monto_original": float(canon_pactado),
+        "total_pagado": float(total_abonado),
+        "saldo_capital_pendiente": float(saldo_restante),
+        "mora_calculada": float(interes_estimado),
+        "total_a_pagar": float(saldo_restante + interes_estimado),
     }
 
 
@@ -420,10 +468,14 @@ def registrar_pago(
 ) -> Pago:
     """Registra un pago calculando mora por día de vencimiento (RF05 + mora).
 
-    El monto ingresado es la base del alquiler. El interés punitorio solo
-    se suma al total si `incluir_mora` es verdadero (opt-in del operador
-    para bonificar o diferir la mora); los días de atraso siempre se
-    persisten como trazabilidad fáctica del pago tardío.
+    El monto ingresado es la base del alquiler. El interés punitorio se
+    devenga sobre el saldo de capital pendiente previo al pago
+    (canon menos bases ya acreditadas), no sobre el nominal original
+    ni sobre el monto del pago nuevo: los parciales pagados en fecha
+    reducen la base punible. Solo se suma al total si `incluir_mora`
+    es verdadero (opt-in del operador para bonificar o diferir la
+    mora); los días de atraso siempre se persisten como trazabilidad
+    fáctica del pago tardío.
     """
     cuenta_resuelta = _resolver_cuenta_creacion(cuenta_id)
     contrato = _exigir_contrato_activo(contrato_id, cuenta_id=cuenta_resuelta)
@@ -435,8 +487,9 @@ def registrar_pago(
     con_mora = _normalizar_incluir_mora(incluir_mora)
     _validar_saldo_disponible(contrato, periodo_normalizado, base)
     mora = calcular_mora(contrato, periodo_normalizado, fecha)
+    saldo_previo = _saldo_base_mora(contrato, periodo_normalizado)
     interes = (
-        _interes_mora(base, mora["tasa_mora_diaria"], mora["dias_retraso"])
+        _interes_mora(saldo_previo, mora["tasa_mora_diaria"], mora["dias_retraso"])
         if con_mora
         else Decimal("0.00")
     )
@@ -466,6 +519,9 @@ def registrar_pago(
 def actualizar_pago(pago_id: int, datos: dict, cuenta_id: int | None = None) -> Pago:
     """Actualiza el pago recalculando la mora si cambian base/fecha/período.
 
+    El interés punitorio se devenga sobre el saldo de capital pendiente
+    del período sin contar el propio pago editado (canon menos bases de
+    terceros), no sobre el nominal original ni sobre la base editada.
     Acepta `incluir_mora` opcional (default True): en False el interés
     punitorio se bonifica (0) aunque haya días de atraso; los días siempre
     se persisten como trazabilidad fáctica del pago tardío. El campo
@@ -507,8 +563,9 @@ def actualizar_pago(pago_id: int, datos: dict, cuenta_id: int | None = None) -> 
         excluir_pago_id=pago.id,
     )
     mora = calcular_mora(contrato, periodo_final, fecha_final)
+    saldo_previo = _saldo_base_mora(contrato, periodo_final, excluir_pago_id=pago.id)
     interes = (
-        _interes_mora(base_final, mora["tasa_mora_diaria"], mora["dias_retraso"])
+        _interes_mora(saldo_previo, mora["tasa_mora_diaria"], mora["dias_retraso"])
         if con_mora
         else Decimal("0.00")
     )

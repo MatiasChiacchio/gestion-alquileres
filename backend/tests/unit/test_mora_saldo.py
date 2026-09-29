@@ -1,0 +1,183 @@
+"""Mora sobre saldo insoluto (no sobre el nominal original).
+
+Caso guía: cuota de $150.000 con vencimiento día 10 y tasa 1,00 % diaria.
+Pago parcial de $50.000 el día 5 → la liquidación del día 15 debe
+devengar mora sobre $100.000 (saldo), nunca sobre $150.000 (nominal).
+"""
+from datetime import date
+from decimal import Decimal
+
+from app import db
+from app.models.contrato import Contrato
+from app.models.cuenta import Cuenta
+from app.models.inquilino import Inquilino
+from app.models.propiedad import Propiedad
+from app.services import pago_service
+
+CANON = Decimal("150000.00")
+TASA_DIARIA = Decimal("1.00")
+PERIODO = "2026-09"  # Vence el 2026-09-10 (dia_pago=10).
+VENCIMIENTO = date(2026, 9, 10)
+
+
+def _contrato_mora(db_session, canon=CANON, tasa=TASA_DIARIA, dia_pago=10):
+    """Arma cuenta, propiedad, inquilino y contrato activo de prueba."""
+    cuenta = Cuenta(nombre="Cuenta Mora", activo=True)
+    db_session.add(cuenta)
+    db_session.flush()
+    propiedad = Propiedad(
+        cuenta_id=cuenta.id, direccion="Calle Mora 150", precio_base=canon
+    )
+    db_session.add(propiedad)
+    db_session.flush()
+    inquilino = Inquilino(
+        cuenta_id=cuenta.id, nombre="Nom", apellido="Ape", dni="33333333"
+    )
+    db_session.add(inquilino)
+    db_session.flush()
+    contrato = Contrato(
+        cuenta_id=cuenta.id,
+        propiedad_id=propiedad.id,
+        inquilino_id=inquilino.id,
+        fecha_inicio=date(2026, 1, 1),
+        fecha_fin=date(2027, 1, 1),
+        monto_mensual=canon,
+        dia_pago=dia_pago,
+        porcentaje_mora_diaria=tasa,
+        estado="activo",
+    )
+    db_session.add(contrato)
+    db_session.commit()
+    return contrato
+
+
+def test_liquidacion_parcial_previo_mora_sobre_saldo(db_session):
+    """$50.000 el día 5 → el día 15 la mora es sobre $100.000, no $150.000."""
+    contrato = _contrato_mora(db_session)
+    pago_service.registrar_pago(
+        contrato.id, "50000", date(2026, 9, 5), PERIODO, "efectivo",
+        cuenta_id=contrato.cuenta_id,
+    )
+
+    estado = pago_service.obtener_estado_saldo(
+        contrato.id, PERIODO,
+        cuenta_id=contrato.cuenta_id, fecha_liquidacion=date(2026, 9, 15),
+    )
+
+    assert estado["monto_original"] == 150000.00
+    assert estado["total_pagado"] == 50000.00
+    assert estado["saldo_capital_pendiente"] == 100000.00
+    assert estado["dias_retraso"] == 5
+    # 100000 * 1% * 5 = 5000 (sobre el nominal serían 7500).
+    assert estado["mora_calculada"] == 5000.00
+    assert estado["total_a_pagar"] == 105000.00
+
+
+def test_saldo_cero_mora_estrictamente_cero(db_session):
+    """100 % pagado en fecha → mora $0 aunque se liquide con atraso."""
+    contrato = _contrato_mora(db_session)
+    pago_service.registrar_pago(
+        contrato.id, "50000", date(2026, 9, 5), PERIODO, "efectivo",
+        cuenta_id=contrato.cuenta_id,
+    )
+    pago_service.registrar_pago(
+        contrato.id, "100000", date(2026, 9, 10), PERIODO, "transferencia",
+        cuenta_id=contrato.cuenta_id,
+    )
+
+    estado = pago_service.obtener_estado_saldo(
+        contrato.id, PERIODO,
+        cuenta_id=contrato.cuenta_id, fecha_liquidacion=date(2026, 9, 15),
+    )
+
+    assert estado["saldo_capital_pendiente"] == 0.00
+    assert estado["mora_calculada"] == 0.00
+    assert estado["total_a_pagar"] == 0.00
+    assert estado["estado_periodo"] == "completo"
+
+
+def test_registrar_pago_tardio_mora_sobre_saldo_previo(db_session):
+    """Pago tardío sin previos: la mora es sobre el saldo ($150.000)."""
+    contrato = _contrato_mora(db_session)
+
+    pago = pago_service.registrar_pago(
+        contrato.id, "50000", date(2026, 9, 15), PERIODO, "efectivo",
+        cuenta_id=contrato.cuenta_id,
+    )
+
+    # 150000 * 1% * 5 = 7500 (con la base del pago nuevo serían 2500).
+    assert pago.dias_retraso == 5
+    assert Decimal(str(pago.interes_mora)) == Decimal("7500.00")
+    assert Decimal(str(pago.monto)) == Decimal("57500.00")
+
+
+def test_registrar_pago_tardio_tras_parcial_mora_sobre_remanente(db_session):
+    """$50.000 en fecha + $30.000 tardío: mora sobre $100.000 remanentes."""
+    contrato = _contrato_mora(db_session)
+    pago_service.registrar_pago(
+        contrato.id, "50000", date(2026, 9, 5), PERIODO, "efectivo",
+        cuenta_id=contrato.cuenta_id,
+    )
+
+    pago = pago_service.registrar_pago(
+        contrato.id, "30000", date(2026, 9, 15), PERIODO, "efectivo",
+        cuenta_id=contrato.cuenta_id,
+    )
+
+    # 100000 * 1% * 5 = 5000 (con la base del pago nuevo serían 1500).
+    assert Decimal(str(pago.interes_mora)) == Decimal("5000.00")
+
+
+def test_registrar_pago_en_fecha_no_genera_mora(db_session):
+    """Pago en fecha: días 0 e interés $0 aunque haya tasa pactada."""
+    contrato = _contrato_mora(db_session)
+
+    pago = pago_service.registrar_pago(
+        contrato.id, "50000", date(2026, 9, 5), PERIODO, "efectivo",
+        cuenta_id=contrato.cuenta_id,
+    )
+
+    assert pago.dias_retraso == 0
+    assert Decimal(str(pago.interes_mora)) == Decimal("0.00")
+
+
+def test_actualizar_pago_recalkula_mora_sobre_saldo(db_session):
+    """Editar fecha/monto recalcula la mora sobre el saldo sin el propio pago."""
+    contrato = _contrato_mora(db_session)
+    pago_service.registrar_pago(
+        contrato.id, "50000", date(2026, 9, 5), PERIODO, "efectivo",
+        cuenta_id=contrato.cuenta_id,
+    )
+    tardio = pago_service.registrar_pago(
+        contrato.id, "30000", date(2026, 9, 15), PERIODO, "efectivo",
+        cuenta_id=contrato.cuenta_id,
+    )
+    assert Decimal(str(tardio.interes_mora)) == Decimal("5000.00")
+
+    editado = pago_service.actualizar_pago(
+        tardio.id, {"fecha_pago": "2026-09-10"},
+        cuenta_id=contrato.cuenta_id,
+    )
+
+    assert editado.dias_retraso == 0
+    assert Decimal(str(editado.interes_mora)) == Decimal("0.00")
+
+
+def test_estado_saldo_acepta_fecha_cadena_y_desglose(db_session):
+    """La liquidación acepta fecha como cadena y expone el desglose total."""
+    contrato = _contrato_mora(db_session)
+    pago_service.registrar_pago(
+        contrato.id, "50000", date(2026, 9, 5), PERIODO, "efectivo",
+        cuenta_id=contrato.cuenta_id,
+    )
+
+    estado = pago_service.obtener_estado_saldo(
+        contrato.id, PERIODO,
+        cuenta_id=contrato.cuenta_id, fecha_liquidacion="2026-09-15",
+    )
+
+    assert estado["mora_calculada"] == 5000.00
+    assert estado["total_a_pagar"] == (
+        estado["saldo_capital_pendiente"] + estado["mora_calculada"]
+    )
+    db.session.expunge_all()

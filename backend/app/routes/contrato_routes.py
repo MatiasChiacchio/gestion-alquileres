@@ -3,6 +3,8 @@
 Delega toda la persistencia a contrato_service; prohibido usar
 db/session en esta capa. Serializa con .to_dict().
 """
+from datetime import datetime
+
 from flask import Blueprint, g, jsonify, request
 
 from app.services import contrato_service, pago_service
@@ -108,10 +110,28 @@ def procesar_vencimientos():
 @contrato_bp.route("/<int:contrato_id>/periodo/<periodo>/estado-saldo", methods=["GET"])
 @jwt_required
 def estado_saldo_periodo(contrato_id: int, periodo: str):
-    """Retorna canon pactado, total abonado, saldo y estado del período (RF05)."""
+    """Retorna canon pactado, total abonado, saldo y estado del período (RF05).
+
+    Acepta ?fecha=YYYY-MM-DD opcional para liquidar a una fecha dada
+    (default: hoy). La mora se calcula sobre el saldo de capital
+    pendiente y el JSON incluye el desglose: monto_original,
+    total_pagado, saldo_capital_pendiente, dias_retraso, mora_calculada
+    y total_a_pagar.
+    """
+    fecha = request.args.get("fecha")
+    if fecha is not None and fecha.strip() == "":
+        fecha = None
+    if fecha is not None:
+        try:
+            datetime.strptime(fecha.strip(), "%Y-%m-%d")
+        except ValueError:
+            return jsonify({"error": "El parámetro 'fecha' debe tener formato YYYY-MM-DD."}), 400
     try:
         estado = pago_service.obtener_estado_saldo(
-            contrato_id, periodo, cuenta_id=getattr(g, "cuenta_id", None)
+            contrato_id,
+            periodo,
+            cuenta_id=getattr(g, "cuenta_id", None),
+            fecha_liquidacion=fecha,
         )
         return jsonify({"data": estado}), 200
     except ValueError as exc:
