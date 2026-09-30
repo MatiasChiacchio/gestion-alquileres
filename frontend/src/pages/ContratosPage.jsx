@@ -11,7 +11,7 @@ import BotonEliminar from '../components/ui/BotonEliminar.jsx';
 import { estaProximoAVencer, estaVencido } from '../utils/vencimientos.js';
 import ModalAlerta from '../components/ModalAlerta.jsx';
 import { formatearDireccionCompleta } from '../utils/propiedades.js';
-import { fechaHoy } from '../utils/pagos.js';
+import { expensasDeContrato, fechaHoy } from '../utils/pagos.js';
 import { formatCurrency } from '../utils/formatters.js';
 
 const valoresIniciales = {
@@ -474,6 +474,25 @@ export default function ContratosPage() {
   };
 
   const dniInquilino = (contrato) => inquilinoPorId[contrato.inquilino_id]?.dni ?? '—';
+
+  // Desglose canon + expensas: usa `contrato.expensas_mensuales` del
+  // endpoint con fallback a la propiedad asociada. Sin expensas retorna
+  // 0 y la celda conserva la visualización actual sin alterar.
+  const expensasContrato = (contrato) => expensasDeContrato(contrato, propiedadPorId);
+
+  const lineaExpensasContrato = (contrato) => {
+    const expensas = expensasContrato(contrato);
+    if (!(expensas > 0)) return null;
+    const total = (Number(contrato.monto_mensual) || 0) + expensas;
+    return (
+      <p className="m-0 mt-0.5 text-xs font-medium text-slate-400">
+        + {formatCurrency(expensas)} expensas{' '}
+        <span className="font-bold text-emerald-400">
+          (Total: {formatCurrency(total)})
+        </span>
+      </p>
+    );
+  };
 
   // Badge de garantía: solo lectura (monto + estado). El cobro se
   // imputa desde Cobros; la liquidación vive en el historial.
@@ -1126,7 +1145,8 @@ export default function ContratosPage() {
                             {formatearFecha(contrato.fecha_inicio)} al {formatearFecha(contrato.fecha_fin)}
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-slate-100">
-                            {formatCurrency(contrato.monto_mensual)}
+                            <p className="m-0">{formatCurrency(contrato.monto_mensual)}</p>
+                            {lineaExpensasContrato(contrato)}
                             <p className="text-xs font-normal text-slate-400">
                               Día {contrato.dia_pago ?? 10} · Mora {contrato.porcentaje_mora_diaria ?? 0}%/día
                             </p>
@@ -1188,6 +1208,7 @@ export default function ContratosPage() {
                             {formatearFecha(contrato.fecha_inicio)} al {formatearFecha(contrato.fecha_fin)}
                           </p>
                           <p className="font-bold tabular-nums text-slate-100">{formatCurrency(contrato.monto_mensual)}</p>
+                          {lineaExpensasContrato(contrato)}
                           <p className="text-xs text-slate-400">
                             Día {contrato.dia_pago ?? 10} · Mora {contrato.porcentaje_mora_diaria ?? 0}%/día
                           </p>
