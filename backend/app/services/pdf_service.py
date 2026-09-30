@@ -70,6 +70,52 @@ def _texto_plano(valor, reemplazo="-") -> str:
     return escapar_xml(texto)
 
 
+def _expensas_propiedad(propiedad) -> Decimal:
+    """Expensas vigentes de la propiedad (None/ausente → $0.00)."""
+    bruto = getattr(propiedad, "expensas", None) if propiedad is not None else None
+    if bruto is None:
+        return Decimal("0.00")
+    try:
+        valor = Decimal(str(bruto))
+    except Exception:
+        return Decimal("0.00")
+    return valor if valor > Decimal("0.00") else Decimal("0.00")
+
+
+def _desglose_pactado_pdf(contrato, propiedad, periodo) -> tuple:
+    """Retorna (canon, expensas, total) del período con proporcional si alta.
+
+    Replica la regla de `pago_service`: si el inicio cae después del día
+    pactado dentro del mismo mes, cada componente se prorratea por días
+    ocupados (`round(componente / dias_mes * dias_ocupados, 2)`).
+    """
+    from calendar import monthrange
+
+    canon_mensual = Decimal(str(getattr(contrato, "monto_mensual", 0) or 0))
+    expensas_mensuales = _expensas_propiedad(propiedad)
+    try:
+        inicio = getattr(contrato, "fecha_inicio", None)
+        if isinstance(inicio, datetime):
+            inicio = inicio.date()
+        elif isinstance(inicio, str):
+            inicio = datetime.strptime(inicio.strip(), "%Y-%m-%d").date()
+        dia_pago = max(int(getattr(contrato, "dia_pago", None) or 10), 1)
+    except Exception:
+        return canon_mensual, expensas_mensuales, canon_mensual + expensas_mensuales
+    if inicio is None or str(periodo or "") != inicio.strftime("%Y-%m"):
+        return canon_mensual, expensas_mensuales, canon_mensual + expensas_mensuales
+    if inicio.day <= dia_pago:
+        return canon_mensual, expensas_mensuales, canon_mensual + expensas_mensuales
+    dias_mes = monthrange(inicio.year, inicio.month)[1]
+    dias_ocupados = (dias_mes - inicio.day) + 1
+    canon_prop = (canon_mensual / dias_mes * dias_ocupados).quantize(Decimal("0.01"))
+    if expensas_mensuales > Decimal("0.00"):
+        expensas_prop = (expensas_mensuales / dias_mes * dias_ocupados).quantize(Decimal("0.01"))
+    else:
+        expensas_prop = Decimal("0.00")
+    return canon_prop, expensas_prop, canon_prop + expensas_prop
+
+
 def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
     """Genera el recibo del pago en PDF y retorna el buffer al inicio."""
     contrato = getattr(pago, "contrato", None)
@@ -124,7 +170,9 @@ def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
         )
         estado_comprobante = "Cobro de depósito en garantía"
     else:
-        canon = Decimal(str(getattr(contrato, "monto_mensual", 0) or 0))
+        canon, expensas_periodo, pactado_total = _desglose_pactado_pdf(
+            contrato, propiedad, pago.periodo
+        )
         total_acumulado = Decimal(str(pago.monto or 0)) - Decimal(str(pago.interes_mora or 0))
         if getattr(pago, "contrato_id", None) and pago.periodo and getattr(pago, "id", None):
             suma = (
@@ -138,7 +186,7 @@ def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
                 .scalar()
             )
             total_acumulado = Decimal(str(suma or 0))
-        saldo_restante = canon - total_acumulado
+        saldo_restante = pactado_total - total_acumulado
         if saldo_restante < Decimal("0.00"):
             saldo_restante = Decimal("0.00")
         periodo_txt = _texto_plano(_periodo_legible(pago.periodo))
@@ -148,7 +196,7 @@ def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
         if base_comprobante < Decimal("0.00"):
             base_comprobante = Decimal("0.00")
         titulo_recibo = "RECIBO DE PAGO DE ALQUILER"
-        if canon > Decimal("0.00") and total_acumulado >= canon:
+        if pactado_total > Decimal("0.00") and total_acumulado >= pactado_total:
             concepto = f"Concepto: Cancelación total de canon locativo - Período {periodo_txt}"
             leyenda = (
                 "Recibimos la suma antes indicada en concepto de "
@@ -165,7 +213,14 @@ def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
                 "resta cancelar el saldo remanente del período descripto."
             )
             estado_comprobante = "Pago a cuenta del período"
-        linea_pactado = f"Canon locativo del período: {_formato_moneda(canon)}"
+        if expensas_periodo > Decimal("0.00"):
+            linea_pactado = (
+                f"Canon locativo del período: {_formato_moneda(canon)} · "
+                f"Expensas: {_formato_moneda(expensas_periodo)} · "
+                f"Total pactado: {_formato_moneda(pactado_total)}"
+            )
+        else:
+            linea_pactado = f"Canon locativo del período: {_formato_moneda(canon)}"
         linea_saldo = (
             "Período saldado"
             if saldo_restante <= Decimal("0.00")
@@ -211,6 +266,26 @@ def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
     else:
         desglose_mora = []
 
+    # Discriminación canon vs expensas cuando corresponde (ALQUILER con
+    # expensas > 0): renglones separados para que el inquilino vea el
+    # desglose pactado del período.
+    desglose_expensas = []
+    if concepto_pago != "DEPOSITO":
+        try:
+            expensas_pdf = expensas_periodo
+            canon_pdf = canon
+            total_pdf = pactado_total
+        except NameError:
+            expensas_pdf = Decimal("0.00")
+            canon_pdf = None
+            total_pdf = None
+        if expensas_pdf > Decimal("0.00"):
+            desglose_expensas = [
+                Paragraph(f"Canon del período: {_formato_moneda(canon_pdf)}", normal),
+                Paragraph(f"Expensas del período: {_formato_moneda(expensas_pdf)}", normal),
+                Paragraph(f"Total pactado (canon + expensas): {_formato_moneda(total_pdf)}", normal),
+            ]
+
     elementos = [
         Paragraph(titulo_recibo, titulo),
         Spacer(1, 4 * mm),
@@ -225,6 +300,7 @@ def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
         Paragraph("<b>Detalle del cobro</b>", normal),
         Paragraph(concepto, normal),
         Paragraph(linea_pactado, normal),
+        *desglose_expensas,
         Paragraph(f"Base imputada en este comprobante: {_formato_moneda(base_comprobante)}", normal),
         *desglose_mora,
         Paragraph(f"Medio de pago acreditado: {medio}", normal),

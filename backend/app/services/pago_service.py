@@ -211,27 +211,113 @@ def _es_mes_alta_con_gracia(contrato, periodo: str, inicio: date | None) -> bool
     return inicio.day > _dia_pago_normalizado(contrato)
 
 
+def _expensas_mensuales(contrato) -> Decimal:
+    """Expensas a cargo del inquilino según la propiedad del contrato.
+
+    Lee `contrato.propiedad.expensas` (None/ausente → $0.00) con fallback
+    a consulta por `propiedad_id` cuando la relación no está cargada.
+    Siempre retorna Decimal(12, 2) no negativo, sin usar float.
+    """
+    bruto = None
+    try:
+        propiedad = getattr(contrato, "propiedad", None)
+        bruto = getattr(propiedad, "expensas", None) if propiedad is not None else None
+    except Exception:
+        bruto = None
+    if bruto is None:
+        try:
+            from app.models.propiedad import Propiedad
+
+            propiedad_id = getattr(contrato, "propiedad_id", None)
+            if propiedad_id is not None:
+                prop = db.session.get(Propiedad, int(propiedad_id))
+                bruto = getattr(prop, "expensas", None) if prop is not None else None
+        except Exception:
+            bruto = None
+    if bruto is None:
+        return Decimal("0.00")
+    try:
+        expensas = Decimal(str(bruto)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    except (InvalidOperation, ValueError, TypeError, AttributeError):
+        return Decimal("0.00")
+    if expensas < Decimal("0.00"):
+        return Decimal("0.00")
+    return expensas
+
+
+def _desglose_pactado_periodo(contrato, periodo: str) -> dict:
+    """Desglose exigible del período: canon + expensas (proporcional si alta).
+
+    Mes completo (o inicio en/antes del día pactado): canon y expensas
+    mensuales íntegros. Mes de alta con inicio posterior al día pactado:
+    cada componente se prorratea por días ocupados incluyendo el día de
+    inicio: `componente_proporcional = round(componente / dias_mes *
+    dias_ocupados, 2)` con redondeo bancario. El total es la suma de ambos
+    proporcionales, equivalente a `(canon + expensas) / dias_mes *
+    dias_ocupados` salvo un centavo por redondeo por componente.
+    """
+    canon_mensual = Decimal(str(contrato.monto_mensual))
+    expensas_mensuales = _expensas_mensuales(contrato)
+    inicio = _fecha_inicio_contrato(contrato)
+    if inicio is None or periodo != inicio.strftime("%Y-%m"):
+        total = canon_mensual + expensas_mensuales
+        return {
+            "canon_mensual": canon_mensual,
+            "expensas_mensuales": expensas_mensuales,
+            "monto_canon": canon_mensual,
+            "monto_expensas": expensas_mensuales,
+            "total": total,
+            "es_proporcional": False,
+            "dias_mes": None,
+            "dias_ocupados": None,
+        }
+    if inicio.day <= _dia_pago_normalizado(contrato):
+        total = canon_mensual + expensas_mensuales
+        return {
+            "canon_mensual": canon_mensual,
+            "expensas_mensuales": expensas_mensuales,
+            "monto_canon": canon_mensual,
+            "monto_expensas": expensas_mensuales,
+            "total": total,
+            "es_proporcional": False,
+            "dias_mes": monthrange(inicio.year, inicio.month)[1],
+            "dias_ocupados": monthrange(inicio.year, inicio.month)[1],
+        }
+    dias_mes = monthrange(inicio.year, inicio.month)[1]
+    dias_ocupados = (dias_mes - inicio.day) + 1
+    canon_prop = (canon_mensual / dias_mes * dias_ocupados).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    if expensas_mensuales > Decimal("0.00"):
+        expensas_prop = (expensas_mensuales / dias_mes * dias_ocupados).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+    else:
+        expensas_prop = Decimal("0.00")
+    return {
+        "canon_mensual": canon_mensual,
+        "expensas_mensuales": expensas_mensuales,
+        "monto_canon": canon_prop,
+        "monto_expensas": expensas_prop,
+        "total": canon_prop + expensas_prop,
+        "es_proporcional": True,
+        "dias_mes": dias_mes,
+        "dias_ocupados": dias_ocupados,
+    }
+
+
 def _canon_pactado_periodo(contrato, periodo: str) -> Decimal:
-    """Canon exigible del período, proporcional si es el mes de alta.
+    """Total exigible del período: canon + expensas, proporcional si es alta.
 
     Si el contrato entró en vigencia después del día de pago pactado
     dentro del mismo mes (inicio.day > dia_pago), el primer período solo
     exige los días ocupados incluyendo el día de inicio:
-    canon_proporcional = round(canon_mensual / dias_mes * dias_ocupados, 2).
-    En cualquier otro caso (meses posteriores o inicio en/antes del día
-    de pago) rige el canon mensual completo.
+    total_proporcional = canon_proporcional + expensas_proporcionales,
+    donde cada componente es `round(componente_mensual / dias_mes *
+    dias_ocupados, 2)`. En cualquier otro caso rige el total mensual
+    completo (canon + expensas). Sin expensas equivale al canon histórico.
     """
-    canon_mensual = Decimal(str(contrato.monto_mensual))
-    inicio = _fecha_inicio_contrato(contrato)
-    if inicio is None or periodo != inicio.strftime("%Y-%m"):
-        return canon_mensual
-    if inicio.day <= _dia_pago_normalizado(contrato):
-        return canon_mensual
-    dias_mes = monthrange(inicio.year, inicio.month)[1]
-    dias_ocupados = (dias_mes - inicio.day) + 1
-    return (canon_mensual / dias_mes * dias_ocupados).quantize(
-        Decimal("0.01"), rounding=ROUND_HALF_UP
-    )
+    return _desglose_pactado_periodo(contrato, periodo)["total"]
 
 
 def calcular_mora(contrato: Contrato, periodo: str, fecha_liquidacion: date) -> dict:
@@ -284,11 +370,11 @@ def _saldo_base_mora(
 ) -> Decimal:
     """Saldo de capital sobre el que se devenga la mora del período.
 
-    Saldo Base = max(0.00, canon - pagos_base_acreditados), donde el canon
-    es el pactado del período (proporcional si es el mes de alta). Solo las
-    bases cubren el canon; el interés punitorio es un extra que no
-    integra el saldo. Si el período está totalmente saldado, retorna
-    Decimal("0.00") y la mora resultante es $0.
+    Saldo Base = max(0.00, total_pactado - pagos_base_acreditados), donde
+    el total pactado es canon + expensas del período (proporcional si es
+    el mes de alta). Solo las bases cubren el total; el interés punitorio
+    es un extra que no integra el saldo. Si el período está totalmente
+    saldado, retorna Decimal("0.00") y la mora resultante es $0.
     """
     canon = _canon_pactado_periodo(contrato, periodo)
     abonado = _total_abonado_periodo(contrato.id, periodo, excluir_pago_id)
@@ -327,9 +413,10 @@ def _total_abonado_periodo(
 ) -> Decimal:
     """Suma las bases de ALQUILER (monto menos interés) de contrato+período.
 
-    El canon se cubre con bases; el interés por mora es un extra que no
-    integra el saldo del alquiler. Los cobros de depósito (concepto
-    DEPOSITO) jamás integran esta suma: no mezclan bases imponibles.
+    El total (canon + expensas) se cubre con bases; el interés por mora
+    es un extra que no integra el saldo del alquiler. Los cobros de
+    depósito (concepto DEPOSITO) jamás integran esta suma: no mezclan
+    bases imponibles.
     """
     consulta = _es_alquiler(
         db.session.query(
@@ -350,7 +437,11 @@ def _validar_saldo_disponible(
     nuevo_monto: Decimal,
     excluir_pago_id: int | None = None,
 ) -> None:
-    """Exige que el período no esté saldado y que el monto no exceda el saldo."""
+    """Exige que el período no esté saldado y que el monto no exceda el saldo.
+
+    El saldo es el total pactado (canon + expensas, proporcional si es el
+    mes de alta) menos las bases ya acreditadas.
+    """
     canon_pactado = _canon_pactado_periodo(contrato, periodo)
     total_previo = _total_abonado_periodo(contrato.id, periodo, excluir_pago_id)
     saldo_pendiente = canon_pactado - total_previo
@@ -372,10 +463,11 @@ def obtener_estado_saldo(
     cuenta_id: int | None = None,
     fecha_liquidacion: date | str | None = None,
 ) -> dict:
-    """Retorna canon, acumulado, saldo, vencimiento y mora estimada (RF05).
+    """Retorna total, acumulado, saldo, vencimiento y mora estimada (RF05).
 
-    La mora se devenga exclusivamente sobre el saldo de capital
-    pendiente (canon menos bases acreditadas), nunca sobre el nominal
+    El total pactado es canon + expensas (proporcional si es el mes de
+    alta). La mora se devenga exclusivamente sobre el saldo de capital
+    pendiente (total menos bases acreditadas), nunca sobre el nominal
     original: los parciales pagados en fecha reducen la base punible.
     `fecha_liquidacion` permite liquidar a una fecha dada (default: hoy)
     y acepta date o cadena YYYY-MM-DD.
@@ -400,6 +492,7 @@ def obtener_estado_saldo(
     else:
         raise ValueError("La fecha de liquidación debe tener formato YYYY-MM-DD.")
     canon_pactado = _canon_pactado_periodo(contrato, periodo_normalizado)
+    desglose = _desglose_pactado_periodo(contrato, periodo_normalizado)
     total_abonado = _total_abonado_periodo(contrato.id, periodo_normalizado)
     saldo_restante = _saldo_base_mora(contrato, periodo_normalizado)
     mora = calcular_mora(contrato, periodo_normalizado, fecha_corte)
@@ -423,6 +516,15 @@ def obtener_estado_saldo(
         "saldo_capital_pendiente": float(saldo_restante),
         "mora_calculada": float(interes_estimado),
         "total_a_pagar": float(saldo_restante + interes_estimado),
+        # Desglose canon vs expensas (proporcional si es el mes de alta).
+        "canon_mensual": float(desglose["canon_mensual"]),
+        "expensas_mensuales": float(desglose["expensas_mensuales"]),
+        "monto_canon": float(desglose["monto_canon"]),
+        "monto_expensas": float(desglose["monto_expensas"]),
+        "monto_total_sugerido": float(saldo_restante + interes_estimado),
+        "es_proporcional": bool(desglose["es_proporcional"]),
+        "dias_mes": desglose["dias_mes"],
+        "dias_ocupados": desglose["dias_ocupados"],
     }
 
 
@@ -435,15 +537,18 @@ def periodo_corriente() -> str:
 def listar_cobros_pendientes(periodo: str | None = None, cuenta_id: int | None = None) -> dict:
     """Bandeja operativa de cobranzas del período (contratos activos con saldo).
 
-    Para cada contrato activo calcula canon base (proporcional si es el
-    mes de alta), pagos base ya registrados,
-    saldo_pendiente = max(0, canon - pagos_base) y, si hay saldo, estima
+    Para cada contrato activo calcula el total base (canon + expensas,
+    proporcional si es el mes de alta), pagos base ya registrados,
+    saldo_pendiente = max(0, total - pagos_base) y, si hay saldo, estima
     días de mora e interés punitorio a la fecha actual. Solo retorna filas
     con saldo_pendiente > 0. Además incluye una fila por depósito en
     garantía con saldo (concepto DEPOSITO, sin período ni mora) para que
     el operador lo impute desde Cobros. No persiste nada; reutiliza RF05
     y mora Decimal. Con cuenta_id solo considera contratos de esa cuenta.
 
+    Cada fila ALQUILER trae el desglose `monto_canon`, `monto_expensas`
+    y `monto_total_sugerido` (saldo + mora) además de los históricos
+    `canon_base` (total pactado) y `total_estimado` por compatibilidad.
     Cada fila trae `concepto` ("ALQUILER" o "DEPOSITO") para diferenciar
     el canon mensual de la garantía en la interfaz.
     """
@@ -477,8 +582,9 @@ def listar_cobros_pendientes(periodo: str | None = None, cuenta_id: int | None =
             if propiedad is not None
             else f"Propiedad {contrato.propiedad_id}",
         }
-        # 1) Canon mensual del período (con mora estimada a hoy).
+        # 1) Total mensual del período: canon + expensas (con mora a hoy).
         canon_base = _canon_pactado_periodo(contrato, periodo_normalizado)
+        desglose = _desglose_pactado_periodo(contrato, periodo_normalizado)
         pagos_base = _total_abonado_periodo(contrato.id, periodo_normalizado)
         saldo_pendiente = canon_base - pagos_base
         if saldo_pendiente > Decimal("0.00"):
@@ -500,6 +606,15 @@ def listar_cobros_pendientes(periodo: str | None = None, cuenta_id: int | None =
                     "porcentaje_mora_diaria": float(mora["tasa_mora_diaria"]),
                     "interes_mora_estimado": float(interes_estimado),
                     "total_estimado": float(saldo_pendiente + interes_estimado),
+                    # Desglose canon vs expensas para la UI de cobros.
+                    "canon_mensual": float(desglose["canon_mensual"]),
+                    "expensas_mensuales": float(desglose["expensas_mensuales"]),
+                    "monto_canon": float(desglose["monto_canon"]),
+                    "monto_expensas": float(desglose["monto_expensas"]),
+                    "monto_total_sugerido": float(saldo_pendiente + interes_estimado),
+                    "es_proporcional": bool(desglose["es_proporcional"]),
+                    "dias_mes": desglose["dias_mes"],
+                    "dias_ocupados": desglose["dias_ocupados"],
                 }
             )
         # 2) Depósito en garantía con saldo (sin período ni mora): se cobra

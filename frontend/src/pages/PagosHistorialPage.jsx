@@ -73,8 +73,8 @@ export default function PagosHistorialPage() {
   const mapas = { contratoPorId, inquilinoPorId, propiedadPorId };
 
   const estadoPagoPorId = useMemo(
-    () => calcularEstadoPagos(pagos, contratos),
-    [pagos, contratos]
+    () => calcularEstadoPagos(pagos, contratos, propiedades),
+    [pagos, contratos, propiedades]
   );
 
   const pagosFiltrados = useMemo(() => {
@@ -213,6 +213,7 @@ export default function PagosHistorialPage() {
       {comprobante && (
         <ModalComprobante
           pago={comprobante.pago}
+          contrato={comprobante.contrato}
           inquilino={comprobante.inquilino}
           propiedad={comprobante.propiedad}
           onClose={() => setComprobante(null)}

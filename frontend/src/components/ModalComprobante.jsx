@@ -17,7 +17,7 @@ import { formatearDireccionCompleta } from '../utils/propiedades.js';
 
 // Comprobante de pago compartido (mes en curso e historial): vista previa,
 // compartir por WhatsApp y descarga del PDF oficial del backend.
-export default function ModalComprobante({ pago, inquilino, propiedad, onClose }) {
+export default function ModalComprobante({ pago, contrato = null, inquilino, propiedad, onClose }) {
   const telefonoNormalizado = normalizarTelefonoAR(inquilino?.telefono);
   // La garantía emite "Recibo de depósito en garantía" (título del PDF
   // oficial del backend); el canon emite el recibo de alquiler mensual.
@@ -43,6 +43,16 @@ export default function ModalComprobante({ pago, inquilino, propiedad, onClose }
 
   // Sin pago no hay nada que mostrar: evita romper el árbol.
   if (!pago) return null;
+
+  // Discriminación canon vs expensas (solo ALQUILER con expensas > 0).
+  // El backend liquida canon + expensas en la base; el comprobante lo
+  // transparenta con el pactado mensual de referencia.
+  const expensasNumero = Number(propiedad?.expensas ?? contrato?.expensas_mensuales ?? 0);
+  const tieneExpensasRecibo = !esDepositoComprobante && Number.isFinite(expensasNumero) && expensasNumero > 0;
+  const canonNumero = Number(contrato?.monto_mensual);
+  const canonReferencia = Number.isFinite(canonNumero) && canonNumero > 0 ? canonNumero : null;
+  const baseComprobante = (Number(pago?.monto) || 0) - (Number(pago?.interes_mora) || 0);
+  const moraComprobante = Number(pago?.interes_mora) || 0;
 
   const mensajeWhatsApp = esDepositoComprobante
     ? `Hola ${inquilino?.nombre ?? `Contrato #${pago?.contrato_id ?? '—'}`}, confirmamos la recepción de tu depósito en garantía de ` +
@@ -122,6 +132,36 @@ export default function ModalComprobante({ pago, inquilino, propiedad, onClose }
             <dt className="text-slate-400">Período cancelado</dt>
             <dd className="font-medium text-slate-100">{periodoLegible(pago.periodo)}</dd>
           </div>
+          )}
+          {tieneExpensasRecibo && (
+            <>
+              {canonReferencia !== null && (
+                <div className="flex justify-between gap-3">
+                  <dt className="text-slate-400">Canon mensual</dt>
+                  <dd className="font-medium tabular-nums text-slate-100">{formatCurrency(canonReferencia)}</dd>
+                </div>
+              )}
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-400">Expensas</dt>
+                <dd className="font-medium tabular-nums text-slate-100">{formatCurrency(expensasNumero)}</dd>
+              </div>
+              {canonReferencia !== null && (
+                <div className="flex justify-between gap-3">
+                  <dt className="text-slate-400">Total pactado mensual</dt>
+                  <dd className="font-medium tabular-nums text-slate-100">{formatCurrency(canonReferencia + expensasNumero)}</dd>
+                </div>
+              )}
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-400">Base de este comprobante</dt>
+                <dd className="font-medium tabular-nums text-slate-100">{formatCurrency(baseComprobante)}</dd>
+              </div>
+              {moraComprobante > 0 && (
+                <div className="flex justify-between gap-3">
+                  <dt className="text-slate-400">Mora incluida</dt>
+                  <dd className="font-medium tabular-nums text-amber-300">+{formatCurrency(moraComprobante)}</dd>
+                </div>
+              )}
+            </>
           )}
           <div className="flex justify-between gap-3">
             <dt className="text-slate-400">Monto abonado</dt>

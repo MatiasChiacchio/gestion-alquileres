@@ -10,9 +10,12 @@ import { formatCurrency } from '../utils/formatters.js';
 import {
   LONGITUD_MAX_LOCALIDAD,
   LONGITUD_MAX_PROVINCIA,
+  costoTotalMensual,
   esDepartamento,
+  expensasNumericas,
   filtrarMontoPropiedad,
   formatearDireccionCompleta,
+  tieneExpensas,
   valoresDeptoVacios,
 } from '../utils/propiedades.js';
 
@@ -631,7 +634,15 @@ export default function PropiedadesPage() {
                         )}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-slate-100">
-                        {formatCurrency(propiedad.precio_base)}
+                        <p className="m-0">{formatCurrency(propiedad.precio_base)}</p>
+                        {tieneExpensas(propiedad) && (
+                          <p className="m-0 mt-0.5 text-xs font-medium text-slate-400">
+                            + {formatCurrency(expensasNumericas(propiedad))} expensas{' '}
+                            <span className="font-bold text-emerald-400">
+                              (Total: {formatCurrency(costoTotalMensual(propiedad))})
+                            </span>
+                          </p>
+                        )}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-center">
                         {insigniaEstadoPropiedad(propiedad.estado)}
@@ -658,7 +669,17 @@ export default function PropiedadesPage() {
                     {insigniaEstadoPropiedad(propiedad.estado)}
                   </div>
                   <div className="mt-2 flex items-center justify-between gap-2">
-                    <span className="font-bold tabular-nums text-slate-100">{formatCurrency(propiedad.precio_base)}</span>
+                    <div>
+                      <p className="m-0 font-bold tabular-nums text-slate-100">{formatCurrency(propiedad.precio_base)}</p>
+                      {tieneExpensas(propiedad) && (
+                        <p className="m-0 mt-0.5 text-xs font-medium text-slate-400">
+                          + {formatCurrency(expensasNumericas(propiedad))} expensas{' '}
+                          <span className="font-bold text-emerald-400">
+                            (Total: {formatCurrency(costoTotalMensual(propiedad))})
+                          </span>
+                        </p>
+                      )}
+                    </div>
                     {botonesAccion(propiedad)}
                   </div>
                 </div>

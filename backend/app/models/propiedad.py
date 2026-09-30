@@ -42,6 +42,12 @@ class Propiedad(db.Model):
 
     def to_dict(self) -> dict:
         """Serializa la propiedad a diccionario apto para JSON."""
+        precio = float(self.precio_base) if self.precio_base is not None else None
+        expensas = float(self.expensas) if self.expensas is not None else None
+        if precio is not None:
+            costo_total = precio + (expensas or 0.0)
+        else:
+            costo_total = None
         return {
             "id": self.id,
             "cuenta_id": self.cuenta_id,
@@ -49,11 +55,15 @@ class Propiedad(db.Model):
             "localidad": self.localidad,
             "direccion": self.direccion,
             "tipo": self.tipo,
-            "precio_base": float(self.precio_base) if self.precio_base is not None else None,
+            "precio_base": precio,
+            # Alias de lectura para la UI (canon base mensual sin expensas).
+            "precio_alquiler": precio,
             "estado": self.estado,
             "piso": self.piso,
             "numero_depto": self.numero_depto,
             "torre": self.torre,
-            "expensas": float(self.expensas) if self.expensas is not None else None,
+            "expensas": expensas,
+            # Costo total mensual estimado (alquiler + expensas) para renderizado.
+            "costo_total_mensual": costo_total,
             "fecha_creacion": self.fecha_creacion.isoformat() if self.fecha_creacion else None,
         }

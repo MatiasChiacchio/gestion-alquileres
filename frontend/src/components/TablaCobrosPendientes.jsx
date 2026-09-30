@@ -1,5 +1,5 @@
 import { HandCoins, Mail } from 'lucide-react';
-import { conceptoLegible, esDeposito, formatearFecha } from '../utils/pagos.js';
+import { conceptoLegible, desgloseExpensasCobro, esDeposito, formatearFecha } from '../utils/pagos.js';
 import { formatCurrency } from '../utils/formatters.js';
 
 const CLASE_BASE_BADGE = 'inline-block whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium tabular-nums';
@@ -61,6 +61,29 @@ export const badgeMoraCobro = (item) => {
     return <span className={CLASE_BADGE_PROXIMO}>{etiqueta}</span>;
   }
   return <span className={CLASE_BADGE_AL_DIA}>Al día</span>;
+};
+
+// Celda de saldo con desglose canon / expensas / total cuando el
+// contrato tiene expensas. Sin expensas conserva el importe único.
+const celdaSaldoDesglosado = (item) => {
+  const desglose = desgloseExpensasCobro(item);
+  if (!desglose) {
+    return <span>{formatCurrency(item?.saldo_pendiente)}</span>;
+  }
+  const etiquetaCanon = desglose.esProporcional ? 'Canon proporcional' : 'Canon';
+  return (
+    <span className="block">
+      <span className="block">{formatCurrency(item?.saldo_pendiente)}</span>
+      <span className="mt-0.5 block text-xs font-normal text-slate-400">
+        {etiquetaCanon}: {formatCurrency(desglose.canon)} · Expensas: {formatCurrency(desglose.expensas)}
+      </span>
+      {desglose.esProporcional && desglose.diasOcupados && desglose.diasMes && (
+        <span className="block text-xs font-normal text-slate-500">
+          Proporcional {desglose.diasOcupados}/{desglose.diasMes} días
+        </span>
+      )}
+    </span>
+  );
 };
 
 // Tabla operativa de cobros pendientes del mes: inquilino, propiedad,
@@ -129,7 +152,7 @@ export default function TablaCobrosPendientes({
                     )}
                   </td>
                 <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-slate-100">
-                  {formatCurrency(item.saldo_pendiente)}
+                  {celdaSaldoDesglosado(item)}
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 text-center">{badgeMoraCobro(item)}</td>
                 <td className="whitespace-nowrap px-4 py-3">
@@ -173,7 +196,7 @@ export default function TablaCobrosPendientes({
               </div>
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-              <span className="font-bold text-slate-100">{formatCurrency(item.saldo_pendiente)}</span>
+              <span className="font-bold tabular-nums text-slate-100">{celdaSaldoDesglosado(item)}</span>
               <div className="flex flex-wrap items-center gap-2">
                 {botonRecordatorio(item)}
                 <button

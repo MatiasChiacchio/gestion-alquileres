@@ -116,13 +116,28 @@ export const etiquetaContrato = (contrato, inquilinoPorId = {}, propiedadPorId =
 
 // RF05: acumulado por (contrato, período) -> { [pagoId]: { acumulado, canon } }.
 // Los cobros de depósito (DEPOSITO) se excluyen: la garantía nunca
-// integra el saldo del canon mensual.
-export const calcularEstadoPagos = (listaPagos, contratos) => {
+// integra el saldo del canon mensual. El canon incluye expensas a cargo
+// del inquilino (contrato.expensas_mensuales o propiedad.expensas) para
+// que "Total vs A cuenta" compare contra el total exigible.
+export const calcularEstadoPagos = (listaPagos, contratos, propiedades = null) => {
   const resultado = {};
   const acumulados = {};
   const listaContratos = Array.isArray(contratos) ? contratos.filter(Boolean) : [];
+  const propiedadPorId = Array.isArray(propiedades)
+    ? Object.fromEntries(propiedades.filter(Boolean).map((p) => [p.id, p]))
+    : (propiedades && typeof propiedades === 'object' ? propiedades : {});
   const canonPorContrato = Object.fromEntries(
-    listaContratos.map((c) => [c.id, Number(c.monto_mensual) || 0])
+    listaContratos.map((c) => {
+      const base = Number(c.monto_mensual) || 0;
+      const expDirecta = Number(c.expensas_mensuales);
+      let expensas = Number.isFinite(expDirecta) && expDirecta > 0 ? expDirecta : 0;
+      if (!(expensas > 0)) {
+        const propiedad = c ? propiedadPorId[c.propiedad_id] : null;
+        const valor = Number(propiedad?.expensas);
+        if (Number.isFinite(valor) && valor > 0) expensas = valor;
+      }
+      return [c.id, base + expensas];
+    })
   );
   [...(Array.isArray(listaPagos) ? listaPagos : [])]
     .filter(Boolean)
@@ -142,6 +157,40 @@ export const esPeriodoSaldado = (estadoPagoPorId, pagoId) => {
   return Boolean(estado && estado.canon > 0 && estado.acumulado >= estado.canon);
 };
 
+// Desglose canon vs expensas de un cobro pendiente o liquidación.
+// Tolera filas sin los campos nuevos (backend anterior): expensas 0.
+export const desgloseExpensasCobro = (item) => {
+  if (!item || esDeposito(item)) return null;
+  const canon = Number(item?.monto_canon);
+  const expensas = Number(item?.monto_expensas);
+  const tieneDesglose =
+    Number.isFinite(canon) || Number.isFinite(expensas);
+  if (!tieneDesglose) return null;
+  const canonSeguro = Number.isFinite(canon) ? canon : 0;
+  const expensasSeguro = Number.isFinite(expensas) && expensas > 0 ? expensas : 0;
+  if (!(expensasSeguro > 0)) return null;
+  const total = Number(item?.monto_total_sugerido ?? item?.total_estimado ?? item?.saldo_pendiente);
+  return {
+    canon: canonSeguro,
+    expensas: expensasSeguro,
+    total: Number.isFinite(total) ? total : canonSeguro + expensasSeguro,
+    esProporcional: Boolean(item?.es_proporcional),
+    diasOcupados: item?.dias_ocupados ?? null,
+    diasMes: item?.dias_mes ?? null,
+  };
+};
+
+export const tieneExpensasCobro = (item) => desgloseExpensasCobro(item) !== null;
+
+// Expensas vigentes de un contrato vía su propiedad (mapa propiedadPorId)
+// o vía los campos calculados del contrato (`expensas_mensuales`).
+export const expensasDeContrato = (contrato, propiedadPorId = {}) => {
+  const directa = Number(contrato?.expensas_mensuales);
+  if (Number.isFinite(directa) && directa > 0) return directa;
+  const propiedad = contrato ? propiedadPorId[contrato.propiedad_id] : null;
+  const valor = Number(propiedad?.expensas);
+  return Number.isFinite(valor) && valor > 0 ? valor : 0;
+};
 // Búsqueda textual por locatario, DNI, dirección, #recibo (y período si se pide).
 // Tolera listas con huecos y registros incompletos: nunca lanza.
 export const filtrarPagosPorTexto = (lista, texto, mapas, conPeriodo = false) => {

@@ -111,13 +111,14 @@ def procesar_vencimientos():
 @contrato_bp.route("/<int:contrato_id>/periodo/<periodo>/estado-saldo", methods=["GET"])
 @jwt_required
 def estado_saldo_periodo(contrato_id: int, periodo: str):
-    """Retorna canon pactado, total abonado, saldo y estado del período (RF05).
+    """Retorna total pactado, total abonado, saldo y estado del período (RF05).
 
-    Acepta ?fecha=YYYY-MM-DD opcional para liquidar a una fecha dada
-    (default: hoy). La mora se calcula sobre el saldo de capital
+    El total pactado es canon + expensas (proporcional si es el mes de
+    alta). Acepta ?fecha=YYYY-MM-DD opcional para liquidar a una fecha
+    dada (default: hoy). La mora se calcula sobre el saldo de capital
     pendiente y el JSON incluye el desglose: monto_original,
-    total_pagado, saldo_capital_pendiente, dias_retraso, mora_calculada
-    y total_a_pagar.
+    total_pagado, saldo_capital_pendiente, dias_retraso, mora_calculada,
+    total_a_pagar, más monto_canon, monto_expensas y monto_total_sugerido.
     """
     fecha = request.args.get("fecha")
     if fecha is not None and fecha.strip() == "":

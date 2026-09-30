@@ -20,6 +20,7 @@ import {
   esDeposito,
   esPeriodoSaldado,
   etiquetaContrato,
+  expensasDeContrato,
   fechaHoy,
   filtrarMontoPositivo,
   filtrarPagosPorTexto,
@@ -222,23 +223,43 @@ export default function PagosPage() {
       });
   };
   // Desglose de liquidación sobre saldo insoluto (claves nuevas con
-  // fallback a las históricas por si el backend no las trae).
+  // fallback a las históricas por si el backend no las trae). Incluye
+  // canon vs expensas (proporcionales si es el mes de alta) para que el
+  // operador cobre el total correcto (canon + expensas + mora).
   const desglose = saldoVisible ? {
     canon: saldoVisible.monto_original ?? saldoVisible.canon_pactado,
     pagado: saldoVisible.total_pagado ?? saldoVisible.total_abonado,
     capital: saldoVisible.saldo_capital_pendiente ?? saldoVisible.saldo_restante,
     mora: saldoVisible.mora_calculada ?? saldoVisible.interes_estimado,
     total: saldoVisible.total_a_pagar ?? saldoVisible.total_estimado,
+    montoCanon: saldoVisible.monto_canon ?? null,
+    montoExpensas: saldoVisible.monto_expensas ?? null,
+    canonMensual: saldoVisible.canon_mensual ?? null,
+    expensasMensuales: saldoVisible.expensas_mensuales ?? null,
+    esProporcional: Boolean(saldoVisible.es_proporcional),
+    diasMes: saldoVisible.dias_mes ?? null,
+    diasOcupados: saldoVisible.dias_ocupados ?? null,
+  } : null;
+  const expensasDesglose = desglose && Number(desglose.montoExpensas) > 0 ? {
+    canon: Number(desglose.montoCanon) || 0,
+    expensas: Number(desglose.montoExpensas) || 0,
   } : null;
 
   const contratoPorId = Object.fromEntries(contratos.filter(Boolean).map((c) => [c.id, c]));
   const inquilinoPorId = Object.fromEntries(inquilinos.filter(Boolean).map((i) => [i.id, i]));
   const propiedadPorId = Object.fromEntries(propiedades.filter(Boolean).map((p) => [p.id, p]));
   const mapas = { contratoPorId, inquilinoPorId, propiedadPorId };
+  // Expensas del contrato elegido (para anticipar el total antes de la
+  // cotización RF05). El monto precargado ya incluye expensas porque el
+  // backend liquida canon + expensas (+ mora si se tilda).
+  const contratoSeleccionado = formulario.contrato_id ? contratoPorId[formulario.contrato_id] : null;
+  const expensasContratoSeleccionado = !esDepositoFormulario && contratoSeleccionado
+    ? expensasDeContrato(contratoSeleccionado, propiedadPorId)
+    : 0;
 
   const estadoPagoPorId = useMemo(
-    () => calcularEstadoPagos(pagos, contratos),
-    [pagos, contratos]
+    () => calcularEstadoPagos(pagos, contratos, propiedades),
+    [pagos, contratos, propiedades]
   );
 
   const pagosFiltrados = useMemo(() => {
@@ -650,6 +671,13 @@ export default function PagosPage() {
                 ? 'Monto de la garantía (editable para cobros parciales). Sin mora ni vencimiento.'
                 : 'Capital del período (editable para pagos parciales). La mora se suma con el recargo de abajo.'}
             </p>
+            {!esDepositoFormulario && expensasContratoSeleccionado > 0 && (
+              <p className="mt-1 text-xs text-slate-400">
+                Incluye {formatCurrency(expensasContratoSeleccionado)} de expensas a cargo del inquilino.
+                El total precargado ya suma canon + expensas
+                {desglose?.esProporcional ? ' proporcionales' : ''}.
+              </p>
+            )}
             {errores.monto && <p className="text-xs text-red-500 mt-1">{errores.monto}</p>}
           </label>
           <label>
@@ -721,10 +749,36 @@ export default function PagosPage() {
                 Liquidación · {periodoLegible(saldoVisible.periodo)}
               </h3>
               <dl className="m-0 mt-2 space-y-1.5">
-                <div className="flex items-baseline justify-between gap-2">
-                  <dt className="text-slate-400">Canon pactado</dt>
-                  <dd className="m-0 font-medium tabular-nums">{formatCurrency(desglose.canon)}</dd>
-                </div>
+                {expensasDesglose ? (
+                  <>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <dt className="text-slate-400">
+                        {desglose.esProporcional ? 'Canon proporcional' : 'Canon mensual'}
+                        {desglose.esProporcional && desglose.diasOcupados && desglose.diasMes && (
+                          <span className="block text-xs font-normal text-slate-500">
+                            {desglose.diasOcupados}/{desglose.diasMes} días ocupados
+                          </span>
+                        )}
+                      </dt>
+                      <dd className="m-0 font-medium tabular-nums">{formatCurrency(expensasDesglose.canon)}</dd>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <dt className="text-slate-400">
+                        {desglose.esProporcional ? 'Expensas proporcionales' : 'Expensas'}
+                      </dt>
+                      <dd className="m-0 font-medium tabular-nums">{formatCurrency(expensasDesglose.expensas)}</dd>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <dt className="text-slate-400">Total pactado</dt>
+                      <dd className="m-0 font-medium tabular-nums">{formatCurrency(desglose.canon)}</dd>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex items-baseline justify-between gap-2">
+                    <dt className="text-slate-400">Canon pactado</dt>
+                    <dd className="m-0 font-medium tabular-nums">{formatCurrency(desglose.canon)}</dd>
+                  </div>
+                )}
                 <div className="flex items-baseline justify-between gap-2">
                   <dt className="text-slate-400">Pagado a la fecha</dt>
                   <dd className="m-0 tabular-nums">
@@ -1011,6 +1065,7 @@ export default function PagosPage() {
       {comprobante && (
         <ModalComprobante
           pago={comprobante.pago}
+          contrato={comprobante.contrato}
           inquilino={comprobante.inquilino}
           propiedad={comprobante.propiedad}
           onClose={() => setComprobante(null)}

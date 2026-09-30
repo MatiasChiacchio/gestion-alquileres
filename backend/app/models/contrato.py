@@ -57,6 +57,18 @@ class Contrato(db.Model):
 
     def to_dict(self) -> dict:
         """Serializa el contrato a diccionario apto para JSON."""
+        monto = float(self.monto_mensual) if self.monto_mensual is not None else None
+        expensas = None
+        try:
+            propiedad = getattr(self, "propiedad", None)
+            bruto = getattr(propiedad, "expensas", None) if propiedad is not None else None
+            if bruto is not None:
+                expensas = float(bruto)
+        except Exception:
+            expensas = None
+        total = None
+        if monto is not None:
+            total = monto + (expensas or 0.0)
         return {
             "id": self.id,
             "cuenta_id": self.cuenta_id,
@@ -64,7 +76,11 @@ class Contrato(db.Model):
             "inquilino_id": self.inquilino_id,
             "fecha_inicio": self.fecha_inicio.isoformat() if self.fecha_inicio else None,
             "fecha_fin": self.fecha_fin.isoformat() if self.fecha_fin else None,
-            "monto_mensual": float(self.monto_mensual) if self.monto_mensual is not None else None,
+            "monto_mensual": monto,
+            # Expensas vigentes de la propiedad (a cargo del inquilino) y
+            # total mensual estimado (canon + expensas) para desglose en cobros.
+            "expensas_mensuales": expensas,
+            "monto_total_mensual": total,
             "deposito_monto": float(self.deposito_monto) if self.deposito_monto is not None else None,
             "deposito_estado": self.deposito_estado,
             "archivo_adjunto": self.archivo_adjunto,

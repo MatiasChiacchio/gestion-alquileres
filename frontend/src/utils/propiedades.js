@@ -56,3 +56,22 @@ export const valoresDeptoVacios = {
   torre: '',
   expensas: '',
 };
+
+// Expensas como número (None/''/inválido → 0). Solo presentación: el
+// backend valida y persiste Decimal(12, 2).
+export const expensasNumericas = (propiedad) => {
+  const valor = Number(propiedad?.expensas);
+  return Number.isFinite(valor) && valor > 0 ? valor : 0;
+};
+
+export const tieneExpensas = (propiedad) => expensasNumericas(propiedad) > 0;
+
+// Costo total mensual estimado: alquiler + expensas. Usa el campo
+// calculado del backend (`costo_total_mensual`) cuando viaja, con
+// fallback local para filas históricas o respuestas sin el campo.
+export const costoTotalMensual = (propiedad) => {
+  const calculado = Number(propiedad?.costo_total_mensual);
+  if (Number.isFinite(calculado) && calculado > 0) return calculado;
+  const base = Number(propiedad?.precio_base ?? propiedad?.precio_alquiler ?? 0) || 0;
+  return base + expensasNumericas(propiedad);
+};
