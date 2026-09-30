@@ -122,19 +122,19 @@ export default function TablaCobrosPendientes({
       <div className="hidden w-full overflow-x-auto rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md md:block">
         <table className="w-full divide-y divide-slate-800/40 text-sm">
           <thead className="bg-slate-950/40">
-              <tr>
+              <tr className="divide-x divide-slate-700/40">
                 <th scope="col" className="min-w-[200px] px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400">Inquilino</th>
                 <th scope="col" className="min-w-[200px] px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400">Propiedad</th>
                 <th scope="col" className="w-44 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Concepto</th>
                 <th scope="col" className="w-36 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Vencimiento</th>
-                <th scope="col" className="w-36 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-slate-400">Saldo pendiente</th>
+                <th scope="col" className="w-36 px-4 py-3 pr-6 text-right text-xs font-medium uppercase tracking-wider text-slate-400">Saldo pendiente</th>
                 <th scope="col" className="w-52 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Estado / Mora</th>
                 <th scope="col" className="w-32 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-slate-400">Acción</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/40">
+            <tbody>
               {filasSeguras.map((item, indice) => (
-                <tr key={claveCobroPendiente(item, indice)} className="transition-colors hover:bg-slate-800/30">
+                <tr key={claveCobroPendiente(item, indice)} className="border-b border-slate-800/70 last:border-b-0 transition-colors hover:bg-slate-800/30">
                   <td className="px-4 py-3">
                     <p className="font-semibold text-slate-100">{item.inquilino_nombre}</p>
                     <p className="text-xs text-slate-400">{item.inquilino_telefono ?? 'Sin teléfono'}</p>
@@ -151,7 +151,7 @@ export default function TablaCobrosPendientes({
                       </>
                     )}
                   </td>
-                <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-slate-100">
+                <td className="whitespace-nowrap px-4 py-3 pr-6 text-right font-bold tabular-nums text-slate-100">
                   {celdaSaldoDesglosado(item)}
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 text-center">{badgeMoraCobro(item)}</td>
