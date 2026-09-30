@@ -483,18 +483,18 @@ export default function InquilinosPage() {
             <div className="hidden w-full overflow-x-auto rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md md:block">
               <table className="w-full divide-y divide-slate-800/40 text-sm">
                 <thead className="bg-slate-950/40">
-                  <tr>
+                  <tr className="divide-x divide-slate-700/40">
                     <th scope="col" className="min-w-[200px] px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">Nombre y apellido</th>
                     <th scope="col" className="w-32 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">DNI</th>
                     <th scope="col" className="w-48 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">Teléfono</th>
                     <th scope="col" className="min-w-[200px] px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">Email</th>
                     <th scope="col" className="w-44 px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-400">Situación</th>
-                    <th scope="col" className="w-44 px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-400">Acciones</th>
+                    <th scope="col" className="w-44 px-4 py-3 pr-6 text-right text-xs font-semibold uppercase tracking-wider text-slate-400">Acciones</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/40">
+                <tbody>
                   {inquilinosFiltrados.map((inquilino) => (
-                    <tr key={inquilino.id} className="transition-colors hover:bg-slate-800/30">
+                    <tr key={inquilino.id} className="border-b border-slate-800/70 last:border-b-0 transition-colors hover:bg-slate-800/30">
                       <td className="px-4 py-3">
                         <p className="font-semibold text-slate-100">{inquilino.nombre} {inquilino.apellido}</p>
                         <p className="text-xs text-slate-400">ID #{inquilino.id}</p>
@@ -503,7 +503,7 @@ export default function InquilinosPage() {
                       <td className="whitespace-nowrap px-4 py-3 text-slate-300">{inquilino.telefono ?? '—'}</td>
                       <td className="px-4 py-3 text-slate-400">{inquilino.email ?? '—'}</td>
                       <td className="whitespace-nowrap px-4 py-3 text-center">{insigniaSituacion(inquilino)}</td>
-                      <td className="whitespace-nowrap px-4 py-3">
+                      <td className="whitespace-nowrap px-4 py-3 pr-6">
                         <div className="flex justify-end">{botonesAccion(inquilino)}</div>
                       </td>
                     </tr>

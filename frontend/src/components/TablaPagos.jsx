@@ -135,21 +135,21 @@ export default function TablaPagos({
       <div className="hidden w-full overflow-x-auto rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md md:block">
         <table className="w-full divide-y divide-slate-800/40 text-sm">
           <thead className="bg-slate-950/40">
-              <tr>
+              <tr className="divide-x divide-slate-700/40">
                 <th scope="col" className="w-28 px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400"># Recibo</th>
                 <th scope="col" className="min-w-[240px] px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-400">Locatario e inmueble</th>
                 <th scope="col" className="w-44 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Concepto</th>
                 <th scope="col" className="w-32 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Período</th>
-              <th scope="col" className="w-36 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-slate-400">Importe</th>
+              <th scope="col" className="w-36 px-4 py-3 pr-6 text-right text-xs font-medium uppercase tracking-wider text-slate-400">Importe</th>
               <th scope="col" className="w-40 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Mora</th>
               <th scope="col" className="w-32 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Medio</th>
               <th scope="col" className="w-48 px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-slate-400">Estado</th>
-              <th scope="col" className="w-44 px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-slate-400">Acciones</th>
+              <th scope="col" className="w-44 px-4 py-3 pr-6 text-right text-xs font-medium uppercase tracking-wider text-slate-400">Acciones</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-800/40">
+          <tbody>
             {filasSeguras.map((pago, indice) => (
-              <tr key={pago?.id ?? `pago-${indice}`} className="transition-colors hover:bg-slate-800/30">
+              <tr key={pago?.id ?? `pago-${indice}`} className="border-b border-slate-800/70 last:border-b-0 transition-colors hover:bg-slate-800/30">
                 <td className="whitespace-nowrap px-4 py-3 text-center">
                   <p className="font-bold text-slate-100">#{pago?.id ?? '—'}</p>
                   <p className="text-xs text-slate-400">{formatearFecha(pago?.fecha_pago)}</p>
@@ -160,7 +160,7 @@ export default function TablaPagos({
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 text-center">{badgeConcepto(pago)}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-center text-slate-300">{periodoCorto(pago?.periodo)}</td>
-                <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-slate-100">
+                <td className="whitespace-nowrap px-4 py-3 pr-6 text-right font-bold tabular-nums text-slate-100">
                   {formatCurrency(pago?.monto)}
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 text-center">{celdaMora(pago)}</td>
@@ -170,7 +170,7 @@ export default function TablaPagos({
                   </span>
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 text-center">{badgeEstado(pago)}</td>
-                <td className="whitespace-nowrap px-4 py-3">
+                <td className="whitespace-nowrap px-4 py-3 pr-6">
                   <div className="flex justify-end">{botones(pago)}</div>
                 </td>
               </tr>

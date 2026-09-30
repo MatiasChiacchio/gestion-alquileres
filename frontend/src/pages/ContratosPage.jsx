@@ -1116,20 +1116,20 @@ export default function ContratosPage() {
                     <div className="hidden w-full overflow-x-auto rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md md:block">
                       <table className="w-full divide-y divide-slate-800/40 text-sm">
                     <thead className="bg-slate-950/40">
-                      <tr>
+                      <tr className="divide-x divide-slate-700/40">
                         <th scope="col" className="w-24 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400"># Contrato</th>
                         <th scope="col" className="min-w-[220px] px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">Inmueble</th>
                         <th scope="col" className="min-w-[200px] px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">Inquilino</th>
                         <th scope="col" className="w-52 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">Vigencia</th>
-                        <th scope="col" className="w-36 px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-400">Canon mensual</th>
+                        <th scope="col" className="w-36 px-4 py-3 pr-6 text-right text-xs font-semibold uppercase tracking-wider text-slate-400">Canon mensual</th>
                         <th scope="col" className="w-40 px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-400">Depósito</th>
                         <th scope="col" className="w-36 px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-400">Estado</th>
-                        <th scope="col" className="w-52 px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-400">Acciones</th>
+                        <th scope="col" className="w-52 px-4 py-3 pr-6 text-right text-xs font-semibold uppercase tracking-wider text-slate-400">Acciones</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800/40">
+                    <tbody>
                       {contratosFiltrados.map((contrato) => (
-                        <tr key={contrato.id} className="transition-colors hover:bg-slate-800/30">
+                        <tr key={contrato.id} className="border-b border-slate-800/70 last:border-b-0 transition-colors hover:bg-slate-800/30">
                           <td className="whitespace-nowrap px-4 py-3 font-bold text-slate-100">#{contrato.id}</td>
                           <td className="px-4 py-3">
                             <p className="font-semibold text-slate-100">{direccionPropiedad(contrato)}</p>
@@ -1144,7 +1144,7 @@ export default function ContratosPage() {
                           <td className="whitespace-nowrap px-4 py-3 text-slate-300">
                             {formatearFecha(contrato.fecha_inicio)} al {formatearFecha(contrato.fecha_fin)}
                           </td>
-                          <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-slate-100">
+                          <td className="whitespace-nowrap px-4 py-3 pr-6 text-right font-bold tabular-nums text-slate-100">
                             <p className="m-0">{formatCurrency(contrato.monto_mensual)}</p>
                             {lineaExpensasContrato(contrato)}
                             <p className="text-xs font-normal text-slate-400">
@@ -1177,7 +1177,7 @@ export default function ContratosPage() {
                             {insigniaContrato(contrato)}
                             {lineaHistorial(contrato)}
                           </td>
-                          <td className="whitespace-nowrap px-4 py-3">
+                          <td className="whitespace-nowrap px-4 py-3 pr-6">
                             <div className="flex justify-end">{accionesContrato(contrato, 'compacto')}</div>
                           </td>
                         </tr>

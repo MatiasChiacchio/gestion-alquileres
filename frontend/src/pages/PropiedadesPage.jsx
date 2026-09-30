@@ -609,17 +609,17 @@ export default function PropiedadesPage() {
             <div className="hidden w-full overflow-x-auto rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md md:block">
               <table className="w-full divide-y divide-slate-800/40 text-sm">
                 <thead className="bg-slate-950/40">
-                  <tr>
+                  <tr className="divide-x divide-slate-700/40">
                     <th scope="col" className="min-w-[240px] px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">Dirección</th>
                     <th scope="col" className="w-36 px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-400">Tipo</th>
-                    <th scope="col" className="w-36 px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-400">Precio base</th>
+                    <th scope="col" className="w-36 px-4 py-3 pr-6 text-right text-xs font-semibold uppercase tracking-wider text-slate-400">Precio base</th>
                     <th scope="col" className="w-40 px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-400">Estado</th>
-                    <th scope="col" className="w-44 px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-400">Acciones</th>
+                    <th scope="col" className="w-44 px-4 py-3 pr-6 text-right text-xs font-semibold uppercase tracking-wider text-slate-400">Acciones</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/40">
+                <tbody>
                   {propiedadesFiltradas.map((propiedad) => (
-                    <tr key={propiedad.id} className="transition-colors hover:bg-slate-800/30">
+                    <tr key={propiedad.id} className="border-b border-slate-800/70 last:border-b-0 transition-colors hover:bg-slate-800/30">
                       <td className="px-4 py-3">
                         <p className="font-semibold text-slate-100">{formatearDireccionCompleta(propiedad)}</p>
                         <p className="text-xs text-slate-400">ID #{propiedad.id}</p>
@@ -633,7 +633,7 @@ export default function PropiedadesPage() {
                           <span className="text-xs text-slate-500">—</span>
                         )}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-slate-100">
+                      <td className="whitespace-nowrap px-4 py-3 pr-6 text-right font-bold tabular-nums text-slate-100">
                         <p className="m-0">{formatCurrency(propiedad.precio_base)}</p>
                         {tieneExpensas(propiedad) && (
                           <p className="m-0 mt-0.5 text-xs font-medium text-slate-400">
@@ -647,7 +647,7 @@ export default function PropiedadesPage() {
                       <td className="whitespace-nowrap px-4 py-3 text-center">
                         {insigniaEstadoPropiedad(propiedad.estado)}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3">
+                      <td className="whitespace-nowrap px-4 py-3 pr-6">
                         <div className="flex justify-end">{botonesAccion(propiedad)}</div>
                       </td>
                     </tr>
