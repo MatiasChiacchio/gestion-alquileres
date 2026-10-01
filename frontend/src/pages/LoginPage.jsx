@@ -81,7 +81,7 @@ export default function LoginPage() {
               <img
                 src="/logo.png"
                 alt="Logotipo de RentaSimple"
-                className="h-14 w-14 rounded-2xl object-contain shadow-lg shadow-emerald-500/25"
+                className="h-14 w-14 object-contain"
               />
               <div>
                 <h1 className="text-2xl font-bold tracking-tight text-white">
@@ -127,7 +127,7 @@ export default function LoginPage() {
               <img
                 src="/logo.png"
                 alt="Logotipo de RentaSimple"
-                className="h-16 w-16 rounded-2xl object-contain shadow-lg shadow-emerald-500/25"
+                className="h-16 w-16 object-contain"
               />
               <div>
                 <p className="text-2xl font-bold text-white">
