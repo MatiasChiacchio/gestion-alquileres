@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   Building2,
+  Clock,
   Eye,
   EyeOff,
   Loader2,
@@ -32,6 +33,10 @@ function mapearErrorLogin(error) {
 export default function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const [parametros] = useSearchParams();
+  const motivo = parametros.get('motivo');
+  const sesionCerradaPorInactividad = motivo === 'inactividad';
+  const sesionExpirada = motivo === 'sesion-expirada';
   const [identificador, setIdentificador] = useState('');
   const [password, setPassword] = useState('');
   const [mostrarClave, setMostrarClave] = useState(false);
@@ -147,6 +152,28 @@ export default function LoginPage() {
                 Ingresá tus credenciales para continuar.
               </p>
             </div>
+
+            {sesionCerradaPorInactividad && !error && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="mb-5 flex items-start gap-2.5 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-sm leading-snug text-amber-300"
+              >
+                <Clock size={17} className="mt-0.5 flex-shrink-0" aria-hidden="true" />
+                <span>Tu sesión se cerró por inactividad.</span>
+              </div>
+            )}
+
+            {sesionExpirada && !error && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="mb-5 flex items-start gap-2.5 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-sm leading-snug text-amber-300"
+              >
+                <Clock size={17} className="mt-0.5 flex-shrink-0" aria-hidden="true" />
+                <span>Tu sesión expiró. Iniciá sesión nuevamente.</span>
+              </div>
+            )}
 
             {error && (
               <div

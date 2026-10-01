@@ -1,5 +1,6 @@
 import os
 import secrets
+from datetime import timedelta
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -51,6 +52,13 @@ class Config:
                 if origen.strip()
             ]
         )
+    )
+
+    # Sesión JWT: expira por inactividad a los 15 minutos (política de
+    # cierre automático). Acorde al hook useAutoLogout del frontend
+    # (900.000 ms). Sobreescribible vía JWT_EXPIRATION_MINUTES.
+    JWT_ACCESS_TOKEN_EXPIRES = timedelta(
+        minutes=int(os.getenv("JWT_EXPIRATION_MINUTES", "15") or 15)
     )
 
     # Correo vía API HTTP de Resend para recuperación de contraseña y

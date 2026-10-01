@@ -1,9 +1,10 @@
-import { Suspense, lazy } from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { Suspense, lazy, useCallback } from 'react';
+import { BrowserRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import Layout from './components/Layout';
 import ProtectedRoute from './components/ProtectedRoute';
 import RoleRoute from './components/RoleRoute';
-import { AuthProvider } from './context/AuthContext.jsx';
+import { AuthProvider, useAuth } from './context/AuthContext.jsx';
+import { useAutoLogout } from './hooks/useAutoLogout.js';
 
 const ContratosPage = lazy(() => import('./pages/ContratosPage'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
@@ -28,10 +29,27 @@ function CargadorRuta() {
   );
 }
 
+// Vigilancia global de inactividad: solo corre con sesión activa. Al
+// cumplirse los 15 minutos limpia credenciales y redirige a /login con
+// el motivo para mostrar el aviso correspondiente.
+function VigilanteInactividad() {
+  const { isAuthenticated, logout } = useAuth();
+  const navigate = useNavigate();
+
+  const alExpirar = useCallback(() => {
+    logout();
+    navigate('/login?motivo=inactividad', { replace: true });
+  }, [logout, navigate]);
+
+  useAutoLogout({ habilitado: isAuthenticated, alExpirar });
+  return null;
+}
+
 function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
+        <VigilanteInactividad />
         <Suspense fallback={<CargadorRuta />}>
           <Routes>
             <Route path="/login" element={<LoginPage />} />

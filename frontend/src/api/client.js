@@ -18,12 +18,14 @@ api.interceptors.request.use((config) => {
 });
 
 // Ante un 401 (token ausente/expirado/inválido): limpia y manda al login
+// con el motivo para mostrar el aviso ("sesion-expirada"). Se excluye la
+// propia página de login para no interrumpir el mensaje de credenciales.
 api.interceptors.response.use(
   (respuesta) => respuesta,
   (error) => {
     if (error?.response?.status === 401 && window.location.pathname !== '/login') {
       limpiarSesion();
-      window.location.href = '/login';
+      window.location.href = '/login?motivo=sesion-expirada';
     }
     return Promise.reject(error);
   },

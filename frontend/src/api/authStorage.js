@@ -29,4 +29,11 @@ export const obtenerUsuarioGuardado = () => {
 export const limpiarSesion = () => {
   window.localStorage.removeItem(CLAVE_TOKEN);
   window.localStorage.removeItem(CLAVE_USUARIO);
+  // Cierre total: por si alguna vista guardó credenciales en la sesión.
+  try {
+    window.sessionStorage.removeItem(CLAVE_TOKEN);
+    window.sessionStorage.removeItem(CLAVE_USUARIO);
+  } catch {
+    // sessionStorage puede no estar disponible (SSR/tests): se ignora.
+  }
 };

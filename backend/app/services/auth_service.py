@@ -12,6 +12,7 @@ from app.extensions import security_logger
 from app.models.usuario import Usuario
 
 HORAS_VIGENCIA_TOKEN = 12
+MINUTOS_VIGENCIA_SESION = 15
 MINUTOS_VIGENCIA_RECUPERACION = 15
 PROPOSITO_RECUPERACION = "recuperacion-clave"
 PROPOSITO_RECIBO = "recibo-pago"
@@ -22,15 +23,37 @@ PATRON_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 def generar_token(usuario: Usuario) -> str:
-    """Genera un JWT firmado con SECRET_KEY vigente por 12 horas."""
+    """Genera un JWT de sesión firmado con SECRET_KEY vigente por 15 minutos.
+
+    Lee la vigencia de ``JWT_ACCESS_TOKEN_EXPIRES`` (timedelta, por defecto
+    15 minutos según la política de cierre por inactividad); ante valores
+    inválidos o sin contexto de app, usa MINUTOS_VIGENCIA_SESION.
+    """
+    expiracion = _obtener_expiracion_sesion()
     datos = {
         "sub": str(usuario.id),
         "username": usuario.username,
         "cuenta_id": getattr(usuario, "cuenta_id", None),
         "token_version": usuario.token_version or 1,
-        "exp": datetime.utcnow() + timedelta(hours=HORAS_VIGENCIA_TOKEN),
+        "exp": datetime.utcnow() + expiracion,
     }
     return jwt.encode(datos, current_app.config["SECRET_KEY"], algorithm="HS256")
+
+
+def _obtener_expiracion_sesion() -> timedelta:
+    """Resuelve la vigencia del JWT de sesión desde la configuración."""
+    por_defecto = timedelta(minutes=MINUTOS_VIGENCIA_SESION)
+    try:
+        configurada = current_app.config.get(
+            "JWT_ACCESS_TOKEN_EXPIRES", por_defecto
+        )
+    except RuntimeError:
+        return por_defecto
+    if isinstance(configurada, timedelta):
+        return configurada
+    if isinstance(configurada, (int, float)):
+        return timedelta(seconds=configurada)
+    return por_defecto
 
 
 def autenticar_usuario(username: str, password: str) -> Usuario:
@@ -125,7 +148,7 @@ def generar_token_recibo(pago_id: int) -> str:
 
     Alcance mínimo: solo identifica el pago (sin usuario ni privilegios), por
     lo que puede viajar en un enlace de WhatsApp sin exponer la sesión (nunca
-    compartir el JWT de sesión en una URL: otorga acceso total por 12 horas).
+    compartir el JWT de sesión en una URL: otorga acceso total hasta su expiración).
     No se ata a token_version para que el enlace sobreviva a cambios de
     clave; la revocación es la anulación del pago (el token deja de
     resolver y la ruta responde 404).
