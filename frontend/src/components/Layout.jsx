@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { Building2, Users, FileText, Banknote, LayoutDashboard, LogOut, Menu, ShieldCheck, Wallet, X } from 'lucide-react';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Building2, Users, FileText, Banknote, LayoutDashboard, LogOut, Menu, ShieldCheck, X } from 'lucide-react';
 import ConfirmModal from './ConfirmModal.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
@@ -50,13 +50,17 @@ export default function Layout() {
   const contenidoBarra = (alNavegar, mostrarCerrar = false) => (
     <>
       <div className="mb-6 flex items-center gap-2.5">
-        <span className="rounded-xl border border-emerald-500/30 bg-emerald-600/20 p-2">
-          <Wallet size={20} className="text-emerald-400" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="m-0 text-sm font-semibold tracking-tight text-slate-100">Alquileres</p>
-          <p className="text-xs text-slate-500">Gestión · MVP</p>
-        </div>
+        <Link to="/" onClick={alNavegar} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60" aria-label="RentaSimple - Ir al inicio">
+          <img
+            src="/logo.png"
+            alt="Logotipo de RentaSimple"
+            className="h-8 w-8 flex-shrink-0 rounded-lg object-contain"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="m-0 text-sm font-semibold tracking-tight text-slate-100">RentaSimple</p>
+            <p className="text-xs text-slate-500">Gestión inmobiliaria</p>
+          </div>
+        </Link>
         {mostrarCerrar && (
           <button
             type="button"
@@ -96,6 +100,9 @@ export default function Layout() {
           <LogOut size={18} />
           Cerrar Sesión
         </button>
+        <p className="px-3 pt-2 text-[11px] leading-snug text-slate-600">
+          © 2026 RentaSimple. Todos los derechos reservados.
+        </p>
       </div>
     </>
   );
@@ -141,10 +148,14 @@ export default function Layout() {
             <Menu size={22} />
           </button>
           <span className="flex items-center gap-2">
-            <span className="rounded-lg border border-emerald-500/30 bg-emerald-600/20 p-1.5">
-              <Wallet size={16} className="text-emerald-400" />
-            </span>
-            <span className="text-sm font-semibold tracking-tight text-slate-100">Alquileres</span>
+            <Link to="/" aria-label="RentaSimple - Ir al inicio" className="flex items-center gap-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60">
+              <img
+                src="/logo.png"
+                alt="Logotipo de RentaSimple"
+                className="h-8 w-8 rounded-lg object-contain"
+              />
+              <span className="text-sm font-semibold tracking-tight text-slate-100">RentaSimple</span>
+            </Link>
           </span>
           <span className="ml-auto flex min-w-0 items-center gap-2">
             <span

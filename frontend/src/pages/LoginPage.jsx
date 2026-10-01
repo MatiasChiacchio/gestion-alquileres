@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
-  Building2,
   Clock,
   Eye,
   EyeOff,
@@ -79,15 +78,17 @@ export default function LoginPage() {
               Acceso corporativo seguro
             </span>
             <div className="mt-6 flex items-center gap-3.5">
-              <span className="flex h-13 w-13 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-400 to-emerald-700 p-3 shadow-lg shadow-emerald-500/25">
-                <Building2 size={28} className="text-white" aria-hidden="true" />
-              </span>
+              <img
+                src="/logo.png"
+                alt="Logotipo de RentaSimple"
+                className="h-14 w-14 rounded-2xl object-contain shadow-lg shadow-emerald-500/25"
+              />
               <div>
                 <h1 className="text-2xl font-bold tracking-tight text-white">
-                  Gestión de Alquileres
+                  RentaSimple
                 </h1>
                 <p className="mt-0.5 text-sm text-slate-400">
-                  Sistema de administración inmobiliaria
+                  Administración ágil de propiedades y alquileres
                 </p>
               </div>
             </div>
@@ -121,17 +122,19 @@ export default function LoginPage() {
             onSubmit={enviar}
             className="mx-auto h-auto w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/70 p-8 shadow-2xl shadow-black/50 backdrop-blur-xl sm:p-10"
           >
-            {/* Marca compacta (móvil) */}
-            <div className="mb-6 flex items-center gap-3 lg:hidden">
-              <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-700 p-2.5 shadow-lg shadow-emerald-500/25">
-                <Building2 size={22} className="text-white" aria-hidden="true" />
-              </span>
+            {/* Cabecera de marca del formulario */}
+            <div className="mb-6 flex flex-col items-center gap-3 text-center">
+              <img
+                src="/logo.png"
+                alt="Logotipo de RentaSimple"
+                className="h-16 w-16 rounded-2xl object-contain shadow-lg shadow-emerald-500/25"
+              />
               <div>
-                <p className="text-base font-bold tracking-tight text-white">
-                  Gestión de Alquileres
+                <p className="text-2xl font-bold text-white">
+                  RentaSimple
                 </p>
-                <p className="text-xs text-slate-400">
-                  Sistema de administración inmobiliaria
+                <p className="mt-1 text-sm text-slate-400">
+                  Administración ágil de propiedades y alquileres
                 </p>
               </div>
             </div>
@@ -285,11 +288,14 @@ export default function LoginPage() {
               )}
             </button>
 
-            <p className="mt-6 flex items-center justify-center gap-1.5 pb-2 pt-2 text-center text-xs text-slate-500">
+            <p className="mt-6 flex items-center justify-center gap-1.5 pt-2 text-center text-xs text-slate-500">
               <ShieldCheck size={13} aria-hidden="true" className="text-slate-600" />
               Acceso corporativo · Solicitá tu cuenta a la administración
             </p>
           </form>
+          <p className="mt-6 text-center text-xs text-slate-600">
+            © 2026 RentaSimple. Todos los derechos reservados.
+          </p>
         </section>
       </div>
     </div>
