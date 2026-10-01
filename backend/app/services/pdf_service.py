@@ -85,9 +85,10 @@ def _expensas_propiedad(propiedad) -> Decimal:
 def _desglose_pactado_pdf(contrato, propiedad, periodo) -> tuple:
     """Retorna (canon, expensas, total) del período con proporcional si alta.
 
-    Replica la regla de `pago_service`: si el inicio cae después del día
-    pactado dentro del mismo mes, cada componente se prorratea por días
-    ocupados (`round(componente / dias_mes * dias_ocupados, 2)`).
+    Replica la regla de `pago_service`: si el inicio cae después del día 1
+    dentro de su mes de alta, cada componente se prorratea por días
+    ocupados (`dias_ocupados = dias_mes - fecha_inicio.day + 1` con
+    `round(componente / dias_mes * dias_ocupados, 2)`).
     """
     from calendar import monthrange
 
@@ -99,12 +100,11 @@ def _desglose_pactado_pdf(contrato, propiedad, periodo) -> tuple:
             inicio = inicio.date()
         elif isinstance(inicio, str):
             inicio = datetime.strptime(inicio.strip(), "%Y-%m-%d").date()
-        dia_pago = max(int(getattr(contrato, "dia_pago", None) or 10), 1)
     except Exception:
         return canon_mensual, expensas_mensuales, canon_mensual + expensas_mensuales
     if inicio is None or str(periodo or "") != inicio.strftime("%Y-%m"):
         return canon_mensual, expensas_mensuales, canon_mensual + expensas_mensuales
-    if inicio.day <= dia_pago:
+    if inicio.day <= 1:
         return canon_mensual, expensas_mensuales, canon_mensual + expensas_mensuales
     dias_mes = monthrange(inicio.year, inicio.month)[1]
     dias_ocupados = (dias_mes - inicio.day) + 1

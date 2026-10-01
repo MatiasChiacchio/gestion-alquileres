@@ -1,8 +1,8 @@
 """Cobro con expensas: proporcional desglosado y liquidación total.
 
 Regla: el total exigible es canon + expensas (proporcional por días
-ocupados si el alta cae después del día pactado). Cada componente se
-prorratea por separado con redondeo bancario:
+ocupados si el alta cae después del día 1 del mes de inicio). Cada
+componente se prorratea por separado con redondeo bancario:
   canon_proporcional = round(canon / dias_mes * dias_ocupados, 2)
   expensas_proporcionales = round(expensas / dias_mes * dias_ocupados, 2)
 """
@@ -80,6 +80,35 @@ def test_proporcional_desglosado_dias_ocupados(db_session):
     assert pago_service._canon_pactado_periodo(contrato, "2026-09") == Decimal("8000.00")
     # Mes siguiente vuelve al total completo.
     assert pago_service._canon_pactado_periodo(contrato, "2026-10") == Decimal("120000.00")
+    db.session.expunge_all()
+
+
+def test_proporcional_inicio_dia_8_antes_dia_pacto(db_session):
+    """Alta 08/10 (día 10 pactado, octubre 31 días): 24/31 de cada componente.
+
+    Regresión: la condición anterior `inicio.day > dia_pago` (8 > 10 =
+    False) cobraba el mes completo aunque el inquilino habita desde el
+    día 8. La regla es `inicio.day > 1` con `dias_ocupados = 31-8+1`.
+    """
+    contrato = _alta(db_session, inicio=date(2026, 10, 8), dia_pago=10)
+
+    desglose = pago_service._desglose_pactado_periodo(contrato, "2026-10")
+    # 100000/31*24 = 77419.35 ; 20000/31*24 = 15483.87 ; total 92903.22
+    assert desglose["es_proporcional"] is True
+    assert desglose["dias_mes"] == 31
+    assert desglose["dias_ocupados"] == 24
+    assert desglose["monto_canon"] == Decimal("77419.35")
+    assert desglose["monto_expensas"] == Decimal("15483.87")
+    assert desglose["total"] == Decimal("92903.22")
+    assert pago_service._canon_pactado_periodo(contrato, "2026-10") == Decimal("92903.22")
+
+    # El mes de alta fraccionado vence a fin de mes: liquidar el 31/10
+    # no genera mora aunque el día pactado (10) ya haya pasado.
+    mora = pago_service.calcular_mora(contrato, "2026-10", date(2026, 10, 31))
+    assert mora["fecha_vencimiento"] == date(2026, 10, 31)
+    assert mora["dias_retraso"] == 0
+    # Mes siguiente vuelve al total completo.
+    assert pago_service._canon_pactado_periodo(contrato, "2026-11") == Decimal("120000.00")
     db.session.expunge_all()
 
 

@@ -244,11 +244,28 @@ def test_mes_alta_estado_saldo_usa_canon_proporcional(db_session):
     db.session.expunge_all()
 
 
-def test_mes_alta_inicio_antes_dia_pago_paga_mes_completo(db_session):
-    """Alta 05/09 (día 10): el mes de inicio exige el canon completo."""
+def test_mes_alta_inicio_dia_1_paga_mes_completo(db_session):
+    """Alta 01/09: solo el inicio el día 1 exige el canon completo."""
+    contrato = _contrato_mora(
+        db_session, dia_pago=10, fecha_inicio=date(2026, 9, 1),
+    )
+
+    assert pago_service._canon_pactado_periodo(contrato, "2026-09") == CANON
+    db.session.expunge_all()
+
+
+def test_mes_alta_inicio_dia_5_es_proporcional(db_session):
+    """Alta 05/09 (día 10): 26/30 de $150.000 = $130.000 con gracia a fin de mes."""
     contrato = _contrato_mora(
         db_session, dia_pago=10, fecha_inicio=date(2026, 9, 5),
     )
 
-    assert pago_service._canon_pactado_periodo(contrato, "2026-09") == CANON
+    assert pago_service._canon_pactado_periodo(contrato, "2026-09") == Decimal("130000.00")
+    desglose = pago_service._desglose_pactado_periodo(contrato, "2026-09")
+    assert desglose["es_proporcional"] is True
+    assert desglose["dias_mes"] == 30
+    assert desglose["dias_ocupados"] == 26
+    mora = pago_service.calcular_mora(contrato, "2026-09", date(2026, 9, 30))
+    assert mora["fecha_vencimiento"] == date(2026, 9, 30)
+    assert mora["dias_retraso"] == 0
     db.session.expunge_all()

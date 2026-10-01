@@ -197,18 +197,21 @@ def _ultimo_dia_mes(periodo: str) -> date:
 
 
 def _es_mes_alta_con_gracia(contrato, periodo: str, inicio: date | None) -> bool:
-    """Detecta el mes de alta cuando el inicio cae después del día pactado.
+    """Detecta el mes de alta con cobro proporcional y gracia hasta fin de mes.
 
-    El ciclo formal con día de corte rige desde el mes siguiente; el mes
-    de alta goza de gracia hasta fin de mes (el contrato no puede vencer
-    el mismo día de la firma). Pasado ese vencimiento de gracia, la mora
-    se computa de forma estándar contra el último día del mes.
+    El ciclo formal con día de corte rige desde el mes siguiente; todo mes
+    de alta con inicio posterior al día 1 (`inicio.day > 1`) se liquida
+    proporcional por días ocupados y goza de gracia hasta fin de mes (el
+    contrato no puede vencer pocos días después de la firma ni generar
+    mora anticipada si el ingreso cae cerca o después del día pactado).
+    Pasado ese vencimiento de gracia, la mora se computa de forma
+    estándar contra el último día del mes.
     """
     if inicio is None:
         return False
     if periodo != inicio.strftime("%Y-%m"):
         return False
-    return inicio.day > _dia_pago_normalizado(contrato)
+    return inicio.day > 1
 
 
 def _expensas_mensuales(contrato) -> Decimal:
@@ -248,13 +251,15 @@ def _expensas_mensuales(contrato) -> Decimal:
 def _desglose_pactado_periodo(contrato, periodo: str) -> dict:
     """Desglose exigible del período: canon + expensas (proporcional si alta).
 
-    Mes completo (o inicio en/antes del día pactado): canon y expensas
-    mensuales íntegros. Mes de alta con inicio posterior al día pactado:
-    cada componente se prorratea por días ocupados incluyendo el día de
-    inicio: `componente_proporcional = round(componente / dias_mes *
+    Mes completo o inicio el día 1: canon y expensas mensuales íntegros.
+    Mes de alta con inicio posterior al día 1: cada componente se
+    prorratea por días ocupados incluyendo el día de inicio:
+    `dias_ocupados = dias_mes - fecha_inicio.day + 1` y
+    `componente_proporcional = round(componente / dias_mes *
     dias_ocupados, 2)` con redondeo bancario. El total es la suma de ambos
     proporcionales, equivalente a `(canon + expensas) / dias_mes *
-    dias_ocupados` salvo un centavo por redondeo por componente.
+    dias_ocupados` salvo un centavo por redondeo por componente. La
+    detección no depende del día de pago pactado.
     """
     canon_mensual = Decimal(str(contrato.monto_mensual))
     expensas_mensuales = _expensas_mensuales(contrato)
@@ -271,7 +276,7 @@ def _desglose_pactado_periodo(contrato, periodo: str) -> dict:
             "dias_mes": None,
             "dias_ocupados": None,
         }
-    if inicio.day <= _dia_pago_normalizado(contrato):
+    if inicio.day <= 1:
         total = canon_mensual + expensas_mensuales
         return {
             "canon_mensual": canon_mensual,
@@ -309,9 +314,9 @@ def _desglose_pactado_periodo(contrato, periodo: str) -> dict:
 def _canon_pactado_periodo(contrato, periodo: str) -> Decimal:
     """Total exigible del período: canon + expensas, proporcional si es alta.
 
-    Si el contrato entró en vigencia después del día de pago pactado
-    dentro del mismo mes (inicio.day > dia_pago), el primer período solo
-    exige los días ocupados incluyendo el día de inicio:
+    Si el contrato inicia después del día 1 dentro de su mes de alta,
+    el primer período solo exige los días ocupados incluyendo el día de
+    inicio (`dias_ocupados = dias_mes - fecha_inicio.day + 1`):
     total_proporcional = canon_proporcional + expensas_proporcionales,
     donde cada componente es `round(componente_mensual / dias_mes *
     dias_ocupados, 2)`. En cualquier otro caso rige el total mensual
@@ -325,14 +330,15 @@ def calcular_mora(contrato: Contrato, periodo: str, fecha_liquidacion: date) -> 
 
     interes = base * (tasa / 100) * días, con Decimal y redondeo bancario.
 
-    Si el contrato inicia en el mes del período evaluado y su día de
-    inicio es posterior al día de pago pactado, el primer período formal
-    arranca el mes siguiente: el mes de alta tiene gracia hasta fin de
-    mes (vencimiento = último día del mes). Los días de retraso se
-    computan de forma estándar contra ese vencimiento: liquidar en o
-    antes de la fecha de gracia da 0 días; liquidar después computa
-    exactamente los días de exceso. El vencimiento regular con día de
-    corte pactado rige desde el primer mes completo posterior.
+    Si el contrato inicia después del día 1 en el mes del período
+    evaluado, el primer período formal arranca el mes siguiente: el mes
+    de alta tiene gracia hasta fin de mes (vencimiento = último día del
+    mes), de modo que un ingreso cercano o posterior al día pactado no
+    genera mora anticipada. Los días de retraso se computan de forma
+    estándar contra ese vencimiento: liquidar en o antes de la fecha de
+    gracia da 0 días; liquidar después computa exactamente los días de
+    exceso. El vencimiento regular con día de corte pactado rige desde
+    el primer mes completo posterior.
     """
     inicio = _fecha_inicio_contrato(contrato)
     if _es_mes_alta_con_gracia(contrato, periodo, inicio):
