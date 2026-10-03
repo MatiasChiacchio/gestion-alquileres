@@ -15,10 +15,6 @@ export const MESES_CORTOS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'A
 
 export const MEDIOS_LEGIBLES = { efectivo: 'Efectivo', transferencia: 'Transferencia', deposito: 'Depósito' };
 
-// Conceptos de cobro: el canon mensual devenga por período con mora;
-// el depósito en garantía se cobra sin período ni punitorios.
-export const CONCEPTOS_COBRO = ['ALQUILER', 'DEPOSITO'];
-
 export const CONCEPTOS_LEGIBLES = { ALQUILER: 'Canon mensual', DEPOSITO: 'Depósito en garantía' };
 
 export const conceptoLegible = (concepto) =>
@@ -179,8 +175,6 @@ export const desgloseExpensasCobro = (item) => {
     diasMes: item?.dias_mes ?? null,
   };
 };
-
-export const tieneExpensasCobro = (item) => desgloseExpensasCobro(item) !== null;
 
 // Expensas vigentes de un contrato vía su propiedad (mapa propiedadPorId)
 // o vía los campos calculados del contrato (`expensas_mensuales`).

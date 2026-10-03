@@ -12,11 +12,11 @@ const CLASE_BADGE_CONCEPTO_ALQUILER = `${CLASE_BASE_BADGE} border-slate-700 bg-s
 
 // Clave única de fila: un contrato puede traer canon + depósito juntos.
 // Nunca es undefined: tolera filas incompletas sin romper el listado.
-export const claveCobroPendiente = (item, indice = 0) =>
+const claveCobroPendiente = (item, indice = 0) =>
   `${item?.contrato_id ?? `s-c-${indice}`}-${String(item?.concepto ?? 'ALQUILER').toUpperCase()}-${item?.periodo ?? 'sp'}`;
 
 // Badge de concepto: distingue la garantía del canon mensual.
-export const badgeConceptoCobro = (item) => {
+const badgeConceptoCobro = (item) => {
   if (!item) return null;
   return esDeposito(item)
     ? <span className={CLASE_BADGE_CONCEPTO_DEPOSITO}>{conceptoLegible('DEPOSITO')}</span>
@@ -37,7 +37,7 @@ const diasHastaVencimiento = (fechaVencimiento) => {
 
 // Badge operativo: la garantía no tiene vencimiento ni mora (badge propio);
 // el canon conserva verde al día, amarillo próximo (≤2 días), rojo en mora.
-export const badgeMoraCobro = (item) => {
+const badgeMoraCobro = (item) => {
   if (!item) return null;
   if (esDeposito(item)) {
     return (

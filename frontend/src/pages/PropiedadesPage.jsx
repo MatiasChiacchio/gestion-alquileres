@@ -9,7 +9,10 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { formatCurrency } from '../utils/formatters.js';
 import {
   LONGITUD_MAX_LOCALIDAD,
+  LONGITUD_MAX_NUMERO_DEPTO,
+  LONGITUD_MAX_PISO,
   LONGITUD_MAX_PROVINCIA,
+  LONGITUD_MAX_TORRE,
   costoTotalMensual,
   esDepartamento,
   expensasNumericas,
@@ -42,10 +45,10 @@ const validarPropiedad = (datos) => {
   // Datos de unidad: obligatorios solo si es departamento.
   if (esDepartamento(datos.tipo)) {
     if (!String(datos.piso ?? '').trim()) fallos.piso = 'El piso es obligatorio para departamentos.';
-    else if (String(datos.piso).trim().length > 10) fallos.piso = 'El piso no puede superar 10 caracteres.';
+    else if (String(datos.piso).trim().length > LONGITUD_MAX_PISO) fallos.piso = `El piso no puede superar ${LONGITUD_MAX_PISO} caracteres.`;
     if (!String(datos.numero_depto ?? '').trim()) fallos.numero_depto = 'El departamento/unidad es obligatorio.';
-    else if (String(datos.numero_depto).trim().length > 10) fallos.numero_depto = 'El departamento no puede superar 10 caracteres.';
-    if (String(datos.torre ?? '').trim().length > 50) fallos.torre = 'La torre no puede superar 50 caracteres.';
+    else if (String(datos.numero_depto).trim().length > LONGITUD_MAX_NUMERO_DEPTO) fallos.numero_depto = `El departamento no puede superar ${LONGITUD_MAX_NUMERO_DEPTO} caracteres.`;
+    if (String(datos.torre ?? '').trim().length > LONGITUD_MAX_TORRE) fallos.torre = `La torre no puede superar ${LONGITUD_MAX_TORRE} caracteres.`;
     const expensas = String(datos.expensas ?? '').trim();
     if (expensas !== '' && (Number.isNaN(Number(expensas)) || Number(expensas) < 0)) {
       fallos.expensas = 'Las expensas deben ser un número mayor o igual a 0.';

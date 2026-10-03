@@ -37,6 +37,3 @@ export function useContadorAnimado(valorObjetivo, { duracion = 1200, activo = tr
 
   return valorActual;
 }
-
-// Alias en inglés pedido en la especificación (misma implementación).
-export const useAnimatedCounter = useContadorAnimado;

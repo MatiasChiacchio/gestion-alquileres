@@ -732,18 +732,6 @@ def resolver_adjunto_contrato(contrato_id: int, cuenta_id: int | None = None) ->
     return {"tipo": "local", "directorio": ruta.parent, "nombre": ruta.name}
 
 
-def ruta_adjunto_contrato(contrato_id: int, cuenta_id: int | None = None) -> tuple:
-    """Resuelve (directorio, nombre) de adjuntos LOCALES (compatibilidad).
-
-    Los remotos se sirven vía `resolver_adjunto_contrato`; aquí mapean a
-    404 de "no encontrado en el servidor".
-    """
-    resuelto = resolver_adjunto_contrato(contrato_id, cuenta_id=cuenta_id)
-    if resuelto["tipo"] != "local":
-        raise ValueError(f"Archivo adjunto del contrato {contrato_id} no encontrado en el servidor.")
-    return resuelto["directorio"], resuelto["nombre"]
-
-
 def renovar_contrato(
     contrato_id: int,
     fecha_inicio,

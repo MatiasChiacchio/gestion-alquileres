@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef } from 'react';
 
 // Inactividad máxima antes del cierre automático: 15 minutos (900.000 ms).
-export const TIEMPO_INACTIVIDAD_MS = 15 * 60 * 1000;
+const TIEMPO_INACTIVIDAD_MS = 15 * 60 * 1000;
 
 // Actividad que reinicia el conteo (escuchas pasivas en window).
-export const EVENTOS_ACTIVIDAD = [
+const EVENTOS_ACTIVIDAD = [
   'mousemove',
   'mousedown',
   'keydown',

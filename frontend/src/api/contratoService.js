@@ -49,11 +49,6 @@ export const getDeposito = async (id) => {
   return response.data.data;
 };
 
-export const cobrarDeposito = async (id, data) => {
-  const response = await api.post(`/contratos/${id}/deposito/cobros`, data);
-  return response.data.data;
-};
-
 export const actualizarDeposito = async (id, depositoEstado) => {
   const response = await api.put(`/contratos/${id}/deposito`, { deposito_estado: depositoEstado });
   return response.data.data;

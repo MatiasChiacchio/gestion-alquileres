@@ -11,7 +11,6 @@ from app import db
 from app.extensions import security_logger
 from app.models.usuario import Usuario
 
-HORAS_VIGENCIA_TOKEN = 12
 MINUTOS_VIGENCIA_SESION = 15
 MINUTOS_VIGENCIA_RECUPERACION = 15
 PROPOSITO_RECUPERACION = "recuperacion-clave"
@@ -448,12 +447,6 @@ def asegurar_esquema_cuentas() -> None:
                 db.session.commit()
             except Exception:
                 db.session.rollback()
-
-
-def asegurar_columna_email() -> bool:
-    """Compatibilidad: delega en la migración general del esquema de usuarios."""
-    asegurar_esquema_usuarios()
-    return True
 
 
 def asegurar_usuario_inicial() -> Usuario | None:

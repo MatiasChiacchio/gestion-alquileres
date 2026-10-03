@@ -61,21 +61,6 @@ def es_departamento(tipo) -> bool:
     return isinstance(tipo, str) and tipo.strip().lower() == "departamento"
 
 
-def costo_total_mensual(propiedad) -> Decimal:
-    """Costo total mensual estimado: precio_base + expensas (0 si ausentes).
-
-    Centraliza el cálculo que expone `Propiedad.to_dict()` como
-    `costo_total_mensual` para que la UI muestre `+ $X expensas
-    (Total: $Y)` sin flotantes intermedios.
-    """
-    base = Decimal(str(getattr(propiedad, "precio_base", 0) or 0))
-    expensas = getattr(propiedad, "expensas", None)
-    extra = Decimal(str(expensas)) if expensas is not None else Decimal("0.00")
-    if extra < Decimal("0.00"):
-        extra = Decimal("0.00")
-    return (base + extra).quantize(Decimal("0.01"))
-
-
 def _exigir_datos_departamento(tipo, piso, numero_depto) -> None:
     """Exige piso y número de unidad cuando la propiedad es un departamento."""
     if es_departamento(tipo):
