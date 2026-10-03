@@ -46,7 +46,7 @@ class Config:
                     + [
                         "http://localhost:5173",
                         "http://127.0.0.1:5173",
-                        "https://gestion-alquileres-tan.vercel.app",
+                        "https://rentasimple.vercel.app",
                     ]
                 )
                 if origen.strip()
@@ -71,8 +71,8 @@ class Config:
     # recordatorios (los puertos SMTP salientes están bloqueados en el
     # hosting; no se usa SMTP ni Flask-Mail).
     RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
-    MAIL_FROM = os.getenv("MAIL_FROM", os.getenv("MAIL_DEFAULT_SENDER", ""))
-    MAIL_DEFAULT_SENDER = MAIL_FROM or "onboarding@resend.dev"
+    MAIL_FROM = os.getenv("MAIL_FROM", os.getenv("MAIL_DEFAULT_SENDER", "")) or "RentaSimple <notificaciones@rentasimple.app>"
+    MAIL_DEFAULT_SENDER = MAIL_FROM
 
     # URL pública del frontend para armar el enlace de recuperación
     FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")

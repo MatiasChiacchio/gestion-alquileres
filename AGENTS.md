@@ -8,7 +8,7 @@
 - **Ubicación de trabajo:** `C:\Proyectos\gestion-alquileres`.
 - **Entorno virtual Backend:** Usar estrictamente el intérprete dedicado en `backend\venv\Scripts\python.exe`. Prohibido invocar `python` o `pip` globales de Windows.
 - **Gestión de Base de Datos:** Producción en **TiDB Serverless v8.5.3** (compatible MySQL, puerto `4000`, base `gestion_alquileres_db`). Desarrollo local con MariaDB mediante **Laragon** (puerto 3306).
-- **Despliegue:** Backend Flask en **Render** (Web Service + Waitress), frontend Vite en **Vercel** (`https://gestion-alquileres-tan.vercel.app`). Correo vía API HTTP de **Resend** (sin SMTP: puertos bloqueados en Render).
+- **Despliegue:** Backend Flask en **Render** (Web Service + Waitress), frontend Vite en **Vercel** (`https://rentasimple.vercel.app`). Correo vía API HTTP de **Resend** (sin SMTP: puertos bloqueados en Render).
 - **Frontend:** Node.js / Vite en `frontend/` (`npm run dev` en puerto 5173).
 - **Archivos ignorados:** Respetar rigurosamente el archivo `.gitignore` (`.env`, `venv/`, `node_modules/`, `__pycache__/`, `dist/`).
 
@@ -51,7 +51,7 @@
 2. **Flask-Limiter:** Las peticiones CORS pre-flight `OPTIONS` deben estar exentas de rate limiting mediante `@limiter.request_filter` para evitar errores `429` ante montajes paralelos de React.
 3. **Separación de Responsabilidades:** Prohibido ejecutar consultas ORM directas en `routes/`; delegar siempre a `services/`.
 4. **Enfoque quirúrgico:** No reescribir módulos completos innecesariamente; mantener retrocompatibilidad y comprobar con `npm run build` en frontend.
-5. **CORS productivo:** `CORS_ORIGINS` fusiona la variable de entorno con los valores por defecto (`localhost:5173`, `127.0.0.1:5173`, `https://gestion-alquileres-tan.vercel.app`) y `supports_credentials=True`. No usar comodines con credenciales.
+5. **CORS productivo:** `CORS_ORIGINS` fusiona la variable de entorno con los valores por defecto (`localhost:5173`, `127.0.0.1:5173`, `https://rentasimple.vercel.app`) y `supports_credentials=True`. No usar comodines con credenciales.
 6. **Monitoreo:** Mitigar el *cold start* de Render con un cron externo de pings periódicos a `GET /api/health`.
 
 ## Comandos Clave de Desarrollo

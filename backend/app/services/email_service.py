@@ -46,7 +46,7 @@ def _remitente_configurado() -> str:
         or _REMITENTE_RESEND_POR_DEFECTO
     ).strip()
     if "<" not in remitente:
-        remitente = f"Gestión de Alquileres <{remitente}>"
+        remitente = f"RentaSimple <{remitente}>"
     return remitente
 
 
@@ -119,7 +119,7 @@ def formatear_moneda(monto) -> str:
     return f"${numero:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-_FRONTEND_URL_POR_DEFECTO = "https://gestion-alquileres-tan.vercel.app"
+_FRONTEND_URL_POR_DEFECTO = "https://rentasimple.vercel.app"
 
 
 def _limpiar_base_frontend(valor) -> str:
@@ -162,7 +162,7 @@ def enviar_correo_recuperacion(destinatario: str, nombre: str, token: str) -> No
     enlace = _enlace_recuperacion(token)
     texto_plano = (
         f"Hola {nombre}:\n\n"
-        "Recibimos una solicitud para restablecer tu contraseña de Gestión de Alquileres.\n"
+        "Recibimos una solicitud para restablecer tu contraseña de RentaSimple.\n"
         "Para restablecer su contraseña, ingrese al siguiente enlace "
         "(válido por 15 minutos):\n"
         f"{enlace}\n\n"
@@ -172,7 +172,7 @@ def enviar_correo_recuperacion(destinatario: str, nombre: str, token: str) -> No
         "<div style=\"font-family:sans-serif;max-width:480px;margin:auto;color:#0f172a\">"
         f"<h2 style=\"margin-bottom:8px\">Hola {_esc(nombre)}</h2>"
         "<p>Recibimos una solicitud para restablecer tu contraseña de "
-        "<strong>Gestión de Alquileres</strong>.</p>"
+        "<strong>RentaSimple</strong>.</p>"
         f"<p><a href=\"{_esc(enlace)}\" target=\"_blank\" rel=\"noopener noreferrer\" "
         "style=\"display:inline-block;background:#059669;color:#fff;"
         "padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:bold\">"
@@ -184,7 +184,7 @@ def enviar_correo_recuperacion(destinatario: str, nombre: str, token: str) -> No
         "</div>"
     )
 
-    asunto = "Recuperación de contraseña · Gestión de Alquileres"
+    asunto = "[RentaSimple] Restablecer contraseña"
     if not enviar_correo(destinatario, asunto, html, texto_plano):
         raise RuntimeError(
             f"No se pudo enviar el correo de recuperación a {destinatario} vía Resend."
@@ -315,7 +315,7 @@ def _plantillas_recordatorio(
         f"{bloque_banco_texto}\n"
         f"Medios de pago habilitados: {medios}.\n"
         "Coordiná el pago con la administración para mantener tu cuenta al día.\n\n"
-        "Saludos,\nGestión de Alquileres"
+        "Saludos,\nRentaSimple"
     )
     html = (
         "<div style=\"font-family:sans-serif;max-width:560px;margin:auto;color:#0f172a\">"
@@ -334,7 +334,7 @@ def _plantillas_recordatorio(
         f"{bloque_banco_html}"
         f"<p style=\"font-size:13px;color:#475569\">Medios de pago habilitados: {medios}. "
         "Coordiná el pago con la administración para mantener tu cuenta al día.</p>"
-        "<p style=\"font-size:12px;color:#64748b\">Saludos,<br>Gestión de Alquileres</p>"
+        "<p style=\"font-size:12px;color:#64748b\">Saludos,<br>RentaSimple</p>"
         "</div>"
     )
     return texto_plano, html
@@ -406,7 +406,7 @@ def enviar_recordatorio_vencimiento(contrato_id: int, periodo: str | None = None
     texto_plano, html = _plantillas_recordatorio(datos, link_pago, _datos_bancarios())
 
     asunto = (
-        f"Recordatorio de alquiler · {datos['periodo_legible']} · Gestión de Alquileres"
+        f"[RentaSimple] Recordatorio de alquiler · {datos['periodo_legible']}"
     )
     if not enviar_correo(email, asunto, html, texto_plano):
         raise RuntimeError(f"No se pudo enviar el recordatorio a {email} vía Resend.")
@@ -455,7 +455,7 @@ def enviar_aviso_vencimiento_contrato(contrato) -> str:
         "Coordinemos la renovación del contrato o la entrega del inmueble "
         "antes de esa fecha.\n"
         f"Canal de contacto: respondé este correo o escribinos a {contacto}.\n\n"
-        "Saludos,\nGestión de Alquileres"
+        "Saludos,\nRentaSimple"
     )
     html = (
         "<div style=\"font-family:sans-serif;max-width:560px;margin:auto;color:#0f172a\">"
@@ -467,11 +467,11 @@ def enviar_aviso_vencimiento_contrato(contrato) -> str:
         "<strong>entrega del inmueble</strong> antes de esa fecha.</p>"
         f"<p style=\"font-size:13px;color:#475569\">Canal de contacto: respondé este "
         f"correo o escribinos a {_esc(contacto)}.</p>"
-        "<p style=\"font-size:12px;color:#64748b\">Saludos,<br>Gestión de Alquileres</p>"
+        "<p style=\"font-size:12px;color:#64748b\">Saludos,<br>RentaSimple</p>"
         "</div>"
     )
 
-    asunto = f"Aviso de próximo vencimiento de contrato - {direccion}"
+    asunto = f"[RentaSimple] Aviso de próximo vencimiento de contrato - {direccion}"
     if not enviar_correo(email, asunto, html, texto_plano):
         raise RuntimeError(f"No se pudo enviar el aviso a {email} vía Resend.")
     return email
@@ -560,7 +560,7 @@ def enviar_aviso_liquidacion_deposito(contrato) -> str:
         "Acción requerida: inspeccioná la propiedad y liquidá el depósito "
         "(reintegro total o retenciones por daños/deudas) desde Contratos > "
         "Historial > Liquidar.\n\n"
-        "Saludos,\nGestión de Alquileres"
+        "Saludos,\nRentaSimple"
     )
     html = (
         "<div style=\"font-family:sans-serif;max-width:560px;margin:auto;color:#0f172a\">"
@@ -583,11 +583,11 @@ def enviar_aviso_liquidacion_deposito(contrato) -> str:
         "<p style=\"color:#b45309\"><strong>Acción requerida:</strong> inspeccioná "
         "la propiedad y liquidá el depósito (reintegro total o retenciones por "
         "daños/deudas) desde Contratos &gt; Historial &gt; Liquidar.</p>"
-        "<p style=\"font-size:12px;color:#64748b\">Saludos,<br>Gestión de Alquileres</p>"
+        "<p style=\"font-size:12px;color:#64748b\">Saludos,<br>RentaSimple</p>"
         "</div>"
     )
 
-    asunto = f"[Acción Requerida] Liquidación de Depósito - Contrato #{contrato.id}"
+    asunto = f"[RentaSimple] Liquidación de Depósito - Contrato #{contrato.id}"
     if not enviar_correo(destinatario, asunto, html, texto_plano):
         raise RuntimeError(
             f"No se pudo enviar el aviso de liquidación a {destinatario} vía Resend."

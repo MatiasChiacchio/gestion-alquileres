@@ -2,7 +2,7 @@
 
 Reglas: al pasar a finalizado/rescindido con dinero en custodia (total o
 parcial, no DEVUELTO/RETENIDO) se avisa al ADMIN de la cuenta con el
-asunto "[Acción Requerida] Liquidación de Depósito - Contrato #<id>";
+asunto "[RentaSimple] Liquidación de Depósito - Contrato #<id>";
 el fallo del envío jamás revierte la transacción; GET
 /depositos-pendientes expone los pendientes con aislamiento multi-tenant.
 """
@@ -120,7 +120,7 @@ def test_finalizar_con_custodia_envia_aviso_al_admin(app, db_session, monkeypatc
     aviso = llamados[0]
     assert aviso["destinatario"] == "admin@example.com"
     assert aviso["asunto"] == (
-        f"[Acción Requerida] Liquidación de Depósito - Contrato #{contrato.id}"
+        f"[RentaSimple] Liquidación de Depósito - Contrato #{contrato.id}"
     )
     assert "Calle Liquidación 1" in aviso["html"]
     assert "Liq Uidacion" in aviso["html"]

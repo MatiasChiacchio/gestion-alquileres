@@ -10,6 +10,17 @@ import pytest
 # Se fija antes de importar la app para que Config nunca apunte a TiDB/MariaDB.
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 
+# Hermeticidad: los tests de adjuntos aíslan el disco con tmp_path y deben
+# operar en local aunque el .env del desarrollador defina CLOUDINARY_*.
+# Se fijan vacías antes de importar la app porque load_dotenv no pisa
+# variables ya existentes en el entorno.
+for _var_nube in (
+    "CLOUDINARY_CLOUD_NAME",
+    "CLOUDINARY_API_KEY",
+    "CLOUDINARY_API_SECRET",
+):
+    os.environ[_var_nube] = ""
+
 from app import create_app, db  # noqa: E402
 
 

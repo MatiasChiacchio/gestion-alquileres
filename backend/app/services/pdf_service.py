@@ -313,7 +313,7 @@ def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
         Paragraph(f"Estado del comprobante: {estado_comprobante}", normal),
         Paragraph(f"Código de validación: {codigo_validacion}", normal),
         Spacer(1, 8 * mm),
-        Paragraph("Emitido digitalmente por Sistema de Gestión de Alquileres", pie),
+        Paragraph("Comprobante emitido por RentaSimple", pie),
     ]
 
     documento.build(elementos)
