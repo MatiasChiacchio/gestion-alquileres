@@ -5,7 +5,7 @@ import {
   obtenerToken,
   obtenerUsuarioGuardado,
 } from '../api/authStorage';
-import { login as loginServicio, obtenerUsuarioActual } from '../api/authService';
+import { login as loginServicio, logout as logoutServicio, obtenerUsuarioActual } from '../api/authService';
 
 const AuthContext = createContext({
   usuario: null,
@@ -55,8 +55,12 @@ export function AuthProvider({ children }) {
     return nuevoUsuario;
   }, []);
 
-  const logout = useCallback(() => {
-    limpiarSesion();
+  const logout = useCallback(async () => {
+    try {
+      await logoutServicio();
+    } catch {
+      limpiarSesion();
+    }
     setToken(null);
     setUsuario(null);
   }, []);

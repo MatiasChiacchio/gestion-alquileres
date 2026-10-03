@@ -236,7 +236,7 @@ def registrar_usuario(username: str, password: str, nombre: str, email: str, rol
 
 
 def _resolver_cuenta_creacion(cuenta_id: int | None = None) -> int:
-    """Resuelve la cuenta para altas: explícita, g.cuenta_id o 1 por defecto."""
+    """Resuelve la cuenta para altas: explícita o g.cuenta_id (fail-closed)."""
     if cuenta_id is not None:
         try:
             return int(cuenta_id)
@@ -251,7 +251,7 @@ def _resolver_cuenta_creacion(cuenta_id: int | None = None) -> int:
                 return int(valor)
     except (TypeError, ValueError, RuntimeError):
         pass
-    return 1
+    raise ValueError("Cuenta de sesión no resuelta.")
 
 
 def _exigir_cuenta_existente(cuenta_id: int) -> None:
@@ -264,9 +264,10 @@ def _exigir_cuenta_existente(cuenta_id: int) -> None:
 
 def listar_usuarios(cuenta_id: int | None = None) -> list:
     """Retorna usuarios ordenados por id, filtrados por cuenta si se indica."""
+    if cuenta_id is None:
+        raise ValueError("Cuenta de sesión no resuelta.")
     consulta = Usuario.query
-    if cuenta_id is not None:
-        consulta = consulta.filter_by(cuenta_id=int(cuenta_id))
+    consulta = consulta.filter_by(cuenta_id=int(cuenta_id))
     return consulta.order_by(Usuario.id).all()
 
 

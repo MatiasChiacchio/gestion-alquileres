@@ -70,6 +70,17 @@ def obtener_usuario_actual():
         return jsonify({"error": str(exc)}), 401
 
 
+@auth_bp.route("/logout", methods=["POST"])
+@jwt_required
+def cerrar_sesion():
+    """Revoca el JWT en vuelo incrementando token_version (logout servidor)."""
+    from app import db
+
+    g.usuario_actual.token_version = (g.usuario_actual.token_version or 1) + 1
+    db.session.commit()
+    return jsonify({"message": "Sesión cerrada exitosamente."}), 200
+
+
 @auth_bp.route("/forgot-password", methods=["POST"])
 @limiter.limit("3 per hour")
 def solicitar_recuperacion():

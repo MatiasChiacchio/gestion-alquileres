@@ -90,7 +90,7 @@ def _exigir_dni_unico(dni: str, excluir_id: int | None = None, cuenta_id: int | 
 
 
 def _resolver_cuenta_creacion(cuenta_id) -> int:
-    """Cuenta para altas: explícita, g.cuenta_id o 1 por defecto."""
+    """Cuenta para altas: explícita o g.cuenta_id (fail-closed sin fallback)."""
     if cuenta_id is not None:
         try:
             return int(cuenta_id)
@@ -105,7 +105,7 @@ def _resolver_cuenta_creacion(cuenta_id) -> int:
                 return int(valor)
     except (TypeError, ValueError, RuntimeError):
         pass
-    return 1
+    raise ValueError("Cuenta de sesión no resuelta.")
 
 
 def _exigir_cuenta_existente(cuenta_id: int) -> None:
@@ -118,6 +118,8 @@ def _exigir_cuenta_existente(cuenta_id: int) -> None:
 
 def listar_inquilinos(cuenta_id: int | None = None) -> list[Inquilino]:
     """Lista inquilinos ordenados por id, filtrados por cuenta si se indica."""
+    if cuenta_id is None:
+        raise ValueError("Cuenta de sesión no resuelta.")
     consulta = Inquilino.query
     if cuenta_id is not None:
         consulta = consulta.filter_by(cuenta_id=int(cuenta_id))
@@ -128,13 +130,13 @@ def obtener_inquilino_por_id(inquilino_id: int, cuenta_id: int | None = None) ->
     """Obtiene un inquilino por id o lanza ValueError si no existe.
 
     Con cuenta_id, el registro debe pertenecer a esa cuenta (404 multi-tenant).
+    Sin cuenta_id se rechaza (fail-closed multi-tenant).
     """
     if cuenta_id is None:
-        inquilino = db.session.get(Inquilino, inquilino_id)
-    else:
-        inquilino = Inquilino.query.filter_by(
-            id=inquilino_id, cuenta_id=int(cuenta_id)
-        ).first()
+        raise ValueError("Cuenta de sesión no resuelta.")
+    inquilino = Inquilino.query.filter_by(
+        id=inquilino_id, cuenta_id=int(cuenta_id)
+    ).first()
     if inquilino is None:
         raise ValueError(f"Inquilino con id {inquilino_id} no encontrado.")
     return inquilino

@@ -1,4 +1,5 @@
 """Envío de correos (recuperación y recordatorios) vía API HTTP de Resend."""
+import html
 import logging
 import re
 
@@ -27,6 +28,11 @@ _PATRON_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 def email_valido(email) -> bool:
     """Valida formato básico de email (texto no vacío con @ y dominio)."""
     return bool(email) and bool(_PATRON_EMAIL.match(str(email).strip()))
+
+
+def _esc(valor) -> str:
+    """Escapa texto dinámico para plantillas HTML (previene inyección markup)."""
+    return html.escape("" if valor is None else str(valor), quote=True)
 
 
 def _remitente_configurado() -> str:
@@ -164,16 +170,16 @@ def enviar_correo_recuperacion(destinatario: str, nombre: str, token: str) -> No
     )
     html = (
         "<div style=\"font-family:sans-serif;max-width:480px;margin:auto;color:#0f172a\">"
-        f"<h2 style=\"margin-bottom:8px\">Hola {nombre}</h2>"
+        f"<h2 style=\"margin-bottom:8px\">Hola {_esc(nombre)}</h2>"
         "<p>Recibimos una solicitud para restablecer tu contraseña de "
         "<strong>Gestión de Alquileres</strong>.</p>"
-        f"<p><a href=\"{enlace}\" target=\"_blank\" rel=\"noopener noreferrer\" "
+        f"<p><a href=\"{_esc(enlace)}\" target=\"_blank\" rel=\"noopener noreferrer\" "
         "style=\"display:inline-block;background:#059669;color:#fff;"
         "padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:bold\">"
         "Restablecer contraseña</a></p>"
         "<p style=\"font-size:12px;color:#64748b\">El enlace vence en 15 minutos. "
-        f"Si el botón no funciona, copiá esta dirección:<br><a href=\"{enlace}\" "
-        f"target=\"_blank\" rel=\"noopener noreferrer\">{enlace}</a></p>"
+        f"Si el botón no funciona, copiá esta dirección:<br><a href=\"{_esc(enlace)}\" "
+        f"target=\"_blank\" rel=\"noopener noreferrer\">{_esc(enlace)}</a></p>"
         "<p style=\"font-size:12px;color:#64748b\">Si no fuiste vos, ignorá este mensaje.</p>"
         "</div>"
     )
@@ -265,8 +271,8 @@ def _plantillas_recordatorio(
         bloque_banco_texto = "\n".join(f"{etiqueta}: {valor}" for etiqueta, valor in lineas_banco)
         filas_banco_html = "".join(
             f"<tr><td style=\"padding:6px 8px;border:1px solid #e2e8f0;color:#64748b\">"
-            f"{etiqueta}</td><td style=\"padding:6px 8px;border:1px solid #e2e8f0\">"
-            f"{valor}</td></tr>"
+            f"{_esc(etiqueta)}</td><td style=\"padding:6px 8px;border:1px solid #e2e8f0\">"
+            f"{_esc(valor)}</td></tr>"
             for etiqueta, valor in lineas_banco
         )
         bloque_banco_html = (
@@ -290,7 +296,7 @@ def _plantillas_recordatorio(
         )
         bloque_pago_html = (
             "<p style=\"text-align:center;margin:16px 0\">"
-            f"<a href=\"{link_pago}\" style=\"display:inline-block;background:#00a650;"
+            f"<a href=\"{_esc(link_pago)}\" style=\"display:inline-block;background:#00a650;"
             "color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;"
             "font-weight:bold\">Pagar con Mercado Pago</a></p>"
         )
@@ -313,11 +319,11 @@ def _plantillas_recordatorio(
     )
     html = (
         "<div style=\"font-family:sans-serif;max-width:560px;margin:auto;color:#0f172a\">"
-        f"<h2 style=\"margin-bottom:8px\">Hola {datos['inquilino_nombre']}</h2>"
+        f"<h2 style=\"margin-bottom:8px\">Hola {_esc(datos['inquilino_nombre'])}</h2>"
         "<p>Te recordamos que el alquiler de la propiedad ubicada en "
-        f"<strong>{datos['propiedad_direccion']}</strong> correspondiente al período "
-        f"<strong>{datos['periodo_legible']}</strong> vence el "
-        f"<strong>{datos['vencimiento_legible']}</strong>.</p>"
+        f"<strong>{_esc(datos['propiedad_direccion'])}</strong> correspondiente al período "
+        f"<strong>{_esc(datos['periodo_legible'])}</strong> vence el "
+        f"<strong>{_esc(datos['vencimiento_legible'])}</strong>.</p>"
         "<table style=\"width:100%;border-collapse:collapse;margin:12px 0\">"
         "<tr><td style=\"padding:8px;border:1px solid #e2e8f0;color:#64748b\">Saldo a abonar</td>"
         f"<td style=\"padding:8px;border:1px solid #e2e8f0;font-weight:bold\">"
@@ -453,14 +459,14 @@ def enviar_aviso_vencimiento_contrato(contrato) -> str:
     )
     html = (
         "<div style=\"font-family:sans-serif;max-width:560px;margin:auto;color:#0f172a\">"
-        f"<h2 style=\"margin-bottom:8px\">Hola {nombre}</h2>"
+        f"<h2 style=\"margin-bottom:8px\">Hola {_esc(nombre)}</h2>"
         "<p>Te avisamos que tu contrato de alquiler de la propiedad ubicada en "
-        f"<strong>{direccion}</strong> finaliza el <strong>{fin_legible}</strong> "
-        f"(quedan <strong>{dias_restantes} días</strong>).</p>"
+        f"<strong>{_esc(direccion)}</strong> finaliza el <strong>{_esc(fin_legible)}</strong> "
+        f"(quedan <strong>{int(dias_restantes)} días</strong>).</p>"
         "<p>Coordinemos la <strong>renovación del contrato</strong> o la "
         "<strong>entrega del inmueble</strong> antes de esa fecha.</p>"
         f"<p style=\"font-size:13px;color:#475569\">Canal de contacto: respondé este "
-        f"correo o escribinos a {contacto}.</p>"
+        f"correo o escribinos a {_esc(contacto)}.</p>"
         "<p style=\"font-size:12px;color:#64748b\">Saludos,<br>Gestión de Alquileres</p>"
         "</div>"
     )
@@ -558,21 +564,21 @@ def enviar_aviso_liquidacion_deposito(contrato) -> str:
     )
     html = (
         "<div style=\"font-family:sans-serif;max-width:560px;margin:auto;color:#0f172a\">"
-        f"<h2 style=\"margin-bottom:8px\">Liquidación de depósito · Contrato #{contrato.id}</h2>"
-        f"<p>El contrato <strong>{cierre}</strong> y mantiene un depósito en "
+        f"<h2 style=\"margin-bottom:8px\">Liquidación de depósito · Contrato #{int(contrato.id)}</h2>"
+        f"<p>El contrato <strong>{_esc(cierre)}</strong> y mantiene un depósito en "
         "garantía en custodia <strong>pendiente de liquidación</strong>.</p>"
         "<table style=\"width:100%;border-collapse:collapse;margin:12px 0\">"
         "<tr><td style=\"padding:8px;border:1px solid #e2e8f0;color:#64748b\">Propiedad</td>"
         f"<td style=\"padding:8px;border:1px solid #e2e8f0;font-weight:bold\">"
-        f"{direccion}</td></tr>"
+        f"{_esc(direccion)}</td></tr>"
         "<tr><td style=\"padding:8px;border:1px solid #e2e8f0;color:#64748b\">Inquilino</td>"
-        f"<td style=\"padding:8px;border:1px solid #e2e8f0\">{nombre_inquilino}<br>"
-        f"<span style=\"font-size:13px;color:#475569\">{contacto_legible}</span></td></tr>"
+        f"<td style=\"padding:8px;border:1px solid #e2e8f0\">{_esc(nombre_inquilino)}<br>"
+        f"<span style=\"font-size:13px;color:#475569\">{_esc(contacto_legible)}</span></td></tr>"
         "<tr><td style=\"padding:8px;border:1px solid #e2e8f0;color:#64748b\">Depósito recibido</td>"
         f"<td style=\"padding:8px;border:1px solid #e2e8f0;font-weight:bold\">"
-        f"{monto}</td></tr>"
+        f"{_esc(monto)}</td></tr>"
         "<tr><td style=\"padding:8px;border:1px solid #e2e8f0;color:#64748b\">Fecha de cierre</td>"
-        f"<td style=\"padding:8px;border:1px solid #e2e8f0\">{fin_legible}</td></tr>"
+        f"<td style=\"padding:8px;border:1px solid #e2e8f0\">{_esc(fin_legible)}</td></tr>"
         "</table>"
         "<p style=\"color:#b45309\"><strong>Acción requerida:</strong> inspeccioná "
         "la propiedad y liquidá el depósito (reintegro total o retenciones por "

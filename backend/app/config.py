@@ -11,12 +11,12 @@ load_dotenv(dotenv_path=env_file)
 
 # Validación estricta de SECRET_KEY
 _secret = os.getenv("SECRET_KEY", "").strip()
-_is_prod = os.getenv("FLASK_ENV") == "production" or os.getenv("FLASK_DEBUG") in ("0", "false", "False")
+_is_prod = os.getenv("FLASK_ENV") == "production"
 
 if not _secret or len(_secret) < 32:
     if _is_prod:
         raise RuntimeError("SECRET_KEY no configurada o insegura. Debe contener al menos 32 caracteres.")
-    _secret = _secret or secrets.token_hex(32)
+    _secret = secrets.token_hex(32)
 
 class Config:
     SECRET_KEY = _secret
@@ -57,9 +57,15 @@ class Config:
     # Sesión JWT: expira por inactividad a los 15 minutos (política de
     # cierre automático). Acorde al hook useAutoLogout del frontend
     # (900.000 ms). Sobreescribible vía JWT_EXPIRATION_MINUTES.
-    JWT_ACCESS_TOKEN_EXPIRES = timedelta(
-        minutes=int(os.getenv("JWT_EXPIRATION_MINUTES", "15") or 15)
-    )
+    try:
+        _minutos_jwt = int(os.getenv("JWT_EXPIRATION_MINUTES", "15") or 15)
+    except (TypeError, ValueError):
+        _minutos_jwt = 15
+    JWT_ACCESS_TOKEN_EXPIRES = timedelta(minutes=_minutos_jwt)
+
+    # Tope global de cuerpo para adjuntos (defensa en profundidad junto
+    # a la validación de 10 MB en contrato_service).
+    MAX_CONTENT_LENGTH = 10 * 1024 * 1024
 
     # Correo vía API HTTP de Resend para recuperación de contraseña y
     # recordatorios (los puertos SMTP salientes están bloqueados en el

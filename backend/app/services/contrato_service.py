@@ -115,7 +115,7 @@ def _validar_deposito_monto(valor) -> Decimal | None:
 
 
 def _resolver_cuenta_creacion(cuenta_id) -> int:
-    """Cuenta para altas: explícita, g.cuenta_id o 1 por defecto."""
+    """Cuenta para altas: explícita o g.cuenta_id (fail-closed sin fallback)."""
     if cuenta_id is not None:
         try:
             return int(cuenta_id)
@@ -130,7 +130,7 @@ def _resolver_cuenta_creacion(cuenta_id) -> int:
                 return int(valor)
     except (TypeError, ValueError, RuntimeError):
         pass
-    return 1
+    raise ValueError("Cuenta de sesión no resuelta.")
 
 
 def _exigir_cuenta_existente(cuenta_id: int) -> None:
@@ -148,6 +148,8 @@ def listar_contratos(
     cuenta_id: int | None = None,
 ) -> list[Contrato]:
     """Lista contratos con filtros opcionales por estado, propiedad, inquilino y cuenta."""
+    if cuenta_id is None:
+        raise ValueError("Cuenta de sesión no resuelta.")
     consulta = Contrato.query
     if cuenta_id is not None:
         consulta = consulta.filter_by(cuenta_id=int(cuenta_id))
@@ -166,13 +168,13 @@ def obtener_contrato_por_id(contrato_id: int, cuenta_id: int | None = None) -> C
     """Obtiene un contrato por id o lanza ValueError si no existe.
 
     Con cuenta_id, el registro debe pertenecer a esa cuenta (404 multi-tenant).
+    Sin cuenta_id se rechaza (fail-closed multi-tenant).
     """
     if cuenta_id is None:
-        contrato = db.session.get(Contrato, contrato_id)
-    else:
-        contrato = Contrato.query.filter_by(
-            id=contrato_id, cuenta_id=int(cuenta_id)
-        ).first()
+        raise ValueError("Cuenta de sesión no resuelta.")
+    contrato = Contrato.query.filter_by(
+        id=contrato_id, cuenta_id=int(cuenta_id)
+    ).first()
     if contrato is None:
         raise ValueError(f"Contrato con id {contrato_id} no encontrado.")
     return contrato
@@ -609,7 +611,8 @@ def _validar_archivo_adjunto(archivo, filename=None) -> tuple:
 
     Acepta FileStorage o stream binario con filename explícito; exige
     nombre presente, extensión .pdf/.png/.jpg/.jpeg/.webp (insensible a
-    mayúsculas) y tamaño entre 1 byte y 10 MB.
+    mayúsculas), firma binaria acorde (magic bytes) y tamaño entre
+    1 byte y 10 MB.
     """
     if archivo is None:
         raise ValueError("Debe adjuntar un archivo en el campo 'archivo'.")
@@ -626,7 +629,27 @@ def _validar_archivo_adjunto(archivo, filename=None) -> tuple:
         raise ValueError("El archivo adjunto está vacío.")
     if len(contenido) > TAMANO_MAXIMO_ADJUNTO:
         raise ValueError("El archivo supera el tamaño máximo de 10 MB.")
+    _exigir_firma_adjunto(extension, contenido)
     return extension, contenido
+
+
+def _exigir_firma_adjunto(extension: str, contenido: bytes) -> None:
+    """Exige magic bytes básicos según la extensión declarada."""
+    firma_valida = False
+    if extension == ".pdf":
+        firma_valida = contenido.startswith(b"%PDF")
+    elif extension in (".jpg", ".jpeg"):
+        firma_valida = contenido.startswith(b"\xff\xd8\xff")
+    elif extension == ".png":
+        firma_valida = contenido.startswith(b"\x89PNG\r\n\x1a\n")
+    elif extension == ".webp":
+        firma_valida = (
+            len(contenido) >= 12
+            and contenido.startswith(b"RIFF")
+            and contenido[8:12] == b"WEBP"
+        )
+    if not firma_valida:
+        raise ValueError("El contenido del archivo no coincide con su extensión.")
 
 
 def guardar_adjunto_contrato(

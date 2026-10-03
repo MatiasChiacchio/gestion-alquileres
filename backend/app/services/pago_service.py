@@ -107,7 +107,7 @@ def _normalizar_incluir_mora(valor) -> bool:
 
 
 def _resolver_cuenta_creacion(cuenta_id) -> int:
-    """Cuenta para altas: explícita, g.cuenta_id o 1 por defecto."""
+    """Cuenta para altas: explícita o g.cuenta_id (fail-closed sin fallback)."""
     if cuenta_id is not None:
         try:
             return int(cuenta_id)
@@ -122,7 +122,7 @@ def _resolver_cuenta_creacion(cuenta_id) -> int:
                 return int(valor)
     except (TypeError, ValueError, RuntimeError):
         pass
-    return 1
+    raise ValueError("Cuenta de sesión no resuelta.")
 
 
 def _exigir_cuenta_existente(cuenta_id: int) -> None:
@@ -136,11 +136,10 @@ def _exigir_cuenta_existente(cuenta_id: int) -> None:
 def _exigir_contrato_activo(contrato_id: int, cuenta_id: int | None = None) -> Contrato:
     """Retorna el contrato si existe, pertenece a la cuenta y está activo."""
     if cuenta_id is None:
-        contrato = db.session.get(Contrato, contrato_id)
-    else:
-        contrato = Contrato.query.filter_by(
-            id=contrato_id, cuenta_id=int(cuenta_id)
-        ).first()
+        raise ValueError("Cuenta de sesión no resuelta.")
+    contrato = Contrato.query.filter_by(
+        id=contrato_id, cuenta_id=int(cuenta_id)
+    ).first()
     if contrato is None:
         raise ValueError(f"Contrato con id {contrato_id} no encontrado.")
     if contrato.estado != "activo":
@@ -397,14 +396,15 @@ def listar_pagos(
     concepto: str | None = None,
 ) -> list[Pago]:
     """Lista pagos con filtros opcionales por contrato, período, cuenta y concepto."""
+    if cuenta_id is None:
+        raise ValueError("Cuenta de sesión no resuelta.")
     consulta = Pago.query
-    if cuenta_id is not None:
-        cuenta = int(cuenta_id)
-        if contrato_id is not None:
-            contrato = Contrato.query.filter_by(id=contrato_id, cuenta_id=cuenta).first()
-            if contrato is None:
-                raise ValueError(f"Contrato con id {contrato_id} no encontrado.")
-        consulta = consulta.filter_by(cuenta_id=cuenta)
+    cuenta = int(cuenta_id)
+    if contrato_id is not None:
+        contrato = Contrato.query.filter_by(id=contrato_id, cuenta_id=cuenta).first()
+        if contrato is None:
+            raise ValueError(f"Contrato con id {contrato_id} no encontrado.")
+    consulta = consulta.filter_by(cuenta_id=cuenta)
     if contrato_id is not None:
         consulta = consulta.filter_by(contrato_id=contrato_id)
     if periodo is not None:
@@ -479,11 +479,10 @@ def obtener_estado_saldo(
     y acepta date o cadena YYYY-MM-DD.
     """
     if cuenta_id is None:
-        contrato = db.session.get(Contrato, contrato_id)
-    else:
-        contrato = Contrato.query.filter_by(
-            id=contrato_id, cuenta_id=int(cuenta_id)
-        ).first()
+        raise ValueError("Cuenta de sesión no resuelta.")
+    contrato = Contrato.query.filter_by(
+        id=contrato_id, cuenta_id=int(cuenta_id)
+    ).first()
     if contrato is None:
         raise ValueError(f"Contrato con id {contrato_id} no encontrado.")
     periodo_normalizado = _validar_periodo(periodo)
@@ -558,11 +557,12 @@ def listar_cobros_pendientes(periodo: str | None = None, cuenta_id: int | None =
     Cada fila trae `concepto` ("ALQUILER" o "DEPOSITO") para diferenciar
     el canon mensual de la garantía en la interfaz.
     """
+    if cuenta_id is None:
+        raise ValueError("Cuenta de sesión no resuelta.")
     periodo_normalizado = _validar_periodo(periodo) if periodo else periodo_corriente()
     hoy = date.today()
     consulta = Contrato.query.filter_by(estado="activo")
-    if cuenta_id is not None:
-        consulta = consulta.filter_by(cuenta_id=int(cuenta_id))
+    consulta = consulta.filter_by(cuenta_id=int(cuenta_id))
     contratos = consulta.order_by(Contrato.id.asc()).all()
     pendientes = []
     for contrato in contratos:
@@ -908,11 +908,10 @@ def obtener_estado_deposito(
     sin romper listados ni cálculos de alquiler.
     """
     if cuenta_id is None:
-        contrato = db.session.get(Contrato, contrato_id)
-    else:
-        contrato = Contrato.query.filter_by(
-            id=contrato_id, cuenta_id=int(cuenta_id)
-        ).first()
+        raise ValueError("Cuenta de sesión no resuelta.")
+    contrato = Contrato.query.filter_by(
+        id=contrato_id, cuenta_id=int(cuenta_id)
+    ).first()
     if contrato is None:
         raise ValueError(f"Contrato con id {contrato_id} no encontrado.")
     bruto = getattr(contrato, "deposito_monto", None)
@@ -1037,11 +1036,10 @@ def actualizar_estado_deposito(
         raise ValueError("Estado inválido. Permitidos: DEVUELTO, RETENIDO.")
     destino = nuevo_estado.strip().upper()
     if cuenta_id is None:
-        contrato = db.session.get(Contrato, contrato_id)
-    else:
-        contrato = Contrato.query.filter_by(
-            id=contrato_id, cuenta_id=int(cuenta_id)
-        ).first()
+        raise ValueError("Cuenta de sesión no resuelta.")
+    contrato = Contrato.query.filter_by(
+        id=contrato_id, cuenta_id=int(cuenta_id)
+    ).first()
     if contrato is None:
         raise ValueError(f"Contrato con id {contrato_id} no encontrado.")
     _monto_deposito_exigible(contrato)
@@ -1086,11 +1084,12 @@ def obtener_depositos_pendientes_liquidacion(
     con los campos que consume el Dashboard (id, propiedad, inquilino,
     fecha_fin, monto_deposito, total_cobrado, estado_deposito).
     """
+    if cuenta_id is None:
+        raise ValueError("Cuenta de sesión no resuelta.")
     consulta = Contrato.query.filter(
         Contrato.estado.in_(("finalizado", "rescindido"))
     )
-    if cuenta_id is not None:
-        consulta = consulta.filter_by(cuenta_id=int(cuenta_id))
+    consulta = consulta.filter_by(cuenta_id=int(cuenta_id))
     pendientes = []
     for contrato in consulta.order_by(Contrato.fecha_fin.asc()).all():
         if not requiere_liquidacion_deposito(contrato):

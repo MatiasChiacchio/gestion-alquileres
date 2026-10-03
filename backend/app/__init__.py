@@ -116,4 +116,15 @@ def create_app(config_class=Config):
             )
         return respuesta
 
+    @app.after_request
+    def inyectar_cabeceras_seguridad(respuesta):
+        """Cabeceras defensivas mínimas (sin alterar caché ni CORS)."""
+        respuesta.headers.setdefault("X-Content-Type-Options", "nosniff")
+        respuesta.headers.setdefault("X-Frame-Options", "DENY")
+        respuesta.headers.setdefault("Referrer-Policy", "no-referrer")
+        respuesta.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+        )
+        return respuesta
+
     return app

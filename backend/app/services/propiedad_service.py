@@ -154,7 +154,7 @@ def _validar_datos(datos: dict, es_actualizacion: bool = False) -> dict:
 
 
 def _resolver_cuenta_creacion(cuenta_id) -> int:
-    """Cuenta para altas: explícita, g.cuenta_id o 1 por defecto."""
+    """Cuenta para altas: explícita o g.cuenta_id (fail-closed sin fallback)."""
     if cuenta_id is not None:
         try:
             return int(cuenta_id)
@@ -169,7 +169,7 @@ def _resolver_cuenta_creacion(cuenta_id) -> int:
                 return int(valor)
     except (TypeError, ValueError, RuntimeError):
         pass
-    return 1
+    raise ValueError("Cuenta de sesión no resuelta.")
 
 
 def _exigir_cuenta_existente(cuenta_id: int) -> None:
@@ -182,6 +182,8 @@ def _exigir_cuenta_existente(cuenta_id: int) -> None:
 
 def listar_propiedades(estado: str | None = None, cuenta_id: int | None = None) -> list[Propiedad]:
     """Lista propiedades, opcionalmente filtradas por estado y cuenta."""
+    if cuenta_id is None:
+        raise ValueError("Cuenta de sesión no resuelta.")
     consulta = Propiedad.query
     if cuenta_id is not None:
         consulta = consulta.filter_by(cuenta_id=int(cuenta_id))
@@ -196,13 +198,13 @@ def obtener_propiedad_por_id(propiedad_id: int, cuenta_id: int | None = None) ->
     """Obtiene una propiedad por id o lanza ValueError si no existe.
 
     Con cuenta_id, el registro debe pertenecer a esa cuenta (404 multi-tenant).
+    Sin cuenta_id se rechaza (fail-closed multi-tenant).
     """
     if cuenta_id is None:
-        propiedad = db.session.get(Propiedad, propiedad_id)
-    else:
-        propiedad = Propiedad.query.filter_by(
-            id=propiedad_id, cuenta_id=int(cuenta_id)
-        ).first()
+        raise ValueError("Cuenta de sesión no resuelta.")
+    propiedad = Propiedad.query.filter_by(
+        id=propiedad_id, cuenta_id=int(cuenta_id)
+    ).first()
     if propiedad is None:
         raise ValueError(f"Propiedad con id {propiedad_id} no encontrada.")
     return propiedad

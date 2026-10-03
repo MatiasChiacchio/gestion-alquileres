@@ -31,6 +31,12 @@ def registrar_manejadores_errores(app):
         # Captura RateLimitExceeded de Flask-Limiter: cuerpo genérico, sin detalles.
         return jsonify_error("Demasiadas solicitudes. Por favor, intenta de nuevo más tarde."), 429
 
+    @app.errorhandler(413)
+    def entidad_demasiado_grande(error):
+        # MAX_CONTENT_LENGTH (10 MB) aborta antes del servicio: se responde
+        # 400 con el mismo mensaje de validación para no romper el contrato.
+        return jsonify_error("El archivo supera el tamaño máximo de 10 MB."), 400
+
     @app.errorhandler(500)
     def error_interno(error):
         # Traza completa solo en logs del servidor; al cliente, mensaje genérico.

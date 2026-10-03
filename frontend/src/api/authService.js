@@ -39,7 +39,12 @@ export const restablecerClave = async (token, new_password) => {
   return respuesta.data?.message ?? '';
 };
 
-// Cierra la sesión local
-export const logout = () => {
+// Cierra la sesión local y revoca el JWT en el servidor (best effort)
+export const logout = async () => {
+  try {
+    await api.post('/auth/logout');
+  } catch {
+    // Sin sesión válida o sin red: igual se limpia local (fail-closed UX).
+  }
   limpiarSesion();
 };
