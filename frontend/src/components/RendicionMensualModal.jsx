@@ -141,10 +141,10 @@ export default function RendicionMensualModal({ abierto, propietario, onCerrar }
               type="button"
               onClick={descargarPdf}
               disabled={!propietario?.id || descargandoPdf}
-              title="Descargar liquidación en PDF"
+              title="Ver o descargar la liquidación en PDF"
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
             >
-              <FileText size={16} /> {descargandoPdf ? 'Generando PDF...' : 'Descargar PDF'}
+              <FileText size={16} /> {descargandoPdf ? 'Generando PDF...' : 'Ver / Descargar PDF'}
             </button>
           </div>
         </div>

@@ -41,19 +41,27 @@ export const getResumenPropietario = async (id, { mes, anio }) => {
   return response.data.data;
 };
 
-// Descarga la liquidación mensual en PDF y la guarda en el navegador
+// Abre la liquidación mensual en PDF en una pestaña nueva del navegador
+// (visor integrado: el usuario la visualiza y puede descargarla desde los controles nativos)
 export const descargarPdfResumen = async (id, { mes, anio }) => {
   const response = await api.get(`/propietarios/${id}/resumen/pdf`, {
     params: { mes, anio },
     responseType: 'blob',
   });
+  const nombreArchivo = `rendicion_${id}_${anio}_${String(mes).padStart(2, '0')}.pdf`;
   const blob = new Blob([response.data], { type: 'application/pdf' });
-  const url = URL.createObjectURL(blob);
-  const enlace = document.createElement('a');
-  enlace.href = url;
-  enlace.download = `rendicion_${id}_${anio}_${String(mes).padStart(2, '0')}.pdf`;
-  document.body.appendChild(enlace);
-  enlace.click();
-  enlace.remove();
-  URL.revokeObjectURL(url);
+  const fileURL = URL.createObjectURL(blob);
+  const ventana = window.open(fileURL, '_blank');
+  if (!ventana) {
+    // Pop-ups bloqueados: respaldo con descarga directa.
+    const enlace = document.createElement('a');
+    enlace.href = fileURL;
+    enlace.download = nombreArchivo;
+    document.body.appendChild(enlace);
+    enlace.click();
+    enlace.remove();
+  }
+  // Libera el recurso tras un margen para que la pestaña alcance a cargar el PDF.
+  setTimeout(() => URL.revokeObjectURL(fileURL), 60000);
+  return fileURL;
 };
