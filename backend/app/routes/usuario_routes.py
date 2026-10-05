@@ -109,13 +109,21 @@ def cambiar_estado_usuario(usuario_id: int):
 @jwt_required
 @roles_required("ADMIN")
 def cambiar_rol_usuario(usuario_id: int):
-    """Actualiza el rol de un usuario de la cuenta ('ADMIN' <-> 'OPERADOR')."""
+    """Actualiza el rol de un usuario de la cuenta ('ADMIN' <-> 'OPERADOR').
+
+    Anti-autoedición: el actor no puede cambiar su propio rol; degradar al
+    último ADMIN activo se rechaza (400). Objetivo de otra cuenta o
+    inexistente → 404.
+    """
     datos = _cuerpo_json()
     if datos is None:
         return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
     try:
         usuario = auth_service.cambiar_rol_usuario(
-            usuario_id, datos.get("rol"), cuenta_id=getattr(g, "cuenta_id", None)
+            g.usuario_id,
+            usuario_id,
+            datos.get("rol"),
+            cuenta_id=getattr(g, "cuenta_id", None),
         )
         return jsonify({"data": usuario.to_dict()}), 200
     except ValueError as exc:

@@ -301,11 +301,13 @@ def _es_unico_admin_activo(usuario: Usuario) -> bool:
     return consulta.count() <= 1
 
 
-def cambiar_rol_usuario(usuario_id: int, rol: str, cuenta_id: int | None = None) -> Usuario:
+def cambiar_rol_usuario(actor_id: int, usuario_id: int, rol: str, cuenta_id: int | None = None) -> Usuario:
     """Actualiza el rol del usuario; lanza ValueError si el rol es inválido.
 
-    Rechaza degradar al único administrador activo del sistema. Con
-    cuenta_id, el objetivo debe pertenecer a esa cuenta (404 multi-tenant).
+    Anti-autoedición: el actor no puede cambiar su propio rol (anti-bloqueo
+    y anti-escalada). Rechaza degradar al único administrador activo del
+    sistema. Con cuenta_id, el objetivo debe pertenecer a esa cuenta
+    (404 multi-tenant).
     """
     from app.models.usuario import ROLES_VALIDOS
 
@@ -313,6 +315,8 @@ def cambiar_rol_usuario(usuario_id: int, rol: str, cuenta_id: int | None = None)
     if rol_normalizado not in ROLES_VALIDOS:
         raise ValueError("Rol inválido. Permitidos: ADMIN, OPERADOR.")
     usuario = obtener_usuario_por_id(usuario_id, cuenta_id=cuenta_id)
+    if int(actor_id) == int(usuario.id) and rol_normalizado != str(usuario.rol or "").upper():
+        raise ValueError("No podés modificar tu propio rol.")
     if rol_normalizado != "ADMIN" and _es_unico_admin_activo(usuario):
         raise ValueError("No es posible degradar ni desactivar al único administrador activo del sistema.")
     usuario.rol = rol_normalizado

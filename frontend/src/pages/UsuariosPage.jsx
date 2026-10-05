@@ -309,9 +309,13 @@ export default function UsuariosPage() {
         <button
           type="button"
           onClick={() => solicitarCambiarRol(usuario)}
-          title={`Cambiar a ${usuario.rol === 'ADMIN' ? 'OPERADOR' : 'ADMIN'}`}
-          aria-label={`Cambiar rol de ${usuario.username}`}
-          className={`${claseBase} text-violet-400 transition-colors hover:bg-slate-800/60 hover:text-violet-300`}
+          disabled={esPropia}
+          title={esPropia ? 'No podés modificar tu propio rol' : `Cambiar a ${usuario.rol === 'ADMIN' ? 'OPERADOR' : 'ADMIN'}`}
+          aria-label={esPropia ? `Tu propio rol no se puede modificar (${usuario.username})` : `Cambiar rol de ${usuario.username}`}
+          aria-disabled={esPropia}
+          className={compacto
+            ? 'rounded p-1.5 text-violet-400 transition-colors hover:bg-slate-800/60 hover:text-violet-300 disabled:cursor-not-allowed disabled:opacity-40'
+            : 'inline-flex items-center gap-1 rounded p-1.5 text-xs text-violet-400 transition-colors hover:bg-slate-800/60 hover:text-violet-300 disabled:cursor-not-allowed disabled:opacity-40'}
         >
           <ShieldCheck size={16} />
           {!compacto && 'Rol'}
