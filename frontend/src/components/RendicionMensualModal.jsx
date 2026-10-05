@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Download, FileText, Printer, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { FileText, X } from 'lucide-react';
 import { descargarPdfResumen, getResumenPropietario } from '../api/propietarioService';
 import { formatCurrency } from '../utils/formatters.js';
 
@@ -14,11 +14,6 @@ const MESES = [
 
 const CLASE_SELECT =
   'rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none transition-all focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50';
-
-const escaparCsv = (valor) => {
-  const texto = String(valor ?? '');
-  return /[;"\n]/.test(texto) ? `"${texto.replace(/"/g, '""')}"` : texto;
-};
 
 const nombreMes = (mes) => MESES.find((m) => m.valor === Number(mes))?.etiqueta ?? `Mes ${mes}`;
 
@@ -66,33 +61,6 @@ export default function RendicionMensualModal({ abierto, propietario, onCerrar }
 
   const totales = resumen?.totales;
   const pendiente = resumen?.canon_pendiente;
-
-  const csvContenido = useMemo(() => {
-    if (!resumen) return '';
-    const lineas = [
-      `Rendicion mensual;${resumen.propietario?.nombre_completo ?? ''};${resumen.periodo}`,
-      `Total recaudado;${resumen.totales?.total_recaudado ?? 0}`,
-      '',
-      'pago_id;fecha;propiedad;inquilino;concepto;medio;base;mora;total',
-      ...(resumen.cobros ?? []).map((c) =>
-        [c.pago_id, c.fecha_pago, c.propiedad_direccion, c.inquilino_nombre, c.concepto, c.medio_pago, c.base, c.interes_mora, c.monto_total]
-          .map(escaparCsv).join(';'),
-      ),
-    ];
-    return lineas.join('\n');
-  }, [resumen]);
-
-  const descargarCsv = () => {
-    const blob = new Blob([csvContenido], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const enlace = document.createElement('a');
-    enlace.href = url;
-    enlace.download = `rendicion-${resumen?.propietario?.id ?? 'prop'}-${resumen?.periodo ?? ''}.csv`;
-    document.body.appendChild(enlace);
-    enlace.click();
-    enlace.remove();
-    URL.revokeObjectURL(url);
-  };
 
   const descargarPdf = async () => {
     if (!propietario?.id || descargandoPdf) return;
@@ -177,24 +145,6 @@ export default function RendicionMensualModal({ abierto, propietario, onCerrar }
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
             >
               <FileText size={16} /> {descargandoPdf ? 'Generando PDF...' : 'Descargar PDF'}
-            </button>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              disabled={!resumen}
-              title="Imprimir rendición"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80 disabled:opacity-50"
-            >
-              <Printer size={16} /> Imprimir
-            </button>
-            <button
-              type="button"
-              onClick={descargarCsv}
-              disabled={!resumen}
-              title="Descargar CSV"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80 disabled:opacity-50"
-            >
-              <Download size={16} /> CSV
             </button>
           </div>
         </div>
