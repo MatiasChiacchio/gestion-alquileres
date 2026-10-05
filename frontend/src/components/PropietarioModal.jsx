@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
+import ConfirmModal from './ConfirmModal.jsx';
 
 const PATRON_EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
@@ -62,10 +63,32 @@ export default function PropietarioModal({
   onCerrar,
 }) {
   const [errores, setErrores] = useState({});
+  const [confirmarDescarte, setConfirmarDescarte] = useState(false);
+  // Foto inicial para detectar cambios sin guardar (dirty state).
+  const [iniciales, setIniciales] = useState(null);
 
   useEffect(() => {
-    if (abierto) setErrores({});
+    if (abierto) {
+      setErrores({});
+      setConfirmarDescarte(false);
+      setIniciales({ ...(valores ?? {}) });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [abierto]);
+
+  const hayCambios = useMemo(() => {
+    if (!abierto || !iniciales) return false;
+    const claves = new Set([...Object.keys(iniciales), ...Object.keys(valores ?? {})]);
+    return [...claves].some(
+      (k) => String(valores?.[k] ?? '') !== String(iniciales?.[k] ?? ''),
+    );
+  }, [abierto, iniciales, valores]);
+
+  const solicitarCerrar = () => {
+    if (guardando) return;
+    if (hayCambios) setConfirmarDescarte(true);
+    else onCerrar?.();
+  };
 
   if (!abierto) return null;
 
@@ -94,7 +117,7 @@ export default function PropietarioModal({
       aria-label={titulo}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onCerrar?.();
+        if (e.target === e.currentTarget) solicitarCerrar();
       }}
     >
       <form
@@ -105,7 +128,7 @@ export default function PropietarioModal({
           <h2 className="m-0 text-lg font-semibold tracking-tight text-slate-100">{titulo}</h2>
           <button
             type="button"
-            onClick={onCerrar}
+            onClick={solicitarCerrar}
             aria-label="Cerrar"
             className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-800/60 hover:text-slate-100"
           >
@@ -200,7 +223,7 @@ export default function PropietarioModal({
         <div className="flex justify-end gap-3 border-t border-slate-800/80 p-6">
           <button
             type="button"
-            onClick={onCerrar}
+            onClick={solicitarCerrar}
             disabled={guardando}
             className="rounded-xl border border-slate-800/80 bg-slate-900/60 px-4 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80 disabled:opacity-50"
           >
@@ -209,12 +232,25 @@ export default function PropietarioModal({
           <button
             type="submit"
             disabled={guardando}
-            className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
           >
+            {guardando && (
+              <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+            )}
             {guardando ? 'Guardando...' : 'Guardar'}
           </button>
         </div>
       </form>
+      <ConfirmModal
+        isOpen={confirmarDescarte}
+        title="¿Descartar cambios?"
+        message="Modificaste campos del propietario. Si salís ahora, los cambios sin guardar se perderán."
+        confirmText="Descartar cambios"
+        cancelText="Seguir editando"
+        variant="warning"
+        onConfirm={() => { setConfirmarDescarte(false); onCerrar?.(); }}
+        onClose={() => setConfirmarDescarte(false)}
+      />
     </div>
   );
 }

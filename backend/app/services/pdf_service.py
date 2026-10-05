@@ -13,7 +13,8 @@ from xml.sax.saxutils import escape as escapar_xml
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.lib import colors
 from sqlalchemy import func, or_
 
 from app import db
@@ -317,5 +318,173 @@ def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
     ]
 
     documento.build(elementos)
+    buffer.seek(0)
+    return buffer
+
+
+def generar_pdf_rendicion_propietario(resumen: dict) -> io.BytesIO:
+    """Genera la Liquidación Mensual de Recaudación en PDF (buffer al inicio).
+
+    Recibe el dict de `propietario_service.obtener_resumen_mensual_propietario`
+    (montos ya en float de borde) y lo vuelca a tablas con formato moneda
+    AR ($X.XXX,XX) sin operar en float internamente más que para formateo.
+    """
+    propietario = resumen.get("propietario") or {}
+    totales = resumen.get("totales") or {}
+    periodo = str(resumen.get("periodo") or "-")
+    cobros = resumen.get("cobros") or []
+    pendiente = resumen.get("canon_pendiente") or {}
+    detalle_pendiente = pendiente.get("detalle") or []
+    emision = date.today().strftime("%d/%m/%Y")
+
+    buffer = io.BytesIO()
+    documento = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        leftMargin=15 * mm,
+        rightMargin=15 * mm,
+        topMargin=18 * mm,
+        bottomMargin=20 * mm,
+        title=f"Liquidación {periodo} - {propietario.get('nombre_completo') or ''}",
+    )
+
+    estilos = getSampleStyleSheet()
+    marca = ParagraphStyle("MarcaRendicion", parent=estilos["Title"], fontSize=20, alignment=1)
+    titulo = ParagraphStyle("TituloRendicion", parent=estilos["Title"], fontSize=14, alignment=1)
+    centrado = ParagraphStyle("CentradoRendicion", parent=estilos["Normal"], fontSize=10, alignment=1)
+    normal = ParagraphStyle("NormalRendicion", parent=estilos["Normal"], fontSize=9, leading=13)
+    celda = ParagraphStyle("CeldaRendicion", parent=estilos["Normal"], fontSize=7, leading=9)
+    celda_cab = ParagraphStyle("CeldaCabRendicion", parent=estilos["Normal"], fontSize=7, leading=9, textColor="#ffffff")
+    seccion = ParagraphStyle("SeccionRendicion", parent=estilos["Heading2"], fontSize=11, leading=14)
+    pie = ParagraphStyle("PieRendicion", parent=estilos["Normal"], fontSize=8, leading=11, textColor="#6b7280", alignment=1)
+
+    def _parrafo(valor, estilo=celda, reemplazo="-"):
+        return Paragraph(_texto_plano(valor, reemplazo), estilo)
+
+    estilo_tabla = TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#065f46")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTSIZE", (0, 0), (-1, 0), 7),
+        ("FONTSIZE", (0, 1), (-1, -1), 7),
+        ("ALIGN", (0, 0), (-1, 0), "CENTER"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f1f5f9")]),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ("LEFTPADDING", (0, 0), (-1, -1), 4),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+    ])
+
+    elementos = [
+        Paragraph("RentaSimple", marca),
+        Paragraph("Liquidación Mensual de Recaudación", titulo),
+        Spacer(1, 2 * mm),
+        Paragraph(
+            f"Período: {_texto_plano(_periodo_legible(periodo))} ({_texto_plano(periodo)})"
+            f" &nbsp;&nbsp;|&nbsp;&nbsp; Fecha de emisión: {emision}",
+            centrado,
+        ),
+        Spacer(1, 5 * mm),
+        Paragraph("<b>Datos del Propietario</b>", seccion),
+        Paragraph(f"Nombre: {_texto_plano(propietario.get('nombre_completo'))}", normal),
+        Paragraph(
+            f"DNI/CUIT: {_texto_plano(propietario.get('dni_cuit'))}"
+            f" &nbsp;&nbsp;|&nbsp;&nbsp; Email: {_texto_plano(propietario.get('email'))}",
+            normal,
+        ),
+        Paragraph(
+            f"Teléfono: {_texto_plano(propietario.get('telefono'))}"
+            f" &nbsp;&nbsp;|&nbsp;&nbsp; CBU/Alias: {_texto_plano(propietario.get('cbu_alias'))}",
+            normal,
+        ),
+        Spacer(1, 5 * mm),
+        Paragraph("<b>Totales del período</b>", seccion),
+    ]
+
+    tabla_totales = Table([
+        ["Total Recaudado", "Base Neta", "Intereses por Mora", "Cánones Pendientes"],
+        [
+            _formato_moneda(totales.get("total_recaudado") or 0),
+            _formato_moneda(totales.get("total_base") or 0),
+            _formato_moneda(totales.get("total_mora") or 0),
+            _formato_moneda(pendiente.get("total_pendiente") or 0),
+        ],
+    ], colWidths=[42 * mm, 42 * mm, 42 * mm, 42 * mm])
+    tabla_totales.setStyle(estilo_tabla)
+    elementos += [
+        tabla_totales,
+        Paragraph(
+            f"Cantidad de cobros: {int(totales.get('cantidad_cobros') or 0)}"
+            f" &nbsp;&nbsp;|&nbsp;&nbsp; Propiedades: {int(totales.get('cantidad_propiedades') or 0)}"
+            f" &nbsp;&nbsp;|&nbsp;&nbsp; Contratos: {int(totales.get('cantidad_contratos') or 0)}",
+            normal,
+        ),
+        Spacer(1, 5 * mm),
+        Paragraph("<b>Cobros Efectivizados</b>", seccion),
+    ]
+
+    if cobros:
+        filas_cobros = [[
+            _parrafo("Fecha", celda_cab), _parrafo("Inmueble", celda_cab),
+            _parrafo("Inquilino", celda_cab), _parrafo("Concepto", celda_cab),
+            _parrafo("Medio", celda_cab), _parrafo("Base", celda_cab),
+            _parrafo("Mora", celda_cab), _parrafo("Total", celda_cab),
+        ]]
+        for cobro in cobros:
+            filas_cobros.append([
+                _parrafo(_fecha_legible(cobro.get("fecha_pago"))),
+                _parrafo(cobro.get("propiedad_direccion")),
+                _parrafo(cobro.get("inquilino_nombre")),
+                _parrafo(cobro.get("concepto")),
+                _parrafo(cobro.get("medio_pago")),
+                _parrafo(_formato_moneda(cobro.get("base") or 0)),
+                _parrafo(_formato_moneda(cobro.get("interes_mora") or 0)),
+                _parrafo(_formato_moneda(cobro.get("monto_total") or 0)),
+            ])
+        tabla_cobros = Table(
+            filas_cobros,
+            colWidths=[20 * mm, 38 * mm, 30 * mm, 20 * mm, 22 * mm, 22 * mm, 22 * mm, 22 * mm],
+            repeatRows=1,
+        )
+        tabla_cobros.setStyle(estilo_tabla)
+        elementos.append(tabla_cobros)
+    else:
+        elementos.append(Paragraph("Sin cobros registrados en el período.", normal))
+
+    elementos += [Spacer(1, 5 * mm), Paragraph("<b>Cánones Pendientes</b>", seccion)]
+    if detalle_pendiente:
+        filas_pend = [[
+            _parrafo("Inmueble", celda_cab), _parrafo("Inquilino", celda_cab),
+            _parrafo("Vencimiento", celda_cab), _parrafo("Saldo Pendiente", celda_cab),
+        ]]
+        for item in detalle_pendiente:
+            filas_pend.append([
+                _parrafo(item.get("propiedad_direccion")),
+                _parrafo(item.get("inquilino_nombre")),
+                _parrafo(_fecha_legible(item.get("fecha_vencimiento"))),
+                _parrafo(_formato_moneda(item.get("saldo_pendiente") or 0)),
+            ])
+        tabla_pend = Table(
+            filas_pend,
+            colWidths=[62 * mm, 52 * mm, 30 * mm, 36 * mm],
+            repeatRows=1,
+        )
+        tabla_pend.setStyle(estilo_tabla)
+        elementos.append(tabla_pend)
+    else:
+        elementos.append(Paragraph("Sin saldos pendientes en el período.", normal))
+
+    def _pie_pagina(canvas, _doc):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 8)
+        canvas.setFillColor(colors.HexColor("#6b7280"))
+        canvas.drawCentredString(
+            A4[0] / 2, 12 * mm,
+            "Documento generado por RentaSimple - Sistema de Gestión Inmobiliaria",
+        )
+        canvas.restoreState()
+
+    documento.build(elementos, onFirstPage=_pie_pagina, onLaterPages=_pie_pagina)
     buffer.seek(0)
     return buffer

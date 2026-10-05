@@ -40,3 +40,20 @@ export const getResumenPropietario = async (id, { mes, anio }) => {
   });
   return response.data.data;
 };
+
+// Descarga la liquidación mensual en PDF y la guarda en el navegador
+export const descargarPdfResumen = async (id, { mes, anio }) => {
+  const response = await api.get(`/propietarios/${id}/resumen/pdf`, {
+    params: { mes, anio },
+    responseType: 'blob',
+  });
+  const blob = new Blob([response.data], { type: 'application/pdf' });
+  const url = URL.createObjectURL(blob);
+  const enlace = document.createElement('a');
+  enlace.href = url;
+  enlace.download = `rendicion_${id}_${anio}_${String(mes).padStart(2, '0')}.pdf`;
+  document.body.appendChild(enlace);
+  enlace.click();
+  enlace.remove();
+  URL.revokeObjectURL(url);
+};

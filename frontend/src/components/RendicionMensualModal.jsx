@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Download, Printer, X } from 'lucide-react';
-import { getResumenPropietario } from '../api/propietarioService';
+import { Download, FileText, Printer, X } from 'lucide-react';
+import { descargarPdfResumen, getResumenPropietario } from '../api/propietarioService';
 import { formatCurrency } from '../utils/formatters.js';
 
 const MESES = [
@@ -29,6 +29,8 @@ export default function RendicionMensualModal({ abierto, propietario, onCerrar }
   const [resumen, setResumen] = useState(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState(null);
+  const [descargandoPdf, setDescargandoPdf] = useState(false);
+  const [errorPdf, setErrorPdf] = useState(null);
 
   useEffect(() => {
     if (abierto) {
@@ -37,6 +39,7 @@ export default function RendicionMensualModal({ abierto, propietario, onCerrar }
       setAnio(ahora.getFullYear());
       setResumen(null);
       setError(null);
+      setErrorPdf(null);
     }
   }, [abierto, propietario?.id]);
 
@@ -89,6 +92,20 @@ export default function RendicionMensualModal({ abierto, propietario, onCerrar }
     enlace.click();
     enlace.remove();
     URL.revokeObjectURL(url);
+  };
+
+  const descargarPdf = async () => {
+    if (!propietario?.id || descargandoPdf) return;
+    try {
+      setDescargandoPdf(true);
+      setErrorPdf(null);
+      await descargarPdfResumen(propietario.id, { mes, anio });
+    } catch (err) {
+      console.error('Error al descargar PDF:', err);
+      setErrorPdf(err.response?.data?.error || 'No se pudo generar el PDF. Intentá de nuevo.');
+    } finally {
+      setDescargandoPdf(false);
+    }
   };
 
   if (!abierto) return null;
@@ -154,6 +171,15 @@ export default function RendicionMensualModal({ abierto, propietario, onCerrar }
           <div className="ml-auto flex gap-2">
             <button
               type="button"
+              onClick={descargarPdf}
+              disabled={!propietario?.id || descargandoPdf}
+              title="Descargar liquidación en PDF"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
+            >
+              <FileText size={16} /> {descargandoPdf ? 'Generando PDF...' : 'Descargar PDF'}
+            </button>
+            <button
+              type="button"
               onClick={() => window.print()}
               disabled={!resumen}
               title="Imprimir rendición"
@@ -174,6 +200,7 @@ export default function RendicionMensualModal({ abierto, propietario, onCerrar }
         </div>
 
         <div className="overflow-y-auto p-6">
+          {errorPdf && <p role="alert" className="mb-2 text-sm text-rose-400">{errorPdf}</p>}
           {error && <p role="alert" className="text-sm text-rose-400">{error}</p>}
           {!error && cargando && <p>Cargando rendición...</p>}
           {!error && !cargando && resumen && (
