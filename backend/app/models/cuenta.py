@@ -30,6 +30,9 @@ class Cuenta(db.Model):
     propiedades = db.relationship(
         "Propiedad", back_populates="cuenta", lazy="select", cascade="all, delete-orphan"
     )
+    propietarios = db.relationship(
+        "Propietario", back_populates="cuenta", lazy="select", cascade="all, delete-orphan"
+    )
     inquilinos = db.relationship(
         "Inquilino", back_populates="cuenta", lazy="select", cascade="all, delete-orphan"
     )

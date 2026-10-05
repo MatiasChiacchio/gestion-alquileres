@@ -1,0 +1,271 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Edit, ReceiptText, Search, X } from 'lucide-react';
+import {
+  createPropietario,
+  deletePropietario,
+  getPropietarios,
+  updatePropietario,
+} from '../api/propietarioService';
+import ConfirmModal from '../components/ConfirmModal.jsx';
+import ModalAlerta from '../components/ModalAlerta.jsx';
+import PropietarioModal, { valoresInicialesPropietario } from '../components/PropietarioModal.jsx';
+import RendicionMensualModal from '../components/RendicionMensualModal.jsx';
+import BotonEliminar from '../components/ui/BotonEliminar.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
+
+export default function PropietariosPage() {
+  const { isAdmin } = useAuth();
+  const [propietarios, setPropietarios] = useState([]);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState(null);
+  const [alerta, setAlerta] = useState(null);
+  const [busqueda, setBusqueda] = useState('');
+
+  const [modalAbierto, setModalAbierto] = useState(false);
+  const [formulario, setFormulario] = useState(valoresInicialesPropietario);
+  const [guardando, setGuardando] = useState(false);
+  const [errorFormulario, setErrorFormulario] = useState(null);
+
+  const [enEdicion, setEnEdicion] = useState(null);
+  const [aEliminar, setAEliminar] = useState(null);
+  const [eliminandoId, setEliminandoId] = useState(null);
+  const [rendicionDe, setRendicionDe] = useState(null);
+
+  const cargar = async () => {
+    try {
+      setCargando(true);
+      setError(null);
+      const datos = await getPropietarios();
+      setPropietarios(Array.isArray(datos) ? datos : []);
+    } catch (err) {
+      console.error('Error al traer propietarios:', err);
+      setError('No se pudieron cargar los propietarios. Verificá que el backend esté corriendo.');
+    } finally {
+      setCargando(false);
+    }
+  };
+
+  useEffect(() => {
+    cargar();
+  }, []);
+
+  const filtrados = useMemo(() => {
+    const termino = busqueda.trim().toLowerCase();
+    if (!termino) return propietarios;
+    return propietarios.filter((p) =>
+      [p.nombre_completo, p.dni_cuit, p.email, p.telefono, p.cbu_alias]
+        .some((campo) => String(campo ?? '').toLowerCase().includes(termino)),
+    );
+  }, [propietarios, busqueda]);
+
+  const abrirCrear = () => {
+    setEnEdicion(null);
+    setFormulario({ ...valoresInicialesPropietario });
+    setErrorFormulario(null);
+    setModalAbierto(true);
+  };
+
+  const abrirEdicion = (propietario) => {
+    setEnEdicion(propietario);
+    setFormulario({
+      nombre_completo: propietario.nombre_completo ?? '',
+      dni_cuit: propietario.dni_cuit ?? '',
+      email: propietario.email ?? '',
+      telefono: propietario.telefono ?? '',
+      cbu_alias: propietario.cbu_alias ?? '',
+      notas: propietario.notas ?? '',
+    });
+    setErrorFormulario(null);
+    setModalAbierto(true);
+  };
+
+  const normalizarEnvio = (datos) => ({
+    nombre_completo: String(datos.nombre_completo ?? '').trim(),
+    dni_cuit: String(datos.dni_cuit ?? '').trim() || null,
+    email: String(datos.email ?? '').trim() || null,
+    telefono: String(datos.telefono ?? '').trim() || null,
+    cbu_alias: String(datos.cbu_alias ?? '').trim() || null,
+    notas: String(datos.notas ?? '').trim() || null,
+  });
+
+  const guardar = async () => {
+    try {
+      setGuardando(true);
+      setErrorFormulario(null);
+      if (enEdicion) {
+        await updatePropietario(enEdicion.id, normalizarEnvio(formulario));
+      } else {
+        await createPropietario(normalizarEnvio(formulario));
+      }
+      setModalAbierto(false);
+      setEnEdicion(null);
+      await cargar();
+    } catch (err) {
+      console.error('Error al guardar propietario:', err);
+      setErrorFormulario(err.response?.data?.error || 'No se pudo guardar el propietario.');
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  const confirmarEliminar = async () => {
+    if (!aEliminar) return;
+    try {
+      setEliminandoId(aEliminar.id);
+      await deletePropietario(aEliminar.id);
+      setAEliminar(null);
+      await cargar();
+    } catch (err) {
+      console.error('Error al eliminar propietario:', err);
+      const mensaje = err.response?.data?.error || 'No se pudo eliminar el propietario.';
+      setAEliminar(null);
+      setAlerta({ titulo: 'No se puede eliminar el propietario', mensaje });
+    } finally {
+      setEliminandoId(null);
+    }
+  };
+
+  return (
+    <div className="w-full max-w-none px-4 py-6 sm:px-6 lg:px-8" style={{ fontFamily: 'sans-serif' }}>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-100">Propietarios</h1>
+        <button
+          type="button"
+          onClick={abrirCrear}
+          className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500"
+        >
+          Nuevo Propietario
+        </button>
+      </div>
+
+      <div className="mt-5">
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          <div className="relative min-w-52 flex-1">
+            <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+            <input
+              type="text"
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              placeholder="Buscar por nombre, documento, email o teléfono..."
+              aria-label="Buscar propietarios"
+              className="w-full rounded-xl border border-slate-800 bg-slate-950/60 py-2 pl-10 pr-4 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50"
+            />
+          </div>
+          {busqueda.trim() !== '' && (
+            <button
+              type="button"
+              onClick={() => setBusqueda('')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80"
+            >
+              <X size={16} /> Limpiar
+            </button>
+          )}
+        </div>
+
+        {!cargando && !error && propietarios.length > 0 && (
+          <p className="mb-3 text-sm text-slate-400">
+            Mostrando {filtrados.length} de {propietarios.length} propietarios
+          </p>
+        )}
+        {cargando && <p>Cargando propietarios...</p>}
+        {!cargando && error && <p role="alert" className="text-sm text-rose-400">{error}</p>}
+        {!cargando && !error && propietarios.length === 0 && <p>No hay propietarios registrados.</p>}
+
+        {!cargando && !error && filtrados.length > 0 && (
+          <div className="hidden w-full overflow-x-auto rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md md:block">
+            <table className="w-full divide-y divide-slate-800/40 text-sm">
+              <thead className="bg-slate-950/40">
+                <tr className="divide-x divide-slate-700/40">
+                  <th scope="col" className="min-w-[220px] px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">Propietario</th>
+                  <th scope="col" className="w-36 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">DNI/CUIT</th>
+                  <th scope="col" className="w-44 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">Contacto</th>
+                  <th scope="col" className="w-28 px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-400">Propiedades</th>
+                  <th scope="col" className="w-52 px-4 py-3 pr-6 text-right text-xs font-semibold uppercase tracking-wider text-slate-400">Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtrados.map((p) => (
+                  <tr key={p.id} className="border-b border-slate-800/70 last:border-b-0 transition-colors hover:bg-slate-800/30">
+                    <td className="px-4 py-3">
+                      <p className="font-semibold text-slate-100">{p.nombre_completo}</p>
+                      <p className="text-xs text-slate-400">ID #{p.id}{p.email ? ` · ${p.email}` : ''}</p>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 tabular-nums text-slate-300">{p.dni_cuit ?? '—'}</td>
+                    <td className="px-4 py-3 text-slate-300">{p.telefono ?? '—'}</td>
+                    <td className="whitespace-nowrap px-4 py-3 text-center text-slate-300">{p.cantidad_propiedades ?? '—'}</td>
+                    <td className="whitespace-nowrap px-4 py-3 pr-6">
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setRendicionDe(p)}
+                          title="Rendición mensual"
+                          aria-label={`Rendición mensual de ${p.nombre_completo}`}
+                          className="rounded-lg p-1.5 text-emerald-400 transition-colors hover:bg-slate-800/60"
+                        >
+                          <ReceiptText size={16} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => abrirEdicion(p)}
+                          title="Editar"
+                          aria-label={`Editar ${p.nombre_completo}`}
+                          className="rounded-lg p-1.5 text-slate-300 transition-colors hover:bg-slate-800/60 hover:text-slate-100"
+                        >
+                          <Edit size={16} />
+                        </button>
+                        {isAdmin && (
+                          <BotonEliminar
+                            onClick={() => setAEliminar(p)}
+                            deshabilitado={eliminandoId === p.id}
+                            titulo="Eliminar"
+                            etiquetaAria={`Eliminar ${p.nombre_completo}`}
+                          />
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <PropietarioModal
+        abierto={modalAbierto}
+        titulo={enEdicion ? `Editar propietario #${enEdicion.id}` : 'Nuevo propietario'}
+        valores={formulario}
+        guardando={guardando}
+        error={errorFormulario}
+        onCambiar={setFormulario}
+        onGuardar={guardar}
+        onCerrar={() => { if (!guardando) { setModalAbierto(false); setEnEdicion(null); } }}
+      />
+
+      <RendicionMensualModal
+        abierto={!!rendicionDe}
+        propietario={rendicionDe}
+        onCerrar={() => setRendicionDe(null)}
+      />
+
+      <ConfirmModal
+        isOpen={!!aEliminar}
+        title="Eliminar propietario"
+        message={aEliminar ? `¿Eliminar al propietario "${aEliminar.nombre_completo}"? Solo es posible si no tiene propiedades asignadas.` : ''}
+        confirmText="Eliminar"
+        cancelText="Cancelar"
+        variant="danger"
+        loading={aEliminar ? eliminandoId === aEliminar.id : false}
+        onConfirm={confirmarEliminar}
+        onClose={() => { if (!eliminandoId) setAEliminar(null); }}
+      />
+
+      <ModalAlerta
+        isOpen={!!alerta}
+        titulo={alerta?.titulo}
+        mensaje={alerta?.mensaje}
+        onClose={() => setAlerta(null)}
+      />
+    </div>
+  );
+}

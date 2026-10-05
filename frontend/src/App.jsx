@@ -15,6 +15,7 @@ const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 const PagosHistorialPage = lazy(() => import('./pages/PagosHistorialPage'));
 const PagosPage = lazy(() => import('./pages/PagosPage'));
 const PropiedadesPage = lazy(() => import('./pages/PropiedadesPage'));
+const PropietariosPage = lazy(() => import('./pages/PropietariosPage'));
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'));
 const UsuariosPage = lazy(() => import('./pages/UsuariosPage'));
 
@@ -65,6 +66,7 @@ function App() {
               <Route index element={<DashboardPage />} />
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/propiedades" element={<PropiedadesPage />} />
+              <Route path="/propietarios" element={<PropietariosPage />} />
               <Route path="/inquilinos" element={<InquilinosPage />} />
               <Route path="/contratos" element={<ContratosPage />} />
               <Route path="/pagos/historial" element={<PagosHistorialPage />} />

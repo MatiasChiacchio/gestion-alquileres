@@ -135,7 +135,35 @@ def _validar_datos(datos: dict, es_actualizacion: bool = False) -> dict:
     if "expensas" in datos:
         normalizados["expensas"] = _convertir_expensas(datos.get("expensas"))
 
+    # Beneficiario del inmueble: entero existente o None (sin asignar).
+    # La pertenencia a la misma cuenta se verifica en crear/actualizar,
+    # donde se conoce el tenant efectivo.
+    if "propietario_id" in datos:
+        bruto = datos.get("propietario_id")
+        if bruto is None or (isinstance(bruto, str) and not bruto.strip()):
+            normalizados["propietario_id"] = None
+        else:
+            try:
+                normalizados["propietario_id"] = int(bruto)
+            except (TypeError, ValueError):
+                raise ValueError("El propietario es inválido.")
+
     return normalizados
+
+
+def _exigir_propietario_misma_cuenta(propietario_id, cuenta_id: int) -> None:
+    """Lanza ValueError si el propietario no existe o es de otra cuenta."""
+    if propietario_id is None:
+        return
+    from app.models.propietario import Propietario
+
+    propietario = Propietario.query.filter_by(
+        id=int(propietario_id), cuenta_id=int(cuenta_id)
+    ).first()
+    if propietario is None:
+        raise ValueError(
+            f"Propietario con id {propietario_id} no encontrado en su cuenta."
+        )
 
 
 def _resolver_cuenta_creacion(cuenta_id) -> int:
@@ -208,6 +236,9 @@ def crear_propiedad(datos: dict, cuenta_id: int | None = None) -> Propiedad:
         normalizados.get("piso"),
         normalizados.get("numero_depto"),
     )
+    _exigir_propietario_misma_cuenta(
+        normalizados.get("propietario_id"), cuenta_resuelta
+    )
     propiedad = Propiedad(
         cuenta_id=cuenta_resuelta,
         provincia=normalizados["provincia"],
@@ -220,6 +251,7 @@ def crear_propiedad(datos: dict, cuenta_id: int | None = None) -> Propiedad:
         numero_depto=normalizados.get("numero_depto"),
         torre=normalizados.get("torre"),
         expensas=normalizados.get("expensas"),
+        propietario_id=normalizados.get("propietario_id"),
     )
     try:
         db.session.add(propiedad)
@@ -253,6 +285,11 @@ def actualizar_propiedad(propiedad_id: int, datos: dict, cuenta_id: int | None =
     )
     if not normalizados:
         raise ValueError("No hay campos válidos para actualizar.")
+    if "propietario_id" in normalizados:
+        _exigir_propietario_misma_cuenta(
+            normalizados.get("propietario_id"),
+            cuenta_id if cuenta_id is not None else propiedad.cuenta_id,
+        )
     # Impedir marcar como disponible una propiedad con contrato activo.
     if normalizados.get("estado") == "disponible":
         consulta_activo = Contrato.query.filter_by(propiedad_id=propiedad.id, estado="activo")
@@ -332,11 +369,43 @@ def asegurar_esquema_propiedades() -> None:
         "cuenta_id": "ADD COLUMN cuenta_id INTEGER DEFAULT 1"
         if es_sqlite
         else "ADD COLUMN cuenta_id INT NOT NULL DEFAULT 1",
+        "propietario_id": "ADD COLUMN propietario_id INTEGER NULL"
+        if es_sqlite
+        else "ADD COLUMN propietario_id INT NULL",
     }
     for columna, clausula in agregados.items():
         if columna not in existentes:
             db.session.execute(text(f"ALTER TABLE propiedades {clausula}"))
     db.session.commit()
+    if not es_sqlite:
+        # Índice y FK hacia propietarios (idempotente por nombre).
+        try:
+            existentes_idx = [i["name"] for i in inspector.get_indexes("propiedades")]
+        except Exception:
+            existentes_idx = []
+        if "ix_propiedades_propietario_id" not in existentes_idx:
+            try:
+                db.session.execute(
+                    text("CREATE INDEX ix_propiedades_propietario_id ON propiedades (propietario_id)")
+                )
+                db.session.commit()
+            except Exception:
+                db.session.rollback()
+        try:
+            claves = [f["name"] for f in inspector.get_foreign_keys("propiedades")]
+        except Exception:
+            claves = []
+        if "fk_propiedades_propietario" not in claves:
+            try:
+                db.session.execute(
+                    text(
+                        "ALTER TABLE propiedades ADD CONSTRAINT fk_propiedades_propietario "
+                        "FOREIGN KEY (propietario_id) REFERENCES propietarios (id) ON DELETE SET NULL"
+                    )
+                )
+                db.session.commit()
+            except Exception:
+                db.session.rollback()
     try:
         db.session.execute(text("UPDATE propiedades SET cuenta_id = 1 WHERE cuenta_id IS NULL"))
         db.session.commit()

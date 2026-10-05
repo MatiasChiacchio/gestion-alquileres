@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { Building2, Users, FileText, Banknote, LayoutDashboard, LogOut, Menu, ShieldCheck, X } from 'lucide-react';
+import { Building2, Users, FileText, Banknote, LayoutDashboard, LogOut, Menu, ShieldCheck, X, KeyRound } from 'lucide-react';
 import ConfirmModal from './ConfirmModal.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
 const enlaces = [
   { ruta: '/', etiqueta: 'Panel', icono: LayoutDashboard },
   { ruta: '/propiedades', etiqueta: 'Propiedades', icono: Building2 },
+  { ruta: '/propietarios', etiqueta: 'Propietarios', icono: KeyRound },
   { ruta: '/inquilinos', etiqueta: 'Inquilinos', icono: Users },
   { ruta: '/contratos', etiqueta: 'Contratos', icono: FileText },
   { ruta: '/pagos', etiqueta: 'Cobros', icono: Banknote },

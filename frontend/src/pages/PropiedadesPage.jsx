@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Edit, MapPin, Search, X } from 'lucide-react';
 import { createPropiedad, deletePropiedad, getPropiedades, updatePropiedad } from '../api/propiedadService';
+import { getPropietarios } from '../api/propietarioService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import BadgeEstado from '../components/ui/BadgeEstado.jsx';
 import BotonEliminar from '../components/ui/BotonEliminar.jsx';
@@ -22,7 +23,7 @@ import {
   valoresDeptoVacios,
 } from '../utils/propiedades.js';
 
-const valoresIniciales = { provincia: '', localidad: '', direccion: '', tipo: '', precio_base: '', ...valoresDeptoVacios };
+const valoresIniciales = { provincia: '', localidad: '', direccion: '', tipo: '', precio_base: '', propietario_id: '', ...valoresDeptoVacios };
 const ESTADOS = ['disponible', 'alquilada', 'mantenimiento'];
 
 const filtrarPrecioPositivo = filtrarMontoPropiedad;
@@ -78,7 +79,7 @@ export default function PropiedadesPage() {
 
   // Estado para edición en modal
   const [propiedadEnEdicion, setPropiedadEnEdicion] = useState(null);
-  const [formEdicion, setFormEdicion] = useState({ provincia: '', localidad: '', direccion: '', tipo: '', precio_base: '', estado: 'disponible', ...valoresDeptoVacios });
+  const [formEdicion, setFormEdicion] = useState({ provincia: '', localidad: '', direccion: '', tipo: '', precio_base: '', estado: 'disponible', propietario_id: '', ...valoresDeptoVacios });
   const [guardandoEdicion, setGuardandoEdicion] = useState(false);
   const [errorEdicion, setErrorEdicion] = useState(null);
   const [erroresEdicion, setErroresEdicion] = useState({});
@@ -89,6 +90,17 @@ export default function PropiedadesPage() {
   const [filtroTexto, setFiltroTexto] = useState('');
   const [filtroTipo, setFiltroTipo] = useState('todos');
   const [filtroEstado, setFiltroEstado] = useState('todos');
+  const [propietarios, setPropietarios] = useState([]);
+  const propietarioPorId = useMemo(
+    () => Object.fromEntries((propietarios ?? []).filter(Boolean).map((p) => [p.id, p])),
+    [propietarios],
+  );
+  const nombrePropietario = (propiedad) => {
+    if (!propiedad) return null;
+    if (propiedad.propietario_nombre) return propiedad.propietario_nombre;
+    const candidato = propiedad.propietario_id != null ? propietarioPorId[propiedad.propietario_id] : null;
+    return candidato?.nombre_completo ?? null;
+  };
 
   const propiedadesFiltradas = useMemo(() => {
     const texto = filtroTexto.trim().toLowerCase();
@@ -154,8 +166,12 @@ export default function PropiedadesPage() {
     try {
       setCargando(true);
       setError(null);
-      const datos = await getPropiedades();
+      const [datos, datosPropietarios] = await Promise.all([
+        getPropiedades(),
+        getPropietarios().catch(() => []),
+      ]);
       setPropiedades(Array.isArray(datos) ? datos : []);
+      setPropietarios(Array.isArray(datosPropietarios) ? datosPropietarios : []);
     } catch (err) {
       console.error('Error al traer propiedades:', err);
       setError('No se pudieron cargar las propiedades. Verificá que el backend esté corriendo en http://127.0.0.1:5000.');
@@ -219,6 +235,7 @@ export default function PropiedadesPage() {
     formulario.direccion.trim() !== '' ||
     formulario.tipo !== '' ||
     String(formulario.precio_base) !== '' ||
+    String(formulario.propietario_id ?? '') !== '' ||
     String(formulario.piso ?? '').trim() !== '' ||
     String(formulario.numero_depto ?? '').trim() !== '' ||
     String(formulario.torre ?? '').trim() !== '' ||
@@ -231,6 +248,7 @@ export default function PropiedadesPage() {
       (formEdicion.tipo ?? '') !== (propiedadEnEdicion.tipo ?? '') ||
       String(formEdicion.precio_base ?? '') !== String(propiedadEnEdicion.precio_base ?? '') ||
       formEdicion.estado !== (propiedadEnEdicion.estado ?? 'disponible') ||
+      String(formEdicion.propietario_id ?? '') !== String(propiedadEnEdicion.propietario_id ?? '') ||
       String(formEdicion.piso ?? '') !== String(propiedadEnEdicion.piso ?? '') ||
       String(formEdicion.numero_depto ?? '') !== String(propiedadEnEdicion.numero_depto ?? '') ||
       String(formEdicion.torre ?? '') !== String(propiedadEnEdicion.torre ?? '') ||
@@ -270,6 +288,7 @@ export default function PropiedadesPage() {
         direccion: formulario.direccion.trim(),
         tipo: formulario.tipo,
         precio_base: formulario.precio_base,
+        propietario_id: String(formulario.propietario_id ?? '').trim() === '' ? null : Number(formulario.propietario_id),
         // Solo se envían datos de unidad si es departamento.
         piso: esDepto ? String(formulario.piso ?? '').trim() : null,
         numero_depto: esDepto ? String(formulario.numero_depto ?? '').trim() : null,
@@ -296,6 +315,7 @@ export default function PropiedadesPage() {
       tipo: propiedad.tipo ?? '',
       precio_base: propiedad.precio_base ?? '',
       estado: propiedad.estado ?? 'disponible',
+      propietario_id: propiedad.propietario_id ?? '',
       piso: propiedad.piso ?? '',
       numero_depto: propiedad.numero_depto ?? '',
       torre: propiedad.torre ?? '',
@@ -340,6 +360,7 @@ export default function PropiedadesPage() {
         tipo: formEdicion.tipo || null,
         precio_base: formEdicion.precio_base,
         estado: formEdicion.estado,
+        propietario_id: String(formEdicion.propietario_id ?? '').trim() === '' ? null : Number(formEdicion.propietario_id),
         // Al salir de departamento se envían nulls para limpiar la unidad.
         piso: esDepto ? String(formEdicion.piso ?? '').trim() || null : null,
         numero_depto: esDepto ? String(formEdicion.numero_depto ?? '').trim() || null : null,
@@ -455,6 +476,19 @@ export default function PropiedadesPage() {
               <option value="Local Comercial">Local Comercial</option>
             </select>
             {errores.tipo && <p className="mt-1 text-xs text-rose-400">{errores.tipo}</p>}
+          </label>
+          <label>
+            Propietario (opcional)
+            <select
+              value={formulario.propietario_id ?? ''}
+              onChange={actualizarCampo('propietario_id')}
+              className={claseCampoPropiedad(false)}
+            >
+              <option value="">Sin asignar</option>
+              {propietarios.map((p) => (
+                <option key={p.id} value={p.id}>{p.nombre_completo}</option>
+              ))}
+            </select>
           </label>
           {esDepartamento(formulario.tipo) && (
             <fieldset className="grid gap-3 rounded-xl border border-emerald-800/60 bg-emerald-950/30 p-4">
@@ -615,6 +649,7 @@ export default function PropiedadesPage() {
                   <tr className="divide-x divide-slate-700/40">
                     <th scope="col" className="min-w-[240px] px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">Dirección</th>
                     <th scope="col" className="w-36 px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-400">Tipo</th>
+                    <th scope="col" className="w-44 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">Propietario</th>
                     <th scope="col" className="w-36 px-4 py-3 pr-6 text-right text-xs font-semibold uppercase tracking-wider text-slate-400">Precio base</th>
                     <th scope="col" className="w-40 px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-400">Estado</th>
                     <th scope="col" className="w-44 px-4 py-3 pr-6 text-right text-xs font-semibold uppercase tracking-wider text-slate-400">Acciones</th>
@@ -635,6 +670,9 @@ export default function PropiedadesPage() {
                         ) : (
                           <span className="text-xs text-slate-500">—</span>
                         )}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-slate-300">
+                        {nombrePropietario(propiedad) ?? <span className="text-xs text-slate-500">Sin asignar</span>}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 pr-6 text-right font-bold tabular-nums text-slate-100">
                         <p className="m-0">{formatCurrency(propiedad.precio_base)}</p>
@@ -667,6 +705,9 @@ export default function PropiedadesPage() {
                       <p className="font-semibold text-slate-100">{formatearDireccionCompleta(propiedad)}</p>
                       <p className="text-xs text-slate-400">
                         {[propiedad.tipo, `ID #${propiedad.id}`].filter(Boolean).join(' · ')}
+                      </p>
+                      <p className="text-xs text-slate-400">
+                        Propietario: {nombrePropietario(propiedad) ?? 'Sin asignar'}
                       </p>
                     </div>
                     {insigniaEstadoPropiedad(propiedad.estado)}
@@ -769,6 +810,19 @@ export default function PropiedadesPage() {
                 <option value="Local Comercial">Local Comercial</option>
               </select>
               {erroresEdicion.tipo && <p className="mt-1 text-xs text-rose-400">{erroresEdicion.tipo}</p>}
+            </label>
+            <label>
+              Propietario (opcional)
+              <select
+                value={formEdicion.propietario_id ?? ''}
+                onChange={actualizarCampoEdicion('propietario_id')}
+                className={claseCampoPropiedad(false)}
+              >
+                <option value="">Sin asignar</option>
+                {propietarios.map((p) => (
+                  <option key={p.id} value={p.id}>{p.nombre_completo}</option>
+                ))}
+              </select>
             </label>
             {esDepartamento(formEdicion.tipo) && (
               <fieldset className="grid gap-3 rounded-xl border border-emerald-800/60 bg-emerald-950/30 p-4">

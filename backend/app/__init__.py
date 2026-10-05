@@ -82,10 +82,12 @@ def create_app(config_class=Config):
             auth_service.asegurar_esquema_cuentas()
             auth_service.asegurar_usuario_inicial()
             from app.services import contrato_service, pago_service, propiedad_service
+            from app.services import propietario_service
 
             contrato_service.asegurar_esquema_contratos()
             pago_service.asegurar_esquema_pagos()
             propiedad_service.asegurar_esquema_propiedades()
+            propietario_service.asegurar_esquema_propietarios()
             # Backfill final por si alguna tabla histórica aún tiene NULL.
             auth_service.asegurar_esquema_cuentas()
         except Exception as exc:

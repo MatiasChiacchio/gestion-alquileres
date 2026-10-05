@@ -16,6 +16,14 @@ class Propiedad(db.Model):
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
     cuenta_id = db.Column(db.Integer, db.ForeignKey("cuentas.id"), nullable=False)
+    # Beneficiario del inmueble dentro de la cuenta. Nullable para no romper
+    # filas históricas (propiedades sin asignar) ni altas sin propietario.
+    propietario_id = db.Column(
+        db.Integer,
+        db.ForeignKey("propietarios.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     # Ubicación jerárquica: obligatorias por validación en altas nuevas;
     # NULLABLE para no romper filas históricas previas a esta columna.
     provincia = db.Column(db.String(100), nullable=True)
@@ -35,6 +43,10 @@ class Propiedad(db.Model):
     contratos = db.relationship("Contrato", back_populates="propiedad", lazy="select")
     # Tenant propietario: aislamiento estricto por cuenta.
     cuenta = db.relationship("Cuenta", back_populates="propiedades", lazy="select")
+    # Beneficiario del inmueble (nullable: "sin asignar").
+    propietario = db.relationship(
+        "Propietario", back_populates="propiedades", lazy="select", passive_deletes=True
+    )
 
     def __repr__(self) -> str:
         """Representación legible de la propiedad."""
@@ -51,6 +63,12 @@ class Propiedad(db.Model):
         return {
             "id": self.id,
             "cuenta_id": self.cuenta_id,
+            "propietario_id": self.propietario_id,
+            "propietario_nombre": (
+                getattr(self.propietario, "nombre_completo", None)
+                if getattr(self, "propietario", None) is not None
+                else None
+            ),
             "provincia": self.provincia,
             "localidad": self.localidad,
             "direccion": self.direccion,
