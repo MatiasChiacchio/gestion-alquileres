@@ -20,7 +20,7 @@
 -- ESTE ARCHIVO: solo diagnóstico (PASO 0, lectura) + renumerado opcional
 -- (PASO 2, comentado). No incluye rebases: en TiDB no tienen efecto.
 --
--- Uso: mysql -u <usuario> -p gestion_alquileres_db < saneamiento_autoincrement.sql
+-- Uso: mysql -u <usuario> -p gestion_alquileres_db < db/saneamiento_autoincrement.sql
 -- ============================================================================
 
 -- ============================ PASO 0: DIAGNÓSTICO ===========================

@@ -122,7 +122,7 @@ import secrets
 print(secrets.token_hex(32))
 ```
 
-Completar el `.env` (ver sección 4), aplicar las migraciones `backend/migracion_*.sql` una sola vez y arrancar:
+Completar el `.env` (ver sección 4), aplicar las migraciones `backend/db/migracion_*.sql` una sola vez y arrancar:
 
 ```bash
 python run.py

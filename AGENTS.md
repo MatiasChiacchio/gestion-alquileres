@@ -23,7 +23,7 @@
   - Tareas programadas: `backend/app/commands.py` (`flask procesar-vencimientos-contratos --dias 30`, apto para Cron Jobs).
 - **Base de Datos:** Producción en **TiDB Serverless v8.5.3** (compatible MySQL); desarrollo local en MariaDB (`gestion_alquileres_db`) motor **InnoDB** (`utf8mb4_unicode_ci`).
   - Tablas: `usuarios`, `propiedades`, `inquilinos`, `contratos`, `pagos`.
-  - Saneamiento idempotente de `AUTO_ID_CACHE`: `backend/saneamiento_auto_id_cache.py` (diagnóstico / `--aplicar` / `--eliminar-respaldos`) + `backend/saneamiento_autoincrement.sql`. Prohibido renumerar ids (rompe comprobantes emitidos).
+  - Saneamiento idempotente de `AUTO_ID_CACHE`: `backend/saneamiento_auto_id_cache.py` (diagnóstico / `--aplicar` / `--eliminar-respaldos`) + `backend/db/saneamiento_autoincrement.sql`. Prohibido renumerar ids (rompe comprobantes emitidos).
 - **Frontend:** React 18+ (Vite) + React Router + Tailwind CSS + Lucide React.
   - Vistas operativas: Dashboard, Propiedades, Inquilinos, Contratos, Pagos (mes corriente) e Historial de Pagos (`/pagos/historial`).
 
