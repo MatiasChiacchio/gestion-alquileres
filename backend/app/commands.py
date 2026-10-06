@@ -71,6 +71,22 @@ def registrar_comandos(app) -> None:
             f"Cuenta id={cuenta.id}, admin={correo_limpio}."
         )
 
+    @app.cli.command("cargar-ipc-semilla")
+    def cargar_ipc_semilla():
+        """Carga el respaldo local con las últimas variaciones oficiales del IPC.
+
+        Respaldo cuando Datos Argentina no responde (400/500/caída):
+        permite calcular ajustes trimestrales sin el servidor estatal.
+        Idempotente: re-ejecutarlo pisa los mismos meses sin duplicar.
+        """
+        from app.services import ajuste_service
+
+        resultado = ajuste_service.cargar_ipc_semilla()
+        click.echo(
+            f"IPC semilla cargado: cargados={resultado['cargados']} "
+            f"desde={resultado['desde']} hasta={resultado['hasta']}"
+        )
+
     @app.cli.command("eliminar-cuenta")
     @click.option(
         "--id",

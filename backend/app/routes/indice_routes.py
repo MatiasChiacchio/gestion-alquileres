@@ -65,7 +65,8 @@ def sincronizar_indices():
 
     Deriva la variación mensual desde los niveles de la serie oficial.
     Cuerpo opcional: {"serie_id"?, "limite_meses"?} con `limite_meses`
-    entero 1..120 (defecto 12) o null para la serie completa.
+    entero 1..120 (defecto 12) o null para la serie completa. Sin
+    `serie_id` se usa `SERIE_IPC_ID` del entorno o el ID oficial vigente.
     200 ok · 400 parámetro inválido · 502 fuente caída/formato ·
     504 timeout de la fuente · 500 inesperado. Siempre JSON.
     """
@@ -77,7 +78,7 @@ def sincronizar_indices():
         return jsonify({"error": str(exc)}), 400
     try:
         resultado = ajuste_service.sincronizar_ipc_datos_argentina(
-            serie_id=datos.get("serie_id") or ajuste_service.SERIE_IPC_DATOS_ARGENTINA,
+            serie_id=datos.get("serie_id") or ajuste_service.serie_ipc_configurada(),
             limite_meses=limite_meses,
         )
         return jsonify({"data": resultado}), 200

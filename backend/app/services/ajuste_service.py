@@ -10,6 +10,7 @@ Reglas de negocio:
 Única capa con commit() y rollback() para estos datos.
 """
 import logging
+import os
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
@@ -24,10 +25,37 @@ logger = logging.getLogger(__name__)
 TIPOS_INDICE = ("IPC",)
 TIPOS_AJUSTE = ("IPC",)
 FRECUENCIA_TRIMESTRAL = 3
-# Serie mensual del IPC en la API pública de datos argentinos. Se usa solo
-# como fuente de niveles para derivar la variación mensual.
-SERIE_IPC_DATOS_ARGENTINA = "145.3_INGNACNAL_DICI_R_33"
+# Serie mensual del IPC Nacional (INDEC, base dic 2016) en la API pública de
+# datos argentinos. Se usa solo como fuente de niveles para derivar la
+# variación mensual. El ID anterior ("..._R_33") fue dado de baja por la
+# fuente y responde 400 Bad Request; el ID vigente verificado (200 OK) es
+# "145.3_INGNACNAL_DICI_M_15". Se puede sobrescribir con la variable de
+# entorno SERIE_IPC_ID (útil en Render sin redeploy de código).
+SERIE_IPC_DATOS_ARGENTINA = "145.3_INGNACNAL_DICI_M_15"
 URL_SERIES_TIEMPO = "https://apis.datos.gob.ar/series/api/series/"
+# Últimas variaciones mensuales del IPC (en %) verificadas contra los
+# niveles oficiales (serie M_15, INDEC base dic 2016) el 2026-10-06:
+# abr-2024→mar-2025. Respaldo local cuando la fuente externa no responde.
+IPC_SEMILLA = (
+    ("2024-04-01", "8.83"),
+    ("2024-05-01", "4.18"),
+    ("2024-06-01", "4.58"),
+    ("2024-07-01", "4.03"),
+    ("2024-08-01", "4.17"),
+    ("2024-09-01", "3.47"),
+    ("2024-10-01", "2.69"),
+    ("2024-11-01", "2.43"),
+    ("2024-12-01", "2.70"),
+    ("2025-01-01", "2.21"),
+    ("2025-02-01", "2.40"),
+    ("2025-03-01", "3.73"),
+)
+
+
+def serie_ipc_configurada() -> str:
+    """ID de serie IPC vigente: `SERIE_IPC_ID` del entorno o el defecto oficial."""
+    serie = (os.environ.get("SERIE_IPC_ID") or "").strip()
+    return serie or SERIE_IPC_DATOS_ARGENTINA
 # Timeout corto: la fuente externa es lenta o inalcanzable desde algunos
 # datacenters; fallar rápido evita que el worker quede colgado y que el
 # proxy (Render/Gunicorn) mate la petición con un 502 vacío.
@@ -181,32 +209,53 @@ def _validar_limite_meses(limite_meses) -> int | None:
     return limite_meses
 
 
+def cargar_ipc_semilla() -> dict:
+    """Carga idempotente de las últimas variaciones oficiales (respaldo local).
+
+    Usa `IPC_SEMILLA` cuando Datos Argentina no responde (400/500/caída):
+    permite calcular ajustes trimestrales sin depender del servidor estatal.
+    Re-ejecutable: `registrar_indice` pisa el mes si ya existe (mismo valor).
+    """
+    for periodo, valor in IPC_SEMILLA:
+        registrar_indice(tipo="IPC", periodo=periodo, valor_mensual=valor)
+    logger.info("IPC semilla cargado: %s meses.", len(IPC_SEMILLA))
+    return {
+        "cargados": len(IPC_SEMILLA),
+        "fuente": "semilla-local",
+        "desde": IPC_SEMILLA[0][0],
+        "hasta": IPC_SEMILLA[-1][0],
+    }
+
+
 def sincronizar_ipc_datos_argentina(
-    serie_id: str = SERIE_IPC_DATOS_ARGENTINA,
+    serie_id: str | None = None,
     limite_meses: int | None = LIMITE_MESES_DEFECTO,
 ) -> dict:
     """Sincroniza el IPC desde la API pública de datos argentinos.
 
     La serie trae niveles mensuales; la variación de cada mes se deriva como
     (nivel_t / nivel_{t-1} - 1) x 100 y se registra como `valor_mensual`.
-    Con `limite_meses` (defecto 12) solo se persiste el tramo reciente: se
-    recorta del lado cliente porque la API pública no acepta parámetros de
-    paginado (`limit` responde 400). `None` sincroniza la serie completa.
-    Best effort de red: timeouts y fallos de conexión propaga
-    ErrorSincronizacion (504/502) sin tocar lo ya persistido; jamás deja
-    escapar excepciones crudas del driver HTTP al worker.
+    `serie_id` en None usa `serie_ipc_configurada()` (entorno SERIE_IPC_ID
+    o el ID oficial vigente). Con `limite_meses` (defecto 12) solo se
+    persiste el tramo reciente: se recorta del lado cliente porque la API
+    pública no acepta parámetros de paginado (`limit` responde 400). `None`
+    sincroniza la serie completa. Best effort de red: timeouts y fallos de
+    conexión propagan ErrorSincronizacion (504/502) sin tocar lo ya
+    persistido; jamás deja escapar excepciones crudas del driver HTTP.
+    Si la fuente falla de forma sostenida, usar `cargar_ipc_semilla()`.
     """
+    serie = (serie_id or "").strip() if serie_id else serie_ipc_configurada()
     limite = _validar_limite_meses(limite_meses)
     try:
         respuesta = requests.get(
             URL_SERIES_TIEMPO,
-            params={"ids": serie_id, "format": "json"},
+            params={"ids": serie, "format": "json"},
             timeout=TIMEOUT_SEGUNDOS,
         )
         respuesta.raise_for_status()
     except requests.exceptions.Timeout as exc:
         logger.exception(
-            "Timeout de %ss sincronizando IPC (serie %s)", TIMEOUT_SEGUNDOS, serie_id
+            "Timeout de %ss sincronizando IPC (serie %s)", TIMEOUT_SEGUNDOS, serie
         )
         raise ErrorSincronizacion(
             "La API de Datos Argentina no respondió a tiempo.",
@@ -214,14 +263,14 @@ def sincronizar_ipc_datos_argentina(
             codigo_http=504,
         )
     except requests.exceptions.RequestException as exc:
-        logger.exception("Fallo de red sincronizando IPC (serie %s)", serie_id)
+        logger.exception("Fallo de red sincronizando IPC (serie %s)", serie)
         raise ErrorSincronizacion(
             "No se pudo conectar con la API de Datos Argentina.",
             detalle=str(exc),
             codigo_http=502,
         )
     except Exception as exc:
-        logger.exception("Fallo inesperado consultando IPC (serie %s)", serie_id)
+        logger.exception("Fallo inesperado consultando IPC (serie %s)", serie)
         raise ErrorSincronizacion(
             "No se pudo consultar la serie del IPC.",
             detalle=str(exc),
@@ -230,7 +279,7 @@ def sincronizar_ipc_datos_argentina(
     try:
         cuerpo = respuesta.json()
     except Exception as exc:
-        logger.exception("Respuesta no JSON de Datos Argentina (serie %s)", serie_id)
+        logger.exception("Respuesta no JSON de Datos Argentina (serie %s)", serie)
         raise ErrorSincronizacion(
             "La API de Datos Argentina devolvió una respuesta inválida.",
             detalle=str(exc),
@@ -238,7 +287,7 @@ def sincronizar_ipc_datos_argentina(
         )
     observaciones = cuerpo.get("data") if isinstance(cuerpo, dict) else None
     if not isinstance(observaciones, list) or not observaciones:
-        logger.warning("La serie del IPC no devolvió observaciones (serie %s).", serie_id)
+        logger.warning("La serie del IPC no devolvió observaciones (serie %s).", serie)
         raise ValueError("La serie del IPC no devolvió observaciones.")
     niveles = []
     for fila in observaciones:
@@ -252,7 +301,7 @@ def sincronizar_ipc_datos_argentina(
         niveles.append((date(fecha.year, fecha.month, 1), nivel))
     niveles.sort(key=lambda item: item[0])
     if len(niveles) < 2:
-        logger.warning("Serie del IPC sin niveles suficientes (serie %s).", serie_id)
+        logger.warning("Serie del IPC sin niveles suficientes (serie %s).", serie)
         raise ValueError("La serie del IPC no trae niveles suficientes para derivar la variación.")
     if limite is not None:
         # N + 1 niveles para derivar las últimas N variaciones mensuales.
@@ -266,12 +315,12 @@ def sincronizar_ipc_datos_argentina(
         periodos.append(actual[0])
     logger.info(
         "IPC sincronizado (serie %s): %s meses%s.",
-        serie_id,
+        serie,
         sincronizados,
         f" (últimos {limite})" if limite is not None else " (serie completa)",
     )
     return {
-        "serie": serie_id,
+        "serie": serie,
         "sincronizados": sincronizados,
         "limite_meses": limite,
         "desde": periodos[0].isoformat() if periodos else None,

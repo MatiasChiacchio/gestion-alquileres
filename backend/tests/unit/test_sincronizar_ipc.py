@@ -299,6 +299,143 @@ def test_post_limite_invalido_responde_400(llamada_falsa, entorno_sync):
     llamada_falsa.assert_not_called()
 
 
+def test_id_serie_oficial_vigente():
+    """El defecto es el ID mensual vigente; el dado de baja no reaparece."""
+    assert ajuste_service.SERIE_IPC_DATOS_ARGENTINA == "145.3_INGNACNAL_DICI_M_15"
+    assert "R_33" not in ajuste_service.SERIE_IPC_DATOS_ARGENTINA
+
+
+def test_serie_configurada_respeta_entorno(monkeypatch):
+    """SERIE_IPC_ID permite cambiar la serie en Render sin redeploy."""
+    monkeypatch.setenv("SERIE_IPC_ID", "  999.9_SERIE_CUSTOM  ")
+    assert ajuste_service.serie_ipc_configurada() == "999.9_SERIE_CUSTOM"
+
+
+def test_serie_configurada_fallback_sin_entorno(monkeypatch):
+    """Sin SERIE_IPC_ID se usa el ID oficial vigente."""
+    monkeypatch.delenv("SERIE_IPC_ID", raising=False)
+    assert ajuste_service.serie_ipc_configurada() == "145.3_INGNACNAL_DICI_M_15"
+
+
+@mock.patch("app.services.ajuste_service.requests.get")
+def test_sincronizar_usa_serie_del_entorno(llamada_falsa, db_session, monkeypatch):
+    """Sin serie explícita, la consulta sale con el ID del entorno."""
+    _cuenta(db_session)
+    db_session.commit()
+    monkeypatch.setenv("SERIE_IPC_ID", "SERIE_ENV_1")
+    llamada_falsa.return_value = _RespuestaFalsa(_observaciones(15))
+
+    resultado = ajuste_service.sincronizar_ipc_datos_argentina()
+
+    assert resultado["serie"] == "SERIE_ENV_1"
+    assert llamada_falsa.call_args[1]["params"]["ids"] == "SERIE_ENV_1"
+    db.session.expunge_all()
+
+
+@mock.patch("app.services.ajuste_service.requests.get")
+def test_serie_explicita_precede_al_entorno(llamada_falsa, db_session, monkeypatch):
+    """El parámetro serie_id (o el cuerpo) tiene prioridad sobre el entorno."""
+    _cuenta(db_session)
+    db_session.commit()
+    monkeypatch.setenv("SERIE_IPC_ID", "SERIE_ENV_1")
+    llamada_falsa.return_value = _RespuestaFalsa(_observaciones(15))
+
+    resultado = ajuste_service.sincronizar_ipc_datos_argentina(serie_id="OTRA_SERIE")
+
+    assert resultado["serie"] == "OTRA_SERIE"
+    db.session.expunge_all()
+
+
+def test_cargar_semilla_es_idempotente(db_session):
+    """La semilla deja 12 meses oficiales; re-ejecutarla no duplica."""
+    _cuenta(db_session)
+    db_session.commit()
+
+    primera = ajuste_service.cargar_ipc_semilla()
+    segunda = ajuste_service.cargar_ipc_semilla()
+
+    assert primera == {
+        "cargados": 12,
+        "fuente": "semilla-local",
+        "desde": "2024-04-01",
+        "hasta": "2025-03-01",
+    }
+    assert segunda["cargados"] == 12
+    indices = ajuste_service.listar_indices()
+    assert len(indices) == 12
+    por_periodo = {i.periodo.isoformat(): float(i.valor_mensual) for i in indices}
+    assert por_periodo["2024-04-01"] == 8.83
+    assert por_periodo["2025-03-01"] == 3.73
+    db.session.expunge_all()
+
+
+def _contrato_trimestre_semilla(db_session, canon="100000"):
+    """Contrato activo iniciado el 2024-10-15 (trimestre cubierto por la semilla)."""
+    from app.models.contrato import Contrato
+    from app.models.inquilino import Inquilino
+    from app.models.propiedad import Propiedad
+
+    cuenta = _cuenta(db_session, "Cuenta Semilla Ajuste")
+    propiedad = Propiedad(
+        cuenta_id=cuenta.id,
+        direccion="Calle Semilla 1",
+        tipo="Departamento",
+        precio_base=Decimal(canon),
+    )
+    db_session.add(propiedad)
+    db_session.flush()
+    inquilino = Inquilino(cuenta_id=cuenta.id, nombre="Sem", apellido="Illa", dni="88888888")
+    db_session.add(inquilino)
+    db_session.flush()
+    contrato = Contrato(
+        cuenta_id=cuenta.id,
+        propiedad_id=propiedad.id,
+        inquilino_id=inquilino.id,
+        fecha_inicio=date(2024, 10, 15),
+        fecha_fin=date(2026, 10, 15),
+        monto_mensual=Decimal(canon),
+        dia_pago=10,
+        porcentaje_mora_diaria=Decimal("0.00"),
+        estado="activo",
+        tipo_ajuste="IPC",
+        frecuencia_ajuste_meses=3,
+        fecha_ultimo_ajuste=None,
+    )
+    db_session.add(contrato)
+    db_session.commit()
+    return contrato
+
+
+def test_semilla_permite_ajuste_sin_fuente_externa(db_session):
+    """Con solo la semilla, el trimestre oct-nov-dic 2024 queda listo.
+
+    100000 x 1.0269 x 1.0243 x 1.0270 = 108025.37 (inflación 8.03 %).
+    """
+    contrato = _contrato_trimestre_semilla(db_session)
+    ajuste_service.cargar_ipc_semilla()
+
+    simulacion = ajuste_service.calcular_ajuste_contrato(
+        contrato.id, cuenta_id=contrato.cuenta_id, fecha_referencia=date(2025, 1, 15)
+    )
+
+    assert simulacion["estado"] == "listo"
+    assert simulacion["datos_completos"] is True
+    assert simulacion["monto_nuevo"] == 108025.37
+    assert simulacion["inflacion_acumulada_pct"] == 8.03
+    db.session.expunge_all()
+
+
+def test_cli_cargar_ipc_semilla(runner, db_session):
+    """`flask cargar-ipc-semilla` carga la semilla e informa el tramo."""
+    resultado = runner.invoke(args=["cargar-ipc-semilla"])
+
+    assert resultado.exit_code == 0
+    assert "cargados=12" in resultado.output
+    assert "2024-04-01" in resultado.output
+    assert len(ajuste_service.listar_indices()) == 12
+    db.session.expunge_all()
+
+
 @mock.patch("app.services.ajuste_service.requests.get")
 def test_post_error_inesperado_responde_500_json(llamada_falsa, entorno_sync, monkeypatch):
     """Fallo interno fuera de la red: 500 JSON, nunca excepción sin capturar."""
