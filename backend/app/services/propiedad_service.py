@@ -7,7 +7,7 @@ commit() y rollback().
 """
 from decimal import Decimal, InvalidOperation
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app import db
 from app.models.contrato import Contrato
@@ -74,7 +74,12 @@ def _exigir_datos_departamento(tipo, piso, numero_depto) -> None:
 
 
 def _validar_datos(datos: dict, es_actualizacion: bool = False) -> dict:
-    """Valida tipos y valores de una propiedad. Retorna datos normalizados."""
+    """Valida tipos y valores de una propiedad. Retorna datos normalizados.
+
+    Solo se leen las claves conocidas del modelo; las claves ajenas que
+    envíen algunos formularios (ej. `ambientes`, `banios`, `superficie`,
+    en 0, null o vacío) se ignoran sin error: la tabla no las persiste.
+    """
     if not isinstance(datos, dict):
         raise ValueError("Los datos de la propiedad deben ser un diccionario.")
     normalizados = {}
@@ -207,6 +212,19 @@ def _exigir_cuenta_existente(cuenta_id: int) -> None:
         raise ValueError(f"Cuenta con id {cuenta_id} no encontrada.")
 
 
+def _error_persistencia(accion: str, exc: SQLAlchemyError) -> ValueError:
+    """Convierte un error del driver en ValueError (la ruta responde 400).
+
+    Cubre fallos que no son IntegrityError: ej. un ENUM histórico en
+    MySQL/MariaDB que rechaza 'Garage' lanza DataError (truncamiento), que
+    sin este mapeo escaparía como 500. El detalle del driver viaja en el
+    mensaje para diagnóstico; la ruta lo expone como {"error": ...}.
+    """
+    db.session.rollback()
+    detalle = getattr(exc, "orig", None) or exc
+    return ValueError(f"No se pudo {accion} la propiedad: {detalle}")
+
+
 def listar_propiedades(estado: str | None = None, cuenta_id: int | None = None) -> list[Propiedad]:
     """Lista propiedades, opcionalmente filtradas por estado y cuenta."""
     if cuenta_id is None:
@@ -273,6 +291,8 @@ def crear_propiedad(datos: dict, cuenta_id: int | None = None) -> Propiedad:
     except IntegrityError as exc:
         db.session.rollback()
         raise ValueError(f"No se pudo crear la propiedad: {exc.orig}")
+    except SQLAlchemyError as exc:
+        raise _error_persistencia("crear", exc)
     except Exception:
         db.session.rollback()
         raise
@@ -321,6 +341,8 @@ def actualizar_propiedad(propiedad_id: int, datos: dict, cuenta_id: int | None =
     except IntegrityError as exc:
         db.session.rollback()
         raise ValueError(f"No se pudo actualizar la propiedad: {exc.orig}")
+    except SQLAlchemyError as exc:
+        raise _error_persistencia("actualizar", exc)
     except Exception:
         db.session.rollback()
         raise
@@ -349,15 +371,47 @@ def eliminar_propiedad(propiedad_id: int, cuenta_id: int | None = None) -> None:
     except IntegrityError as exc:
         db.session.rollback()
         raise ValueError(f"No se pudo eliminar la propiedad: {exc.orig}")
+    except SQLAlchemyError as exc:
+        raise _error_persistencia("eliminar", exc)
     except Exception:
         db.session.rollback()
         raise
+
+
+def _asegurar_columna_tipo_garage() -> None:
+    """Garantiza que `propiedades.tipo` acepte 'Garage' en MySQL/MariaDB/TiDB.
+
+    Si la columna histórica es un ENUM('Departamento', 'Casa', ...) o SET,
+    se convierte a VARCHAR(50) NULL (igual que el modelo SQLAlchemy, cuyo
+    `tipo` es nullable: la UI admite "Sin tipo"). Si la columna falta, se
+    crea como VARCHAR(50) NULL. En SQLite no existe ENUM: se omite.
+    Nunca propaga excepciones: un fallo aquí no debe romper el arranque.
+    """
+    try:
+        from sqlalchemy import inspect, text
+
+        if db.engine.dialect.name == "sqlite":
+            return
+        inspector = inspect(db.engine)
+        columnas = {c["name"]: c for c in inspector.get_columns("propiedades")}
+        columna = columnas.get("tipo")
+        if columna is None:
+            db.session.execute(text("ALTER TABLE propiedades ADD COLUMN tipo VARCHAR(50) NULL"))
+            db.session.commit()
+            return
+        tipo_actual = str(columna.get("type", "")).upper()
+        if "ENUM" in tipo_actual or "SET" in tipo_actual:
+            db.session.execute(text("ALTER TABLE propiedades MODIFY COLUMN tipo VARCHAR(50) NULL"))
+            db.session.commit()
+    except Exception:
+        db.session.rollback()
 
 
 def asegurar_esquema_propiedades() -> None:
     """Migración defensiva: agrega ubicación y datos de departamento si faltan en 'propiedades'."""
     from sqlalchemy import inspect, text
 
+    _asegurar_columna_tipo_garage()
     inspector = inspect(db.engine)
     existentes = [c["name"] for c in inspector.get_columns("propiedades")]
     es_sqlite = db.engine.dialect.name == "sqlite"
