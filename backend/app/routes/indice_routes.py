@@ -3,10 +3,14 @@
 Delega toda la persistencia a ajuste_service; prohibido usar
 db/session en esta capa. Serializa con .to_dict().
 """
+import logging
+
 from flask import Blueprint, g, jsonify, request
 
 from app.services import ajuste_service
 from app.utils.auth import jwt_required
+
+logger = logging.getLogger(__name__)
 
 indice_bp = Blueprint("indices", __name__, url_prefix="/api/indices")
 
@@ -60,14 +64,42 @@ def sincronizar_indices():
     """Sincroniza el IPC desde la API pública de datos argentinos.
 
     Deriva la variación mensual desde los niveles de la serie oficial.
-    502 si la fuente externa no responde o cambia su formato.
+    Cuerpo opcional: {"serie_id"?, "limite_meses"?} con `limite_meses`
+    entero 1..120 (defecto 12) o null para la serie completa.
+    200 ok · 400 parámetro inválido · 502 fuente caída/formato ·
+    504 timeout de la fuente · 500 inesperado. Siempre JSON.
     """
     _ = g  # La serie IPC es global; el JWT solo autentica la operación.
     datos = _cuerpo_json() or {}
     try:
+        limite_meses = _parsear_limite_meses(datos.get("limite_meses", 12))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    try:
         resultado = ajuste_service.sincronizar_ipc_datos_argentina(
-            serie_id=datos.get("serie_id") or ajuste_service.SERIE_IPC_DATOS_ARGENTINA
+            serie_id=datos.get("serie_id") or ajuste_service.SERIE_IPC_DATOS_ARGENTINA,
+            limite_meses=limite_meses,
         )
         return jsonify({"data": resultado}), 200
+    except ajuste_service.ErrorSincronizacion as exc:
+        return jsonify({"error": str(exc), "detalle": exc.detalle}), exc.codigo_http
     except ValueError as exc:
+        logger.warning("Sincronización IPC rechazada por formato: %s", exc)
         return jsonify({"error": str(exc)}), 502
+    except Exception:
+        logger.exception("Fallo no controlado al sincronizar IPC.")
+        return jsonify({"error": "Error interno al sincronizar los índices."}), 500
+
+
+def _parsear_limite_meses(valor):
+    """Normaliza `limite_meses` del cuerpo: ausente → 12, null → serie completa."""
+    if valor is None:
+        return None
+    if isinstance(valor, bool) or not isinstance(valor, int):
+        raise ValueError("El límite de meses debe ser un entero entre 1 y 120 (o null para la serie completa).")
+    if valor < 1 or valor > ajuste_service.LIMITE_MESES_MAXIMO:
+        raise ValueError(
+            f"El límite de meses debe estar entre 1 y {ajuste_service.LIMITE_MESES_MAXIMO} "
+            "(o null para la serie completa)."
+        )
+    return valor

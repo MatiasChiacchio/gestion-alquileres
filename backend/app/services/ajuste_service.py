@@ -28,6 +28,28 @@ FRECUENCIA_TRIMESTRAL = 3
 # como fuente de niveles para derivar la variación mensual.
 SERIE_IPC_DATOS_ARGENTINA = "145.3_INGNACNAL_DICI_R_33"
 URL_SERIES_TIEMPO = "https://apis.datos.gob.ar/series/api/series/"
+# Timeout corto: la fuente externa es lenta o inalcanzable desde algunos
+# datacenters; fallar rápido evita que el worker quede colgado y que el
+# proxy (Render/Gunicorn) mate la petición con un 502 vacío.
+TIMEOUT_SEGUNDOS = 10
+# Por defecto se sincronizan los últimos 12 meses: la serie completa es
+# pesada y solo el tramo reciente alimenta los ajustes trimestrales.
+LIMITE_MESES_DEFECTO = 12
+LIMITE_MESES_MAXIMO = 120
+
+
+class ErrorSincronizacion(ValueError):
+    """Fallo al sincronizar con la fuente externa de índices.
+
+    Subclase de ValueError por compatibilidad; lleva el HTTP sugerido
+    (502 fuente caída/formato, 504 timeout) y el detalle del driver para
+    diagnóstico. La ruta la mapea a JSON sin propagar excepciones.
+    """
+
+    def __init__(self, mensaje: str, detalle: str = "", codigo_http: int = 502):
+        super().__init__(mensaje)
+        self.detalle = detalle
+        self.codigo_http = codigo_http
 
 
 def _primer_dia_mes(valor: date) -> date:
@@ -146,26 +168,77 @@ def obtener_indice(tipo: str, periodo_mes: date) -> IndiceEconomico | None:
     return IndiceEconomico.query.filter_by(tipo=tipo, periodo=periodo_mes).first()
 
 
-def sincronizar_ipc_datos_argentina(serie_id: str = SERIE_IPC_DATOS_ARGENTINA) -> dict:
+def _validar_limite_meses(limite_meses) -> int | None:
+    """Valida el recorte de la sincronización: None (serie completa) o 1..120."""
+    if limite_meses is None:
+        return None
+    if isinstance(limite_meses, bool) or not isinstance(limite_meses, int):
+        raise ValueError("El límite de meses debe ser un entero entre 1 y 120 (o null para la serie completa).")
+    if limite_meses < 1 or limite_meses > LIMITE_MESES_MAXIMO:
+        raise ValueError(
+            f"El límite de meses debe estar entre 1 y {LIMITE_MESES_MAXIMO} (o null para la serie completa)."
+        )
+    return limite_meses
+
+
+def sincronizar_ipc_datos_argentina(
+    serie_id: str = SERIE_IPC_DATOS_ARGENTINA,
+    limite_meses: int | None = LIMITE_MESES_DEFECTO,
+) -> dict:
     """Sincroniza el IPC desde la API pública de datos argentinos.
 
     La serie trae niveles mensuales; la variación de cada mes se deriva como
     (nivel_t / nivel_{t-1} - 1) x 100 y se registra como `valor_mensual`.
-    Best effort de red: cualquier fallo HTTP o de formato propaga ValueError
-    sin tocar lo ya persistido en ese lote fallido.
+    Con `limite_meses` (defecto 12) solo se persiste el tramo reciente: se
+    recorta del lado cliente porque la API pública no acepta parámetros de
+    paginado (`limit` responde 400). `None` sincroniza la serie completa.
+    Best effort de red: timeouts y fallos de conexión propaga
+    ErrorSincronizacion (504/502) sin tocar lo ya persistido; jamás deja
+    escapar excepciones crudas del driver HTTP al worker.
     """
+    limite = _validar_limite_meses(limite_meses)
     try:
         respuesta = requests.get(
             URL_SERIES_TIEMPO,
             params={"ids": serie_id, "format": "json"},
-            timeout=20,
+            timeout=TIMEOUT_SEGUNDOS,
         )
         respuesta.raise_for_status()
+    except requests.exceptions.Timeout as exc:
+        logger.exception(
+            "Timeout de %ss sincronizando IPC (serie %s)", TIMEOUT_SEGUNDOS, serie_id
+        )
+        raise ErrorSincronizacion(
+            "La API de Datos Argentina no respondió a tiempo.",
+            detalle=str(exc),
+            codigo_http=504,
+        )
+    except requests.exceptions.RequestException as exc:
+        logger.exception("Fallo de red sincronizando IPC (serie %s)", serie_id)
+        raise ErrorSincronizacion(
+            "No se pudo conectar con la API de Datos Argentina.",
+            detalle=str(exc),
+            codigo_http=502,
+        )
+    except Exception as exc:
+        logger.exception("Fallo inesperado consultando IPC (serie %s)", serie_id)
+        raise ErrorSincronizacion(
+            "No se pudo consultar la serie del IPC.",
+            detalle=str(exc),
+            codigo_http=502,
+        )
+    try:
         cuerpo = respuesta.json()
     except Exception as exc:
-        raise ValueError(f"No se pudo consultar la serie del IPC: {exc}")
+        logger.exception("Respuesta no JSON de Datos Argentina (serie %s)", serie_id)
+        raise ErrorSincronizacion(
+            "La API de Datos Argentina devolvió una respuesta inválida.",
+            detalle=str(exc),
+            codigo_http=502,
+        )
     observaciones = cuerpo.get("data") if isinstance(cuerpo, dict) else None
     if not isinstance(observaciones, list) or not observaciones:
+        logger.warning("La serie del IPC no devolvió observaciones (serie %s).", serie_id)
         raise ValueError("La serie del IPC no devolvió observaciones.")
     niveles = []
     for fila in observaciones:
@@ -179,13 +252,31 @@ def sincronizar_ipc_datos_argentina(serie_id: str = SERIE_IPC_DATOS_ARGENTINA) -
         niveles.append((date(fecha.year, fecha.month, 1), nivel))
     niveles.sort(key=lambda item: item[0])
     if len(niveles) < 2:
+        logger.warning("Serie del IPC sin niveles suficientes (serie %s).", serie_id)
         raise ValueError("La serie del IPC no trae niveles suficientes para derivar la variación.")
+    if limite is not None:
+        # N + 1 niveles para derivar las últimas N variaciones mensuales.
+        niveles = niveles[-(limite + 1):]
     sincronizados = 0
+    periodos = []
     for anterior, actual in zip(niveles, niveles[1:]):
         variacion = (actual[1] / anterior[1] - Decimal("1")) * Decimal("100")
         registrar_indice(tipo="IPC", periodo=actual[0], valor_mensual=variacion)
         sincronizados += 1
-    return {"serie": serie_id, "sincronizados": sincronizados}
+        periodos.append(actual[0])
+    logger.info(
+        "IPC sincronizado (serie %s): %s meses%s.",
+        serie_id,
+        sincronizados,
+        f" (últimos {limite})" if limite is not None else " (serie completa)",
+    )
+    return {
+        "serie": serie_id,
+        "sincronizados": sincronizados,
+        "limite_meses": limite,
+        "desde": periodos[0].isoformat() if periodos else None,
+        "hasta": periodos[-1].isoformat() if periodos else None,
+    }
 
 
 def _base_ajuste(contrato) -> date:
