@@ -1,4 +1,4 @@
-"""Comandos CLI de Flask para tareas programadas (cron) y poblado demo."""
+"""Comandos CLI de Flask: onboarding de tenants, cron y poblado demo."""
 import click
 
 
@@ -69,6 +69,63 @@ def registrar_comandos(app) -> None:
         click.echo(
             f"Propietario '{nombre_limpio}' creado con éxito. "
             f"Cuenta id={cuenta.id}, admin={correo_limpio}."
+        )
+
+    @app.cli.command("crear-cuenta")
+    @click.option(
+        "--nombre",
+        required=True,
+        help="Nombre de la organización/inmobiliaria (ej. 'Inmobiliaria Norte').",
+    )
+    @click.option(
+        "--email",
+        required=True,
+        help="Email del usuario administrador inicial del cliente.",
+    )
+    @click.option(
+        "--nombre-admin",
+        required=True,
+        help="Nombre completo del administrador (ej. 'Juan Pérez').",
+    )
+    @click.option(
+        "--username",
+        required=True,
+        help="Nombre de usuario para el login.",
+    )
+    @click.option(
+        "--password",
+        required=True,
+        help="Contraseña inicial del administrador (mínimo 12 caracteres).",
+    )
+    def crear_cuenta(
+        nombre: str, email: str, nombre_admin: str, username: str, password: str
+    ):
+        """Crea un tenant nuevo con su ADMIN inicial (onboarding de clientes).
+
+        La cuenta nace limpia, lista para operar; ante cualquier fallo no se
+        persiste nada (sin cuentas huérfanas sin admin).
+
+        Ejemplo:\n
+        \b
+            flask crear-cuenta --nombre "Inmobiliaria Norte" \\
+                --email admin@norte.com --nombre-admin "Juan Pérez" \\
+                --username juan.norte --password "clave-segura-123"
+        """
+        from app.services import cuenta_service
+
+        try:
+            cuenta, usuario = cuenta_service.crear_cuenta_con_admin(
+                nombre=nombre,
+                email=email,
+                nombre_admin=nombre_admin,
+                username=username,
+                password=password,
+            )
+        except ValueError as exc:
+            raise click.ClickException(str(exc))
+        click.echo(
+            f"Cuenta '{cuenta.nombre}' creada con éxito. "
+            f"Cuenta id={cuenta.id}, admin={usuario.email} (username={usuario.username})."
         )
 
     @app.cli.command("cargar-ipc-semilla")

@@ -1,6 +1,75 @@
-"""Lógica de negocio de cuentas (tenants): consulta y baja de propietarios."""
+"""Lógica de negocio de cuentas (tenants): alta, consulta y baja de propietarios."""
+from sqlalchemy.exc import IntegrityError
+
 from app import db
 from app.models.cuenta import Cuenta
+
+
+def crear_cuenta_con_admin(
+    nombre: str,
+    email: str,
+    nombre_admin: str,
+    username: str,
+    password: str,
+) -> tuple:
+    """Crea un tenant nuevo con su usuario ADMIN inicial en una transacción.
+
+    Onboarding de clientes: la cuenta nace limpia (sin propiedades, contratos
+    ni pagos) y el admin queda vinculado estrictamente a su cuenta_id. Si la
+    creación del usuario falla, se hace rollback para no dejar una cuenta
+    huérfana sin administrador. Lanza ValueError con el detalle validado.
+    """
+    from werkzeug.security import generate_password_hash
+
+    from app.models.usuario import Usuario
+    from app.services import auth_service
+
+    nombre_cuenta = (nombre or "").strip()
+    correo = (email or "").strip()
+    nombre_completo = (nombre_admin or "").strip()
+    alias = (username or "").strip()
+    if not nombre_cuenta:
+        raise ValueError("Se requiere el nombre de la organización.")
+    if not correo or not auth_service.PATRON_EMAIL.match(correo):
+        raise ValueError("El correo electrónico no tiene un formato válido.")
+    if not nombre_completo:
+        raise ValueError("Se requiere el nombre completo del administrador.")
+    if not alias:
+        raise ValueError("Se requiere el nombre de usuario.")
+    minimo = auth_service.LONGITUD_MINIMA_CLAVE_ADMIN
+    if not password or len(password) < minimo:
+        raise ValueError(
+            f"La contraseña del administrador debe tener al menos {minimo} caracteres."
+        )
+    if Usuario.query.filter_by(username=alias).first() is not None:
+        raise ValueError("El nombre de usuario ya está en uso.")
+    if (
+        Usuario.query.filter(db.func.lower(Usuario.email) == correo.lower()).first()
+        is not None
+    ):
+        raise ValueError("El correo ya está en uso.")
+    cuenta = Cuenta(nombre=nombre_cuenta, activo=True)
+    db.session.add(cuenta)
+    try:
+        db.session.flush()
+        usuario = Usuario(
+            cuenta_id=cuenta.id,
+            username=alias,
+            password_hash=generate_password_hash(password),
+            nombre=nombre_completo,
+            email=correo,
+            rol="ADMIN",
+            activo=True,
+        )
+        db.session.add(usuario)
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        raise ValueError("El correo o nombre de usuario ya está en uso.")
+    except Exception:
+        db.session.rollback()
+        raise
+    return cuenta, usuario
 
 
 def obtener_cuenta(cuenta_id: int) -> Cuenta:
