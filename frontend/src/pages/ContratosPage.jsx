@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Bell, FileCheck, FileText, HandCoins, History, Paperclip, RefreshCw, Scale, Search, X, XCircle } from 'lucide-react';
-import { actualizarDeposito, cambiarEstadoContrato, createContrato, deleteContrato, getContratos, obtenerAdjuntoContrato, procesarVencimientosContratos, renovarContrato, subirAdjuntoContrato } from '../api/contratoService';
+import { Bell, FileCheck, FileText, HandCoins, History, Paperclip, RefreshCw, Scale, Search, TrendingUp, X, XCircle } from 'lucide-react';
+import { actualizarDeposito, aplicarAjuste, cambiarEstadoContrato, createContrato, deleteContrato, getContratos, obtenerAdjuntoContrato, procesarVencimientosContratos, renovarContrato, simularAjuste, subirAdjuntoContrato } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { getPropiedades } from '../api/propiedadService';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -519,6 +519,66 @@ export default function ContratosPage() {
   const [liquidandoDeposito, setLiquidandoDeposito] = useState(false);
   const [errorLiquidacion, setErrorLiquidacion] = useState(null);
 
+  // Ajuste trimestral por IPC: modal con simulación (período evaluado,
+  // inflación acumulada, canon anterior -> nuevo) y aplicación confirmada.
+  const [ajusteContrato, setAjusteContrato] = useState(null);
+  const [simulacionAjuste, setSimulacionAjuste] = useState(null);
+  const [cargandoSimulacion, setCargandoSimulacion] = useState(false);
+  const [errorSimulacion, setErrorSimulacion] = useState(null);
+  const [aplicandoAjuste, setAplicandoAjuste] = useState(false);
+
+  // "2026-01-01" -> "01/2026" (mes calendario del índice IPC evaluado).
+  const formatearPeriodoIndice = (periodoISO) => {
+    if (!periodoISO) return '—';
+    const [anio, mes] = String(periodoISO).slice(0, 10).split('-');
+    if (!anio || !mes) return String(periodoISO);
+    return `${mes}/${anio}`;
+  };
+
+  const abrirSimulacionAjuste = async (contrato) => {
+    setAjusteContrato(contrato);
+    setSimulacionAjuste(null);
+    setErrorSimulacion(null);
+    setCargandoSimulacion(true);
+    try {
+      const simulacion = await simularAjuste(contrato.id);
+      setSimulacionAjuste(simulacion);
+    } catch (err) {
+      setErrorSimulacion(err.response?.data?.error || 'No se pudo simular el ajuste. Intentá de nuevo.');
+    } finally {
+      setCargandoSimulacion(false);
+    }
+  };
+
+  const cerrarSimulacionAjuste = () => {
+    if (aplicandoAjuste) return;
+    setAjusteContrato(null);
+    setSimulacionAjuste(null);
+    setErrorSimulacion(null);
+  };
+
+  const confirmarAplicarAjuste = async () => {
+    if (!ajusteContrato || !simulacionAjuste?.listo_para_aplicar || aplicandoAjuste) return;
+    try {
+      setAplicandoAjuste(true);
+      setErrorSimulacion(null);
+      await aplicarAjuste(ajusteContrato.id, simulacionAjuste.monto_nuevo);
+      const contratoId = ajusteContrato.id;
+      const nuevoCanon = simulacionAjuste.monto_nuevo;
+      cerrarSimulacionAjuste();
+      await cargarDatos();
+      setAlerta({
+        titulo: 'Ajuste trimestral aplicado',
+        mensaje: `El canon del contrato #${contratoId} se actualizó a ${formatCurrency(nuevoCanon)}. Las expensas no sufrieron modificaciones.`,
+        variante: 'exito',
+      });
+    } catch (err) {
+      setErrorSimulacion(err.response?.data?.error || 'No se pudo aplicar el ajuste. Intentá de nuevo.');
+    } finally {
+      setAplicandoAjuste(false);
+    }
+  };
+
   const abrirLiquidacionDeposito = (contrato) => {
     setLiquidacionDeposito({ contrato });
     setErrorLiquidacion(null);
@@ -786,6 +846,17 @@ export default function ContratosPage() {
         >
           <RefreshCw size={16} />
           {tamano !== 'compacto' && 'Renovar'}
+        </button>
+        <button
+          type="button"
+          onClick={() => abrirSimulacionAjuste(contrato)}
+          disabled={deshabilitado}
+          title="Simular y aplicar el ajuste trimestral por IPC"
+          aria-label={`Ajuste IPC del contrato ${contrato.id}`}
+          className={`${claseBase} text-amber-400`}
+        >
+          <TrendingUp size={16} />
+          {tamano !== 'compacto' && 'Ajuste IPC'}
         </button>
         <button
           type="button"
@@ -1150,6 +1221,11 @@ export default function ContratosPage() {
                             <p className="text-xs font-normal text-slate-400">
                               Día {contrato.dia_pago ?? 10} · Mora {contrato.porcentaje_mora_diaria ?? 0}%/día
                             </p>
+                            {contrato.fecha_proximo_ajuste && (
+                              <p className="m-0 text-xs font-normal text-amber-300/90">
+                                Próx. ajuste IPC: {formatearFecha(contrato.fecha_proximo_ajuste)}
+                              </p>
+                            )}
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 text-center">
                             {contrato.deposito_monto !== null && contrato.deposito_monto !== undefined && (
@@ -1212,6 +1288,11 @@ export default function ContratosPage() {
                           <p className="text-xs text-slate-400">
                             Día {contrato.dia_pago ?? 10} · Mora {contrato.porcentaje_mora_diaria ?? 0}%/día
                           </p>
+                          {contrato.fecha_proximo_ajuste && (
+                            <p className="m-0 text-xs text-amber-300/90">
+                              Próx. ajuste IPC: {formatearFecha(contrato.fecha_proximo_ajuste)}
+                            </p>
+                          )}
                           <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
                             Depósito {contrato.deposito_monto !== null && contrato.deposito_monto !== undefined ? formatCurrency(contrato.deposito_monto) : '—'}
                             {insigniaDeposito(contrato)}
@@ -1498,6 +1579,102 @@ export default function ContratosPage() {
                 <HandCoins size={16} />
                 {liquidandoDeposito ? 'Liquidando...' : 'Devolver total'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {ajusteContrato && (
+        <div role="dialog" aria-modal="true" aria-label={`Ajuste IPC del contrato ${ajusteContrato.id}`} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
+          <div className="grid w-full max-w-md gap-3 rounded-2xl border border-slate-800/90 bg-slate-900/95 p-6 text-sm text-slate-200 shadow-2xl backdrop-blur-xl">
+            <h2 className="m-0 text-base font-bold tracking-tight text-slate-100">
+              Ajuste trimestral por IPC · Contrato #{ajusteContrato.id}
+            </h2>
+            <p className="m-0 text-xs text-slate-400">
+              {nombreInquilino(ajusteContrato)} · {direccionPropiedad(ajusteContrato)}
+            </p>
+            {cargandoSimulacion && (
+              <p role="status" className="m-0 text-sm text-sky-300">Calculando ajuste...</p>
+            )}
+            {errorSimulacion && (
+              <p role="alert" className="m-0 text-sm text-rose-400">{errorSimulacion}</p>
+            )}
+            {!cargandoSimulacion && !errorSimulacion && simulacionAjuste && (
+              <>
+                {simulacionAjuste.estado === 'listo' && (
+                  <p role="status" className="m-0 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-300">
+                    Trimestre cumplido: el ajuste está listo para aplicar.
+                  </p>
+                )}
+                {simulacionAjuste.estado === 'vigente' && (
+                  <p role="status" className="m-0 rounded-xl border border-slate-700 bg-slate-800/60 px-3 py-2 text-xs text-slate-300">
+                    El ciclo trimestral aún no se cumple (próximo ajuste: {formatearFecha(simulacionAjuste.fecha_proximo_ajuste)}).
+                  </p>
+                )}
+                {simulacionAjuste.estado === 'pendiente_datos' && (
+                  <p role="status" className="m-0 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+                    {simulacionAjuste.aviso}
+                  </p>
+                )}
+                <div className="rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2.5">
+                  <p className="m-0 text-xs font-semibold uppercase tracking-wide text-slate-400">Período evaluado</p>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {(simulacionAjuste.periodo_evaluado?.tasas_mensuales ?? []).map((tasa) => (
+                      <span key={tasa.periodo} className="rounded-lg border border-slate-700 bg-slate-800 px-2 py-1 text-xs tabular-nums text-slate-200">
+                        {formatearPeriodoIndice(tasa.periodo)}: {Number(tasa.valor_mensual).toFixed(2)} %
+                      </span>
+                    ))}
+                    {(simulacionAjuste.periodo_evaluado?.tasas_mensuales ?? []).length === 0 && (
+                      <span className="text-xs text-slate-500">
+                        {(simulacionAjuste.meses_faltantes ?? []).map(formatearPeriodoIndice).join(', ') || 'Sin datos oficiales'}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                {simulacionAjuste.datos_completos && (
+                  <>
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2.5">
+                      <span className="text-xs text-slate-400">Inflación acumulada del trimestre</span>
+                      <span className="text-sm font-bold tabular-nums text-amber-300">
+                        {Number(simulacionAjuste.inflacion_acumulada_pct).toFixed(2)} %
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2.5">
+                      <span className="text-xs text-slate-400">Canon locativo</span>
+                      <span className="text-sm font-bold tabular-nums text-slate-100">
+                        {formatCurrency(simulacionAjuste.monto_anterior)}
+                        <span className="mx-1.5 text-slate-500">→</span>
+                        <span className="text-emerald-400">{formatCurrency(simulacionAjuste.monto_nuevo)}</span>
+                      </span>
+                    </div>
+                  </>
+                )}
+                <p className="m-0 rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2 text-xs text-slate-400">
+                  Expensas: {formatCurrency(simulacionAjuste.expensas_mensuales ?? 0)} (sin cambios).{' '}
+                  <span className="font-medium text-slate-200">Las expensas no sufren modificaciones por este índice.</span>
+                </p>
+              </>
+            )}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={cerrarSimulacionAjuste}
+                disabled={aplicandoAjuste || cargandoSimulacion}
+                className="rounded-xl border border-slate-800/80 bg-slate-900/60 px-4 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80 disabled:opacity-50"
+              >
+                Cerrar
+              </button>
+              {simulacionAjuste?.listo_para_aplicar && (
+                <button
+                  type="button"
+                  onClick={confirmarAplicarAjuste}
+                  disabled={aplicandoAjuste || cargandoSimulacion}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-amber-600/20 transition-all hover:bg-amber-500 disabled:cursor-wait disabled:opacity-50"
+                >
+                  <TrendingUp size={16} />
+                  {aplicandoAjuste ? 'Aplicando...' : 'Aplicar ajuste trimestral'}
+                </button>
+              )}
             </div>
           </div>
         </div>

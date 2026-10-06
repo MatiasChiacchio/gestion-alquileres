@@ -84,3 +84,20 @@ export const deleteContrato = async (id) => {
   const response = await api.delete(`/contratos/${id}`);
   return response.data;
 };
+
+// Ajuste trimestral por IPC del canon locativo (solo el alquiler, sin expensas).
+// Simula el nuevo canon (200 con aviso de espera si faltan índices oficiales).
+export const simularAjuste = async (id, fecha) => {
+  const params = fecha ? { fecha } : {};
+  const response = await api.get(`/contratos/${id}/simular-ajuste`, { params });
+  return response.data.data;
+};
+
+// Aplica la actualización confirmada (422 si el trimestre no está cumplido
+// o faltan índices oficiales). Con nuevoMonto verifica la coincidencia.
+export const aplicarAjuste = async (id, nuevoMonto) => {
+  const response = await api.post(`/contratos/${id}/aplicar-ajuste`, {
+    ...(nuevoMonto !== undefined && nuevoMonto !== null ? { nuevo_monto: nuevoMonto } : {}),
+  });
+  return response.data.data;
+};

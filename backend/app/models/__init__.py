@@ -6,7 +6,8 @@ from app.models.propietario import Propietario
 from app.models.propiedad import Propiedad
 from app.models.inquilino import Inquilino
 from app.models.contrato import Contrato
+from app.models.indice_economico import IndiceEconomico
 from app.models.pago import Pago
 from app.models.usuario import Usuario
 
-__all__ = ["ConfiguracionMercadoPago", "Cuenta", "EnlaceCobroMercadoPago", "Propietario", "Propiedad", "Inquilino", "Contrato", "Pago", "Usuario"]
+__all__ = ["ConfiguracionMercadoPago", "Cuenta", "EnlaceCobroMercadoPago", "Propietario", "Propiedad", "Inquilino", "Contrato", "IndiceEconomico", "Pago", "Usuario"]

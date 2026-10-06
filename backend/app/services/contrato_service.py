@@ -84,6 +84,42 @@ def _validar_dia_pago(valor) -> int:
     return dia
 
 
+TIPOS_AJUSTE_CONTRATO = ("IPC",)
+FRECUENCIA_AJUSTE_POR_DEFECTO = 3
+
+
+def _validar_tipo_ajuste(valor) -> str:
+    """Valida el índice de actualización del canon ('IPC' por defecto)."""
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
+        return "IPC"
+    if not isinstance(valor, str):
+        raise ValueError("El tipo de ajuste debe ser texto.")
+    normalizado = valor.strip().upper()
+    if normalizado not in TIPOS_AJUSTE_CONTRATO:
+        raise ValueError(f"Tipo de ajuste inválido. Permitidos: {', '.join(TIPOS_AJUSTE_CONTRATO)}.")
+    return normalizado
+
+
+def _validar_frecuencia_ajuste(valor) -> int:
+    """Valida los meses entre ajustes (1-12, 3 por defecto trimestral)."""
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
+        return FRECUENCIA_AJUSTE_POR_DEFECTO
+    try:
+        frecuencia = int(valor)
+    except (TypeError, ValueError):
+        raise ValueError("La frecuencia de ajuste debe ser un entero entre 1 y 12.")
+    if frecuencia < 1 or frecuencia > 12:
+        raise ValueError("La frecuencia de ajuste debe estar entre 1 y 12 meses.")
+    return frecuencia
+
+
+def _validar_fecha_ultimo_ajuste(valor):
+    """Valida la fecha del último ajuste aplicado (None = nunca ajustado)."""
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
+        return None
+    return _convertir_fecha(valor, "La fecha del último ajuste")
+
+
 def _validar_porcentaje_mora(valor) -> Decimal:
     """Valida el % diario de mora (0-100, 0.00 por defecto) sin usar float."""
     if valor is None or (isinstance(valor, str) and not valor.strip()):
@@ -190,6 +226,9 @@ def crear_contrato(
     porcentaje_mora_diaria=None,
     cuenta_id: int | None = None,
     deposito_monto=None,
+    tipo_ajuste=None,
+    frecuencia_ajuste_meses=None,
+    fecha_ultimo_ajuste=None,
 ) -> Contrato:
     """Crea un contrato activo y marca la propiedad como alquilada (atómico).
 
@@ -240,6 +279,9 @@ def crear_contrato(
         estado="activo",
         deposito_monto=deposito,
         deposito_estado="PENDIENTE" if deposito is not None else None,
+        tipo_ajuste=_validar_tipo_ajuste(tipo_ajuste),
+        frecuencia_ajuste_meses=_validar_frecuencia_ajuste(frecuencia_ajuste_meses),
+        fecha_ultimo_ajuste=_validar_fecha_ultimo_ajuste(fecha_ultimo_ajuste),
     )
     try:
         db.session.add(contrato)
@@ -775,6 +817,13 @@ def renovar_contrato(
         dia_pago=dia,
         porcentaje_mora_diaria=porcentaje,
         estado="activo",
+        # La renovación hereda el esquema de ajuste pero reinicia el ciclo:
+        # el primer trimestre se cuenta desde la nueva fecha de inicio.
+        tipo_ajuste=_validar_tipo_ajuste(getattr(previo, "tipo_ajuste", None)),
+        frecuencia_ajuste_meses=_validar_frecuencia_ajuste(
+            getattr(previo, "frecuencia_ajuste_meses", None)
+        ),
+        fecha_ultimo_ajuste=None,
     )
     try:
         previo.estado = "finalizado"
@@ -825,6 +874,15 @@ def asegurar_esquema_contratos() -> None:
         "archivo_adjunto": "ADD COLUMN archivo_adjunto VARCHAR(255)"
         if es_sqlite
         else "ADD COLUMN archivo_adjunto VARCHAR(255) NULL",
+        "tipo_ajuste": "ADD COLUMN tipo_ajuste VARCHAR(20) DEFAULT 'IPC'"
+        if es_sqlite
+        else "ADD COLUMN tipo_ajuste VARCHAR(20) NOT NULL DEFAULT 'IPC'",
+        "frecuencia_ajuste_meses": "ADD COLUMN frecuencia_ajuste_meses SMALLINT DEFAULT 3"
+        if es_sqlite
+        else "ADD COLUMN frecuencia_ajuste_meses SMALLINT NOT NULL DEFAULT 3",
+        "fecha_ultimo_ajuste": "ADD COLUMN fecha_ultimo_ajuste DATE"
+        if es_sqlite
+        else "ADD COLUMN fecha_ultimo_ajuste DATE NULL",
     }
     for columna, clausula in agregados.items():
         if columna not in existentes:
@@ -832,6 +890,12 @@ def asegurar_esquema_contratos() -> None:
     db.session.commit()
     try:
         db.session.execute(text("UPDATE contratos SET cuenta_id = 1 WHERE cuenta_id IS NULL"))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+    try:
+        db.session.execute(text("UPDATE contratos SET tipo_ajuste = 'IPC' WHERE tipo_ajuste IS NULL"))
+        db.session.execute(text("UPDATE contratos SET frecuencia_ajuste_meses = 3 WHERE frecuencia_ajuste_meses IS NULL"))
         db.session.commit()
     except Exception:
         db.session.rollback()
