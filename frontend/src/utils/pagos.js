@@ -2,7 +2,7 @@
 // Funciones puras: formato, validación y cálculos RF05 sin estado ni JSX.
 import { formatearDireccionCompleta } from './propiedades.js';
 
-export const MEDIOS_PAGO = ['efectivo', 'transferencia', 'deposito'];
+export const MEDIOS_PAGO = ['efectivo', 'transferencia', 'deposito', 'mercadopago'];
 
 export const PATRON_PERIODO = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -13,7 +13,7 @@ export const MESES = [
 
 export const MESES_CORTOS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
-export const MEDIOS_LEGIBLES = { efectivo: 'Efectivo', transferencia: 'Transferencia', deposito: 'Depósito' };
+export const MEDIOS_LEGIBLES = { efectivo: 'Efectivo', transferencia: 'Transferencia', deposito: 'Depósito', mercadopago: 'Mercado Pago' };
 
 export const CONCEPTOS_LEGIBLES = { ALQUILER: 'Canon mensual', DEPOSITO: 'Depósito en garantía' };
 

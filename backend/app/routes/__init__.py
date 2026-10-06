@@ -4,16 +4,18 @@ from app.routes.auth_routes import auth_bp
 from app.routes.cobro_routes import cobro_bp
 from app.routes.contrato_routes import contrato_bp
 from app.routes.inquilino_routes import inquilino_bp
+from app.routes.mercadopago_routes import mercadopago_bp
 from app.routes.pago_routes import pago_bp
 from app.routes.propiedad_routes import propiedad_bp
 from app.routes.propietario_routes import propietario_bp
 from app.routes.usuario_routes import usuario_bp
+from app.routes.webhook_routes import webhook_bp
 
-__all__ = ["alerta_bp", "auth_bp", "cobro_bp", "contrato_bp", "inquilino_bp", "pago_bp", "propiedad_bp", "propietario_bp", "usuario_bp"]
+__all__ = ["alerta_bp", "auth_bp", "cobro_bp", "contrato_bp", "inquilino_bp", "mercadopago_bp", "pago_bp", "propiedad_bp", "propietario_bp", "usuario_bp", "webhook_bp"]
 
 
 def registrar_rutas(app) -> None:
-    """Registra los 9 Blueprints de la API en la aplicación Flask."""
+    """Registra los 11 Blueprints de la API en la aplicación Flask."""
     app.register_blueprint(alerta_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(propiedad_bp)
@@ -22,4 +24,6 @@ def registrar_rutas(app) -> None:
     app.register_blueprint(contrato_bp)
     app.register_blueprint(pago_bp)
     app.register_blueprint(cobro_bp)
+    app.register_blueprint(mercadopago_bp)
+    app.register_blueprint(webhook_bp)
     app.register_blueprint(usuario_bp)

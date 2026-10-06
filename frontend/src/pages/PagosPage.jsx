@@ -8,6 +8,7 @@ import { getPropiedades } from '../api/propiedadService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import ModalAlerta from '../components/ModalAlerta.jsx';
 import ModalComprobante from '../components/ModalComprobante.jsx';
+import ModalCobroMercadoPago from '../components/ModalCobroMercadoPago.jsx';
 import ModalEditarPago from '../components/ModalEditarPago.jsx';
 import TablaCobrosPendientes from '../components/TablaCobrosPendientes.jsx';
 import TablaPagos from '../components/TablaPagos.jsx';
@@ -102,6 +103,8 @@ export default function PagosPage() {
   const [pagoAEliminar, setPagoAEliminar] = useState(null);
   const [descartePendiente, setDescartePendiente] = useState(false);
   const [comprobante, setComprobante] = useState(null);
+  // Enlace de Mercado Pago: fila seleccionada para generar init_point.
+  const [cobroMP, setCobroMP] = useState(null);
 
   const cargarDatos = async () => {
     try {
@@ -986,11 +989,15 @@ export default function PagosPage() {
                     onCobrar={iniciarCobro}
                     onRecordatorio={enviarRecordatorioCobro}
                     enviandoRecordatorioId={enviandoRecordatorioId}
+                    onLinkMP={setCobroMP}
                   />
                 )}
               </>
             )}
           </>
+        )}
+        {cobroMP && (
+          <ModalCobroMercadoPago item={cobroMP} onClose={() => setCobroMP(null)} />
         )}
 
         {vista === 'cobrados' && (

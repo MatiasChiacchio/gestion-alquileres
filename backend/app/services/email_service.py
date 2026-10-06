@@ -101,6 +101,7 @@ _ETIQUETAS_MEDIO_PAGO = {
     "efectivo": "Efectivo",
     "transferencia": "Transferencia",
     "deposito": "Depósito",
+    "mercadopago": "Mercado Pago",
 }
 
 
@@ -402,7 +403,7 @@ def enviar_recordatorio_vencimiento(contrato_id: int, periodo: str | None = None
     }
     # Link de pago dinámico: si Mercado Pago falla o no hay token, el
     # correo sale igual con la transferencia como alternativa (resiliente).
-    link_pago = crear_orden_pago(contrato, estado["saldo_restante"], estado["periodo"])
+    link_pago = crear_orden_pago(contrato, estado["saldo_restante"], estado["periodo"], cuenta_id)
     texto_plano, html = _plantillas_recordatorio(datos, link_pago, _datos_bancarios())
 
     asunto = (

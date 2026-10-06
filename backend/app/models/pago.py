@@ -26,6 +26,9 @@ class Pago(db.Model):
     # Trazabilidad contable de mora: días de atraso e interés aplicado.
     dias_retraso = db.Column(db.Integer, nullable=False, default=0)
     interes_mora = db.Column(db.Numeric(12, 2), nullable=False, default=0)
+    # Idempotencia de conciliación con Mercado Pago: payment_id externo único.
+    # NULL para cobros manuales; UNIQUE impide duplicar un webhook reintentado.
+    mp_payment_id = db.Column(db.String(64), nullable=True, unique=True)
     fecha_creacion = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
     # Relación muchos a uno con contrato.
@@ -50,5 +53,6 @@ class Pago(db.Model):
             "concepto": self.concepto or "ALQUILER",
             "dias_retraso": int(self.dias_retraso) if self.dias_retraso is not None else 0,
             "interes_mora": float(self.interes_mora) if self.interes_mora is not None else 0.0,
+            "mp_payment_id": self.mp_payment_id,
             "fecha_creacion": self.fecha_creacion.isoformat() if self.fecha_creacion else None,
         }

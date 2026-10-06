@@ -1,0 +1,256 @@
+"""Cobros Automatizados con Mercado Pago: vinculación, preferencia y webhook.
+
+V1: concepto ALQUILER exclusivamente, SQLite :memory:, SDK/API mockeada.
+Reglas: external_reference canónico, idempotencia por mp_payment_id,
+aislamiento estricto por cuenta y montos Decimal (sin float).
+"""
+from datetime import date
+from decimal import Decimal
+from unittest.mock import patch
+
+import pytest
+from cryptography.fernet import Fernet
+from werkzeug.security import generate_password_hash
+
+from app import db
+from app.models.cuenta import Cuenta
+from app.models.inquilino import Inquilino
+from app.models.propiedad import Propiedad
+from app.models.usuario import Usuario
+from app.services import (
+    auth_service,
+    conciliacion_service,
+    contrato_service,
+    enlace_cobro_service,
+    mercadopago_config_service,
+    mercadopago_service,
+    pago_service,
+)
+
+CANON = Decimal("150000.00")
+CLAVE_FERNET = Fernet.generate_key().decode("utf-8")
+
+
+@pytest.fixture()
+def clave_fernet(app):
+    """Fija MP_FERNET_KEY válida para cifrado/descifrado en tests."""
+    app.config["MP_FERNET_KEY"] = CLAVE_FERNET
+    return CLAVE_FERNET
+
+
+def _cuenta(db_session, nombre="Cuenta MP"):
+    cuenta = Cuenta(nombre=nombre, activo=True)
+    db_session.add(cuenta)
+    db_session.flush()
+    return cuenta
+
+
+def _usuario(db_session, cuenta, username, rol="ADMIN"):
+    usuario = Usuario(
+        cuenta_id=cuenta.id,
+        username=username,
+        password_hash=generate_password_hash("clave-segura-123456"),
+        nombre="Usuario MP",
+        rol=rol,
+        activo=True,
+        token_version=1,
+    )
+    db_session.add(usuario)
+    db_session.flush()
+    return usuario
+
+
+def _contrato(db_session, cuenta, dni="60000001"):
+    propiedad = Propiedad(cuenta_id=cuenta.id, direccion="Calle MP 100", precio_base=CANON)
+    db_session.add(propiedad)
+    db_session.flush()
+    inquilino = Inquilino(cuenta_id=cuenta.id, nombre="Pago", apellido="MP", dni=dni)
+    db_session.add(inquilino)
+    db_session.flush()
+    return contrato_service.crear_contrato(
+        propiedad.id, inquilino.id, date(2026, 9, 1), date(2027, 9, 1), CANON,
+        dia_pago=10, porcentaje_mora_diaria="1.00", cuenta_id=cuenta.id,
+    )
+
+
+def _vinculacion_directa(db_session, cuenta, clave_fernet):
+    """Upsert de tokens cifrados sin red (para tests de preferencia/webhook)."""
+    from app.models.configuracion_mercadopago import ConfiguracionMercadoPago
+    from app.utils.cifrado import cifrar
+
+    config = ConfiguracionMercadoPago(
+        cuenta_id=cuenta.id,
+        mp_user_id="123456",
+        access_token_cifrado=cifrar("token-cuenta-mp"),
+        activa=True,
+    )
+    db_session.add(config)
+    db_session.commit()
+    return config
+
+
+# --- Referencia canónica ---
+
+def test_formatear_y_parsear_referencia(db_session):
+    """El external_reference respeta cuenta_{id}|contrato_{id}|periodo_{YYYY-MM}."""
+    texto = mercadopago_service.formatear_referencia(3, 12, "2026-10")
+    assert texto == "cuenta_3|contrato_12|periodo_2026-10"
+    partes = mercadopago_service.parsear_referencia(texto)
+    assert partes == {"cuenta_id": 3, "contrato_id": 12, "periodo": "2026-10"}
+
+
+def test_parsear_referencia_legacy_rechaza(db_session):
+    """El formato histórico CONTRATO_* ya no es válido para conciliar."""
+    with pytest.raises(ValueError, match="inválida"):
+        mercadopago_service.parsear_referencia("CONTRATO_5_2026-10")
+
+
+# --- Vinculación ---
+
+def test_vincular_manual_cifra_tokens(app, db_session, clave_fernet):
+    """El access_token se guarda cifrado (nunca en plano) y validado en MP."""
+    cuenta = _cuenta(db_session)
+    with patch("app.services.mercadopago_config_service.requests.get") as mock_get:
+        mock_get.return_value.status_code = 200
+        mock_get.return_value.json.return_value = {"id": 999}
+        config = mercadopago_config_service.vincular_manual("token-plano-mp", cuenta.id)
+    assert config.access_token_cifrado != "token-plano-mp"
+    assert mercadopago_config_service.obtener_token_cuenta(cuenta.id) == "token-plano-mp"
+    estado = mercadopago_config_service.estado_vinculacion(cuenta.id)
+    assert estado["vinculada"] is True
+    assert "token" not in str(estado).lower() or "token-plano" not in str(estado)
+
+
+def test_vincular_manual_rechaza_token_invalido(app, db_session, clave_fernet):
+    """Un token rechazado por MP no se persiste."""
+    cuenta = _cuenta(db_session)
+    with patch("app.services.mercadopago_config_service.requests.get") as mock_get:
+        mock_get.return_value.status_code = 401
+        with pytest.raises(ValueError, match="inválido"):
+            mercadopago_config_service.vincular_manual("mal-token", cuenta.id)
+    assert mercadopago_config_service.obtener_configuracion(cuenta.id) is None
+
+
+# --- Preferencia ---
+
+def test_crear_preferencia_usa_formato_canonico(app, db_session, clave_fernet):
+    """La preferencia lleva referencia canónica y monto Decimal exacto."""
+    cuenta = _cuenta(db_session)
+    contrato = _contrato(db_session, cuenta)
+    _vinculacion_directa(db_session, cuenta, clave_fernet)
+    with patch("app.services.mercadopago_service.requests.post") as mock_post:
+        mock_post.return_value.status_code = 201
+        mock_post.return_value.json.return_value = {"id": "pref-1", "init_point": "https://mp/init/1"}
+        resultado = mercadopago_service.crear_preferencia_cuenta(
+            contrato, Decimal("155000.00"), "2026-10", "token-cuenta-mp"
+        )
+    assert resultado == {"preference_id": "pref-1", "init_point": "https://mp/init/1"}
+    payload = mock_post.call_args.kwargs["json"]
+    assert payload["external_reference"] == f"cuenta_{cuenta.id}|contrato_{contrato.id}|periodo_2026-10"
+
+
+# --- Webhook / conciliación ---
+
+def _detalle_aprobado(cuenta, contrato, monto="150000.00"):
+    return {
+        "id": "pay-1",
+        "status": "approved",
+        "transaction_amount": monto,
+        "external_reference": f"cuenta_{cuenta.id}|contrato_{contrato.id}|periodo_2026-10",
+        "preference_id": "pref-1",
+    }
+
+
+def test_webhook_concilia_y_es_idempotente(app, db_session, clave_fernet):
+    """Primer webhook crea el pago; el reintento retorna el mismo sin duplicar."""
+    cuenta = _cuenta(db_session)
+    contrato = _contrato(db_session, cuenta)
+    _vinculacion_directa(db_session, cuenta, clave_fernet)
+    with patch("app.services.mercadopago_service.obtener_pago_mp", return_value=_detalle_aprobado(cuenta, contrato)):
+        primero = conciliacion_service.conciliar_pago_mp(cuenta.id, "pay-1")
+        segundo = conciliacion_service.conciliar_pago_mp(cuenta.id, "pay-1")
+    assert primero["duplicado"] is False
+    assert segundo["duplicado"] is True
+    assert primero["pago"].id == segundo["pago"].id
+    assert primero["pago"].medio_pago == "mercadopago"
+    assert primero["pago"].concepto == "ALQUILER"
+    assert primero["pago"].mp_payment_id == "pay-1"
+    assert pago_service.obtener_pago_por_mp_payment_id("pay-1").id == primero["pago"].id
+    assert len(pago_service.listar_pagos(contrato_id=contrato.id, cuenta_id=cuenta.id)) == 1
+
+
+def test_webhook_rechaza_cuenta_ajena(app, db_session, clave_fernet):
+    """Un cobro de la cuenta A no puede conciliarse en la cuenta B (403 en ruta)."""
+    cuenta_a = _cuenta(db_session, "Cuenta A")
+    cuenta_b = _cuenta(db_session, "Cuenta B")
+    contrato_a = _contrato(db_session, cuenta_a, dni="60000011")
+    _vinculacion_directa(db_session, cuenta_b, clave_fernet)
+    with patch(
+        "app.services.mercadopago_service.obtener_pago_mp",
+        return_value=_detalle_aprobado(cuenta_a, contrato_a),
+    ):
+        with pytest.raises(ValueError, match="otra cuenta"):
+            conciliacion_service.conciliar_pago_mp(cuenta_b.id, "pay-ajeno")
+    assert pago_service.obtener_pago_por_mp_payment_id("pay-ajeno") is None
+
+
+def test_webhook_ignora_no_aprobado(app, db_session, clave_fernet):
+    """Pagos pending/rejected no generan recibos."""
+    cuenta = _cuenta(db_session)
+    contrato = _contrato(db_session, cuenta, dni="60000021")
+    _vinculacion_directa(db_session, cuenta, clave_fernet)
+    detalle = _detalle_aprobado(cuenta, contrato)
+    detalle["status"] = "pending"
+    with patch("app.services.mercadopago_service.obtener_pago_mp", return_value=detalle):
+        with pytest.raises(ValueError, match="aprobado"):
+            conciliacion_service.conciliar_pago_mp(cuenta.id, "pay-pendiente")
+    assert pago_service.listar_pagos(cuenta_id=cuenta.id) == []
+
+
+def test_ruta_webhook_idempotente_http(app, client, db_session, clave_fernet):
+    """POST /api/webhooks/mercadopago dos veces: 201 y luego 200 duplicado."""
+    cuenta = _cuenta(db_session, "Cuenta HTTP")
+    contrato = _contrato(db_session, cuenta, dni="60000031")
+    _vinculacion_directa(db_session, cuenta, clave_fernet)
+    cuerpo = {"type": "payment", "data": {"id": "pay-http-1"}}
+    with patch(
+        "app.services.mercadopago_service.obtener_pago_mp",
+        return_value={**_detalle_aprobado(cuenta, contrato), "id": "pay-http-1"},
+    ):
+        primera = client.post(f"/api/webhooks/mercadopago?cuenta_id={cuenta.id}", json=cuerpo)
+        segunda = client.post(f"/api/webhooks/mercadopago?cuenta_id={cuenta.id}", json=cuerpo)
+    assert primera.status_code == 201
+    assert segunda.status_code == 200
+    assert segunda.get_json().get("duplicado") is True
+
+
+def test_ruta_preferencia_exige_jwt_y_saldo(app, client, db_session, clave_fernet):
+    """Sin JWT 401; período saldado 400; sin vinculación 409."""
+    cuenta = _cuenta(db_session, "Cuenta Pref")
+    contrato = _contrato(db_session, cuenta, dni="60000041")
+    operador = _usuario(db_session, cuenta, "pref_op")
+    sin_token = client.post(
+        "/api/mercadopago/preferencias",
+        json={"contrato_id": contrato.id, "periodo": "2026-10"},
+    )
+    assert sin_token.status_code == 401
+    cabecera = {"Authorization": f"Bearer {auth_service.generar_token(operador)}"}
+    sin_vinculo = client.post(
+        "/api/mercadopago/preferencias",
+        json={"contrato_id": contrato.id, "periodo": "2026-10"},
+        headers=cabecera,
+    )
+    assert sin_vinculo.status_code == 409
+    _vinculacion_directa(db_session, cuenta, clave_fernet)
+    contrato_id = contrato.id
+    cuenta_id = cuenta.id
+    pago_service.registrar_pago(
+        contrato_id, CANON, date(2026, 10, 5), "2026-10", "efectivo", cuenta_id=cuenta_id
+    )
+    db.session.expunge_all()
+    saldado = client.post(
+        "/api/mercadopago/preferencias",
+        json={"contrato_id": contrato_id, "periodo": "2026-10"},
+        headers=cabecera,
+    )
+    assert saldado.status_code == 400

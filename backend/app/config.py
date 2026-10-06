@@ -81,6 +81,16 @@ class Config:
     # Sin token, los correos salen igual con los datos de transferencia.
     MERCADOPAGO_ACCESS_TOKEN = os.getenv("MERCADOPAGO_ACCESS_TOKEN", "")
 
+    # Cobros Automatizados por tenant (V1: concepto ALQUILER).
+    # MP_APP_ID/SECRET para OAuth; MP_WEBHOOK_SECRET para x-signature;
+    # MP_FERNET_KEY (clave Fernet urlsafe-base64) cifra tokens en BD.
+    # BACKEND_URL arma la notification_url pública del webhook.
+    MP_APP_ID = os.getenv("MP_APP_ID", "")
+    MP_APP_SECRET = os.getenv("MP_APP_SECRET", "")
+    MP_WEBHOOK_SECRET = os.getenv("MP_WEBHOOK_SECRET", "")
+    MP_FERNET_KEY = os.getenv("MP_FERNET_KEY", "")
+    BACKEND_URL = os.getenv("BACKEND_URL", "").rstrip("/")
+
     # Datos bancarios para transferencia como alternativa de pago.
     # Opcionales: si están vacíos, el correo indica coordinar con la administración.
     TRANSFER_BANCO = os.getenv("TRANSFER_BANCO", "")

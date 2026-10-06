@@ -16,7 +16,7 @@ from app import db
 from app.models.contrato import Contrato
 from app.models.pago import Pago
 
-MEDIOS_PAGO = ("efectivo", "transferencia", "deposito")
+MEDIOS_PAGO = ("efectivo", "transferencia", "deposito", "mercadopago")
 CONCEPTOS_PAGO = ("ALQUILER", "DEPOSITO")
 _PATRON_PERIODO = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 
@@ -671,6 +671,18 @@ def obtener_pago_por_id(pago_id: int, cuenta_id: int | None = None) -> Pago:
     return pago
 
 
+def obtener_pago_por_mp_payment_id(mp_payment_id: str | None) -> Pago | None:
+    """Retorna el pago conciliado con ese payment_id de Mercado Pago o None.
+
+    Clave de idempotencia del webhook: ante reintentos se responde 200 sin
+    duplicar el recibo.
+    """
+    identificador = (mp_payment_id or "").strip() if isinstance(mp_payment_id, str) else ""
+    if not identificador:
+        return None
+    return Pago.query.filter_by(mp_payment_id=identificador).first()
+
+
 def registrar_pago(
     contrato_id: int,
     monto,
@@ -680,6 +692,7 @@ def registrar_pago(
     incluir_mora=True,
     cuenta_id: int | None = None,
     concepto: str | None = None,
+    mp_payment_id: str | None = None,
 ) -> Pago:
     """Registra un pago calculando mora por día de vencimiento (RF05 + mora).
 
@@ -694,6 +707,9 @@ def registrar_pago(
 
     Con `concepto="DEPOSITO"` delega al cobro de garantía: sin mora ni
     día de corte (el período se deriva del mes de la fecha de pago).
+
+    Con `mp_payment_id` (webhook de Mercado Pago) el pago queda marcado
+    para idempotencia: un reintento con el mismo id no duplica el recibo.
     """
     if _validar_concepto(concepto) == "DEPOSITO":
         return registrar_cobro_deposito(
@@ -727,6 +743,7 @@ def registrar_pago(
         dias_retraso=mora["dias_retraso"],
         interes_mora=interes,
         concepto="ALQUILER",
+        mp_payment_id=(mp_payment_id.strip() if isinstance(mp_payment_id, str) and mp_payment_id.strip() else None),
     )
     try:
         db.session.add(pago)
@@ -1130,7 +1147,7 @@ def obtener_depositos_pendientes_liquidacion(
 
 
 def asegurar_esquema_pagos() -> None:
-    """Migración defensiva: agrega mora contable, cuenta y concepto si faltan."""
+    """Migración defensiva: agrega mora contable, cuenta, concepto y MP si faltan."""
     from sqlalchemy import inspect, text
 
     inspector = inspect(db.engine)
@@ -1149,6 +1166,9 @@ def asegurar_esquema_pagos() -> None:
         "concepto": "ADD COLUMN concepto VARCHAR(20) DEFAULT 'ALQUILER'"
         if es_sqlite
         else "ADD COLUMN concepto VARCHAR(20) NOT NULL DEFAULT 'ALQUILER'",
+        "mp_payment_id": "ADD COLUMN mp_payment_id VARCHAR(64)"
+        if es_sqlite
+        else "ADD COLUMN mp_payment_id VARCHAR(64) NULL",
     }
     for columna, clausula in agregados.items():
         if columna not in existentes:

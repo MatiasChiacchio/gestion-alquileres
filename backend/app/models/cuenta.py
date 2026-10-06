@@ -42,6 +42,19 @@ class Cuenta(db.Model):
     pagos = db.relationship(
         "Pago", back_populates="cuenta", lazy="select", cascade="all, delete-orphan"
     )
+    configuracion_mercadopago = db.relationship(
+        "ConfiguracionMercadoPago",
+        back_populates="cuenta",
+        lazy="select",
+        cascade="all, delete-orphan",
+        uselist=False,
+    )
+    enlaces_cobro_mercadopago = db.relationship(
+        "EnlaceCobroMercadoPago",
+        back_populates="cuenta",
+        lazy="select",
+        cascade="all, delete-orphan",
+    )
 
     def __repr__(self) -> str:
         """Representación legible de la cuenta."""

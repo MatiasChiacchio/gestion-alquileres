@@ -7,6 +7,7 @@ import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { useAutoLogout } from './hooks/useAutoLogout.js';
 
 const ContratosPage = lazy(() => import('./pages/ContratosPage'));
+const ConfiguracionPagosPage = lazy(() => import('./pages/ConfiguracionPagosPage'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'));
 const InquilinosPage = lazy(() => import('./pages/InquilinosPage'));
@@ -77,6 +78,14 @@ function App() {
                 element={
                   <RoleRoute roles={['ADMIN']}>
                     <UsuariosPage />
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/configuracion/pagos"
+                element={
+                  <RoleRoute roles={['ADMIN']}>
+                    <ConfiguracionPagosPage />
                   </RoleRoute>
                 }
               />
