@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, Banknote, Bell, DollarSign, FileText, Home, PlusCircle, Scale } from 'lucide-react';
+import { AlertTriangle, Banknote, Bell, DollarSign, FileText, Home, PiggyBank, PlusCircle, Scale } from 'lucide-react';
 import { getAlertas } from '../api/alertaService';
 import { getContratos, getDepositosPendientes } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
@@ -32,7 +32,7 @@ export default function DashboardPage() {
   const [contratos, setContratos] = useState([]);
   const [pagos, setPagos] = useState([]);
   const [cobrosPendientes, setCobrosPendientes] = useState([]);
-  const [alertas, setAlertas] = useState({ contratos: [], pagos: [], resumen: { rojas: 0 } });
+  const [alertas, setAlertas] = useState({ contratos: [], pagos: [], depositos_pendientes: [], resumen: { rojas: 0 } });
   // Depósitos en custodia de contratos no activos pendientes de
   // liquidación (endpoint dedicado, best effort como las alertas).
   const [depositos, setDepositos] = useState({ pendientes: [], cantidad: 0, total_en_custodia: 0 });
@@ -62,6 +62,7 @@ export default function DashboardPage() {
           setAlertas({
             contratos: Array.isArray(datosAlertas?.contratos) ? datosAlertas.contratos : [],
             pagos: Array.isArray(datosAlertas?.pagos) ? datosAlertas.pagos : [],
+            depositos_pendientes: Array.isArray(datosAlertas?.depositos_pendientes) ? datosAlertas.depositos_pendientes : [],
             resumen: datosAlertas?.resumen ?? { rojas: 0 },
           });
         } catch (errAlertas) {
@@ -190,10 +191,17 @@ export default function DashboardPage() {
       ? `Cobro del alquiler vencido hace ${alerta.dias_atraso} días · recargo est. ${formatCurrency(alerta.interes_estimado)}`
       : 'Próximo a vencer';
 
+  const descripcionAlertaDeposito = (alerta) =>
+    Number(alerta.total_cobrado) > 0
+      ? `Depósito cobrado en parte, restan ${formatCurrency(alerta.saldo_pendiente)}`
+      : 'Depósito en garantía aún no cobrado';
+
   // Centro de alertas: solo excepciones críticas.
   // - Mora efectiva del mes (saldo pendiente con días de atraso). Los cobros
   //   solo "próximos a vencer" se excluyen: ya tienen su agenda abajo.
   // - Fin de vigencia del contrato (requiere gestión de renovación).
+  // - Depósitos en garantía de contratos activos con saldo por cobrar
+  //   (un ítem por contrato, con acceso directo a la cobranza).
   // - Depósitos en custodia sin liquidar (un ítem agregado, sin ruido
   //   si no hay pendientes).
   const alertasMora = useMemo(
@@ -208,7 +216,8 @@ export default function DashboardPage() {
       return true;
     });
   }, [alertas]);
-  const totalAlertas = alertasMora.length + alertasVencimiento.length + (depositos.cantidad > 0 ? 1 : 0);
+  const depositosPendientesCobro = useMemo(() => alertas.depositos_pendientes ?? [], [alertas]);
+  const totalAlertas = alertasMora.length + alertasVencimiento.length + depositosPendientesCobro.length + (depositos.cantidad > 0 ? 1 : 0);
 
   // Texto agregado del ítem de depósitos (singular/plural + total en
   // custodia solo para ADMIN; el operador ve la tarea sin el agregado).
@@ -391,6 +400,25 @@ export default function DashboardPage() {
                   </span>
                   <span className={claseInsigniaSeveridad(alerta.severidad)}>
                     <AlertTriangle size={14} /> {alerta.severidad === 'roja' ? 'En mora' : 'Próximo'}
+                  </span>
+                </li>
+              ))}
+              {depositosPendientesCobro.map((alerta) => (
+                <li key={`d-${alerta.contrato_id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/60 bg-slate-950/50 px-4 py-2.5 text-sm">
+                  <span className="text-slate-200">
+                    Contrato #{alerta.contrato_id} · {alerta.propiedad_direccion} · {alerta.inquilino_nombre} — {descripcionAlertaDeposito(alerta)} (pactado {formatCurrency(alerta.monto_deposito)})
+                  </span>
+                  <span className="inline-flex items-center gap-2">
+                    <span className={claseInsigniaSeveridad(alerta.severidad)}>
+                      <PiggyBank size={14} /> Por cobrar
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/pagos')}
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-800/60 bg-amber-950/40 px-2 py-1 text-xs font-medium text-amber-300 transition-all hover:bg-amber-900/40"
+                    >
+                      <Banknote size={14} /> Cobrar
+                    </button>
                   </span>
                 </li>
               ))}

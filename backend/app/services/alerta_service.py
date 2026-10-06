@@ -1,4 +1,4 @@
-"""Servicio de alertas operativas (contratos por vencer y mora del mes)."""
+"""Servicio de alertas operativas (contratos por vencer, mora y depósitos)."""
 from datetime import date
 from decimal import Decimal
 
@@ -6,6 +6,7 @@ from app.models.contrato import Contrato
 from app.services.pago_service import (
     _interes_mora,
     _total_abonado_periodo,
+    _total_deposito_cobrado,
     calcular_mora,
 )
 
@@ -15,7 +16,7 @@ DIAS_AMARILLO_CONTRATO = 30
 
 
 def obtener_alertas(cuenta_id: int | None = None) -> dict:
-    """Contratos activos por vencer/vencidos y saldos del período actual.
+    """Contratos activos por vencer/vencidos, saldos del período y depósitos.
 
     Con cuenta_id solo considera contratos de esa cuenta (multi-tenant).
     """
@@ -77,13 +78,60 @@ def obtener_alertas(cuenta_id: int | None = None) -> dict:
         })
 
     pagos.sort(key=lambda item: (item["severidad"] != "roja", item["fecha_vencimiento"]))
+
+    # Depósitos en garantía pendientes de cobro: contratos activos con
+    # monto pactado mayor a cero y saldo remanente (cobrado parcial o nulo).
+    # Los estados terminales (DEVUELTO/RETENIDO) ya salieron de custodia.
+    depositos_pendientes = []
+    consulta_depositos = Contrato.query.filter_by(estado="activo")
+    if cuenta_id is not None:
+        consulta_depositos = consulta_depositos.filter_by(cuenta_id=int(cuenta_id))
+    for contrato in consulta_depositos.order_by(Contrato.fecha_inicio.asc()).all():
+        if getattr(contrato, "deposito_estado", None) in ("DEVUELTO", "RETENIDO"):
+            continue
+        bruto = getattr(contrato, "deposito_monto", None)
+        if bruto is None:
+            continue
+        exigible = Decimal(str(bruto))
+        if exigible <= Decimal("0.00"):
+            continue
+        cobrado = _total_deposito_cobrado(contrato.id)
+        saldo = exigible - cobrado
+        if saldo <= Decimal("0.00"):
+            continue
+        inquilino = contrato.inquilino
+        propiedad = contrato.propiedad
+        depositos_pendientes.append({
+            "contrato_id": contrato.id,
+            "propiedad_id": contrato.propiedad_id,
+            "inquilino_id": contrato.inquilino_id,
+            "inquilino_nombre": (
+                f"{inquilino.nombre} {inquilino.apellido}".strip()
+                if inquilino is not None
+                else f"ID {contrato.inquilino_id}"
+            ),
+            "propiedad_direccion": (
+                propiedad.direccion
+                if propiedad is not None
+                else f"ID {contrato.propiedad_id}"
+            ),
+            "monto_deposito": float(exigible),
+            "total_cobrado": float(cobrado),
+            "saldo_pendiente": float(saldo),
+            "deposito_estado": contrato.deposito_estado,
+            "fecha_inicio_contrato": contrato.fecha_inicio.isoformat() if contrato.fecha_inicio else None,
+            "severidad": "amarilla",
+        })
+
     return {
         "periodo": periodo_actual,
         "contratos": contratos,
         "pagos": pagos,
+        "depositos_pendientes": depositos_pendientes,
         "resumen": {
             "contratos_alerta": len(contratos),
             "pagos_alerta": len(pagos),
+            "depositos_alerta": len(depositos_pendientes),
             "rojas": sum(1 for i in contratos + pagos if i["severidad"] == "roja"),
         },
     }
