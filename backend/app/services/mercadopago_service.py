@@ -196,6 +196,14 @@ def crear_orden_pago(contrato, saldo_pendiente, periodo: str, cuenta_id=None) ->
             "payer": {"email": email, "name": nombre},
             "external_reference": referencia,
         }
+        # Webhook multi-tenant: con cuenta_id el aviso de MP llega con
+        # ?cuenta_id= y la conciliación automática puede rutear el pago.
+        # Sin esto el webhook responde 400 y el cobro no se concilia solo.
+        base = _backend_url()
+        if base and cuenta_id is not None:
+            payload["notification_url"] = (
+                f"{base}/api/webhooks/mercadopago?cuenta_id={int(cuenta_id)}"
+            )
         respuesta = requests.post(
             _URL_PREFERENCIAS,
             json=payload,

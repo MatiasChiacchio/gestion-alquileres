@@ -254,3 +254,63 @@ def test_ruta_preferencia_exige_jwt_y_saldo(app, client, db_session, clave_ferne
         headers=cabecera,
     )
     assert saldado.status_code == 400
+
+
+# --- Estado para la UI simple ---
+
+def test_estado_incluye_fecha_vinculacion_sin_tokens(app, db_session, clave_fernet):
+    """La UI muestra ID de cuenta y fecha sin exponer credenciales."""
+    from datetime import datetime
+
+    cuenta = _cuenta(db_session)
+    _vinculacion_directa(db_session, cuenta, clave_fernet)
+    estado = mercadopago_config_service.estado_vinculacion(cuenta.id)
+    assert estado["vinculada"] is True
+    assert estado["mp_user_id"] == "123456"
+    datetime.fromisoformat(estado["fecha_vinculacion"])
+    assert "token-cuenta-mp" not in str(estado)
+    sin_vinculo = mercadopago_config_service.estado_vinculacion(999999)
+    assert sin_vinculo == {
+        "vinculada": False,
+        "mp_user_id": None,
+        "activa": False,
+        "expira_en": None,
+        "fecha_vinculacion": None,
+    }
+
+
+# --- Orden de pago multi-tenant (recordatorio por email) ---
+
+def test_crear_orden_pago_usa_token_del_tenant(app, db_session, clave_fernet):
+    """El enlace del mail sale con el token de la cuenta y notification_url."""
+    cuenta = _cuenta(db_session)
+    contrato = _contrato(db_session, cuenta, dni="60000051")
+    _vinculacion_directa(db_session, cuenta, clave_fernet)
+    app.config["BACKEND_URL"] = "https://api.ejemplo.com"
+    with patch("app.services.mercadopago_service.requests.post") as mock_post:
+        mock_post.return_value.status_code = 201
+        mock_post.return_value.json.return_value = {"id": "pref-2", "init_point": "https://mp/init/2"}
+        enlace = mercadopago_service.crear_orden_pago(
+            contrato, Decimal("150000.00"), "2026-10", cuenta.id
+        )
+    assert enlace == "https://mp/init/2"
+    llamada = mock_post.call_args
+    assert llamada.kwargs["headers"]["Authorization"] == "Bearer token-cuenta-mp"
+    payload = llamada.kwargs["json"]
+    assert payload["external_reference"] == f"cuenta_{cuenta.id}|contrato_{contrato.id}|periodo_2026-10"
+    assert payload["notification_url"] == (
+        f"https://api.ejemplo.com/api/webhooks/mercadopago?cuenta_id={cuenta.id}"
+    )
+
+
+def test_crear_orden_pago_sin_vinculacion_omite_boton(app, db_session, clave_fernet):
+    """Sin credenciales no hay enlace: el mail sale solo con transferencia."""
+    cuenta = _cuenta(db_session)
+    contrato = _contrato(db_session, cuenta, dni="60000061")
+    app.config["MERCADOPAGO_ACCESS_TOKEN"] = ""
+    with patch("app.services.mercadopago_service.requests.post") as mock_post:
+        enlace = mercadopago_service.crear_orden_pago(
+            contrato, Decimal("150000.00"), "2026-10", cuenta.id
+        )
+    assert enlace is None
+    mock_post.assert_not_called()

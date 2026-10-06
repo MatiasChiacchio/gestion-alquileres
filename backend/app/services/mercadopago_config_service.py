@@ -52,12 +52,21 @@ def estado_vinculacion(cuenta_id: int) -> dict:
     """Estado público de vinculación (sin tokens) para la UI."""
     config = obtener_configuracion(cuenta_id)
     if config is None:
-        return {"vinculada": False, "mp_user_id": None, "activa": False, "expira_en": None}
+        return {
+            "vinculada": False,
+            "mp_user_id": None,
+            "activa": False,
+            "expira_en": None,
+            "fecha_vinculacion": None,
+        }
     return {
         "vinculada": True,
         "mp_user_id": config.mp_user_id,
         "activa": bool(config.activa),
         "expira_en": config.expira_en.isoformat() if config.expira_en else None,
+        "fecha_vinculacion": config.fecha_actualizacion.isoformat()
+        if config.fecha_actualizacion
+        else None,
     }
 
 

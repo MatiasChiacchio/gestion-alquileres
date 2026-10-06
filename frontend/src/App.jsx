@@ -12,6 +12,7 @@ const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'));
 const InquilinosPage = lazy(() => import('./pages/InquilinosPage'));
 const LoginPage = lazy(() => import('./pages/LoginPage'));
+const MpCallbackPage = lazy(() => import('./pages/MpCallbackPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 const PagosHistorialPage = lazy(() => import('./pages/PagosHistorialPage'));
 const PagosPage = lazy(() => import('./pages/PagosPage'));
@@ -86,6 +87,14 @@ function App() {
                 element={
                   <RoleRoute roles={['ADMIN']}>
                     <ConfiguracionPagosPage />
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/mp/callback"
+                element={
+                  <RoleRoute roles={['ADMIN']}>
+                    <MpCallbackPage />
                   </RoleRoute>
                 }
               />
