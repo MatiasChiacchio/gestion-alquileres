@@ -401,9 +401,20 @@ def enviar_recordatorio_vencimiento(contrato_id: int, periodo: str | None = None
         "dias_retraso": estado["dias_retraso"],
         "interes_estimado": estado["interes_estimado"],
     }
-    # Link de pago dinámico: si Mercado Pago falla o no hay token, el
-    # correo sale igual con la transferencia como alternativa (resiliente).
-    link_pago = crear_orden_pago(contrato, estado["saldo_restante"], estado["periodo"], cuenta_id)
+    # Botón de pago online solo con credenciales del tenant dueño del
+    # contrato: jamás se usa un token global ajeno a su cuenta. Sin
+    # vinculación el correo sale igual, solo con transferencia.
+    from app.services import mercadopago_config_service
+
+    cuenta_cobro = cuenta_id if cuenta_id is not None else contrato.cuenta_id
+    if mercadopago_config_service.obtener_configuracion(cuenta_cobro) is None:
+        logger.info(
+            "Recordatorio contrato %s sin Mercado Pago vinculado: correo sin botón de pago.",
+            contrato.id,
+        )
+        link_pago = None
+    else:
+        link_pago = crear_orden_pago(contrato, estado["saldo_restante"], estado["periodo"], cuenta_id)
     texto_plano, html = _plantillas_recordatorio(datos, link_pago, _datos_bancarios())
 
     asunto = (

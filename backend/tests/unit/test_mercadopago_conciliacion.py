@@ -304,13 +304,36 @@ def test_crear_orden_pago_usa_token_del_tenant(app, db_session, clave_fernet):
 
 
 def test_crear_orden_pago_sin_vinculacion_omite_boton(app, db_session, clave_fernet):
-    """Sin credenciales no hay enlace: el mail sale solo con transferencia."""
+    """Sin vinculación no hay enlace aunque exista token global: el mail sale
+    solo con transferencia (sin fallback a otra cuenta)."""
     cuenta = _cuenta(db_session)
     contrato = _contrato(db_session, cuenta, dni="60000061")
-    app.config["MERCADOPAGO_ACCESS_TOKEN"] = ""
+    app.config["MERCADOPAGO_ACCESS_TOKEN"] = "token-global-ajeno"
     with patch("app.services.mercadopago_service.requests.post") as mock_post:
         enlace = mercadopago_service.crear_orden_pago(
             contrato, Decimal("150000.00"), "2026-10", cuenta.id
         )
     assert enlace is None
     mock_post.assert_not_called()
+
+
+def test_recordatorio_sin_vinculacion_sale_sin_boton_mp(app, db_session, clave_fernet):
+    """El correo llega igual pero sin 'Pagar con Mercado Pago' (solo transferencia)."""
+    from app.services import email_service
+
+    cuenta = _cuenta(db_session)
+    contrato = _contrato(db_session, cuenta, dni="60000071")
+    contrato.inquilino.email = "inquilino@ejemplo.com"
+    db_session.commit()
+    app.config["RESEND_API_KEY"] = "clave-prueba"
+    app.config["MERCADOPAGO_ACCESS_TOKEN"] = "token-global-ajeno"
+    with patch("app.services.email_service.enviar_correo", return_value=True) as mock_envio:
+        with patch("app.services.mercadopago_service.requests.post") as mock_post:
+            destino = email_service.enviar_recordatorio_vencimiento(
+                contrato.id, "2026-10", cuenta.id
+            )
+    assert destino == "inquilino@ejemplo.com"
+    mock_post.assert_not_called()
+    html = mock_envio.call_args.args[2]
+    assert "Pagar con Mercado Pago" not in html
+    assert "transferencia" in html.lower()

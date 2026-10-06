@@ -148,8 +148,10 @@ def obtener_pago_mp(mp_payment_id: str, token_cuenta: str) -> dict:
 def crear_orden_pago(contrato, saldo_pendiente, periodo: str, cuenta_id=None) -> str | None:
     """Compatibilidad legacy para recordatorios por email (resiliente, nunca lanza).
 
-    Si la cuenta tiene vinculación activa usa su token y la referencia
-    canónica; si no, usa el token global con la referencia histórica.
+    Aislamiento multi-tenant estricto: con cuenta_id solo se usa el token
+    de esa cuenta; si no tiene vinculación activa retorna None sin recurrir
+    al token global (un cobro jamás debe dirigirse a otra cuenta). Sin
+    cuenta_id conserva el comportamiento histórico con el token global.
     Retorna el init_point o None.
     """
     try:
@@ -162,7 +164,11 @@ def crear_orden_pago(contrato, saldo_pendiente, periodo: str, cuenta_id=None) ->
                 token = mercadopago_config_service.obtener_token_cuenta(int(cuenta_id))
                 referencia = formatear_referencia(int(cuenta_id), contrato.id, periodo)
             except ValueError:
-                token = ""
+                logger.info(
+                    "Mercado Pago sin vinculación en cuenta %s: recordatorio sin botón de pago.",
+                    cuenta_id,
+                )
+                return None
         if not token:
             token = _token_global()
         if not token:
