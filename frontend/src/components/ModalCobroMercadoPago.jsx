@@ -8,10 +8,15 @@ import { normalizarTelefonoAR, periodoLegible } from '../utils/pagos.js';
 // Modal de cobro con Mercado Pago: genera el link (init_point) para el
 // contrato + período, permite copiarlo y compartirlo por WhatsApp con
 // https://wa.me/ (sin backend de Meta). V1: concepto ALQUILER.
-export default function ModalCobroMercadoPago({ item, onClose }) {
+export default function ModalCobroMercadoPago({ item, onClose = () => {} }) {
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
   const [cobro, setCobro] = useState(null);
+
+  // Cierre blindado: nunca lanza si onClose no es función.
+  const cerrar = () => {
+    if (typeof onClose === 'function') onClose();
+  };
 
   useEffect(() => {
     let cancelado = false;
@@ -24,8 +29,14 @@ export default function ModalCobroMercadoPago({ item, onClose }) {
       try {
         setCargando(true);
         setError(null);
+        if (typeof crearPreferenciaCobro !== 'function') {
+          throw new Error('Servicio de cobro no disponible.');
+        }
         const datos = await crearPreferenciaCobro(item.contrato_id, item.periodo);
-        if (!cancelado) setCobro(datos);
+        if (!cancelado) {
+          if (datos?.init_point) setCobro(datos);
+          else setError('Mercado Pago no devolvió el enlace de pago.');
+        }
       } catch (err) {
         if (cancelado) return;
         const mensaje = err.response?.data?.error || 'No se pudo generar el enlace de pago.';
@@ -43,14 +54,15 @@ export default function ModalCobroMercadoPago({ item, onClose }) {
     return () => { cancelado = true; };
   }, [item]);
 
-  // Cierre con Escape.
+  // Cierre con Escape (blindado ante onClose no invocable).
   useEffect(() => {
     const manejarTecla = (evento) => {
-      if (evento.key === 'Escape') onClose?.();
+      if (evento.key === 'Escape') cerrar();
     };
     document.addEventListener('keydown', manejarTecla);
     return () => document.removeEventListener('keydown', manejarTecla);
-  }, [onClose]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (!item) return null;
   const telefono = normalizarTelefonoAR(item?.inquilino_telefono);
@@ -67,7 +79,7 @@ export default function ModalCobroMercadoPago({ item, onClose }) {
       aria-modal="true"
       aria-label={`Cobrar con Mercado Pago al contrato ${item?.contrato_id}`}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
-      onClick={onClose}
+      onClick={cerrar}
     >
       <div
         className="w-full max-w-md rounded-2xl border border-slate-800/80 bg-slate-900/95 p-5 shadow-2xl"
@@ -82,7 +94,7 @@ export default function ModalCobroMercadoPago({ item, onClose }) {
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={cerrar}
             aria-label="Cerrar"
             className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-800/60 hover:text-slate-100"
           >

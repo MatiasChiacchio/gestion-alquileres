@@ -92,19 +92,21 @@ const celdaSaldoDesglosado = (item) => {
 // Sin lógica de carga.
 export default function TablaCobrosPendientes({
   lista,
-  onCobrar,
+  onCobrar = null,
   cobrandoContratoId = null,
-  onRecordatorio,
+  onRecordatorio = null,
   enviandoRecordatorioId = null,
-  onLinkMP,
+  onLinkMP = null,
 }) {
   const botonLinkMP = (item) => {
     // Solo canon mensual con período: la garantía V1 no usa Mercado Pago.
+    // Sin handler no se renderiza el botón (nunca se invoca undefined).
     if (!item || esDeposito(item) || !item?.periodo) return null;
+    if (typeof onLinkMP !== 'function') return null;
     return (
       <button
         type="button"
-        onClick={() => onLinkMP?.(item)}
+        onClick={() => onLinkMP(item)}
         title={`Generar enlace de Mercado Pago para ${item.inquilino_nombre}`}
         aria-label={`Generar enlace de Mercado Pago para ${item.inquilino_nombre}`}
         className="inline-flex items-center gap-1.5 rounded-xl border border-sky-800/60 bg-sky-950/50 px-3 py-1.5 text-sm font-medium text-sky-300 transition-all hover:bg-sky-900/60"

@@ -13,9 +13,21 @@ export default function ConfiguracionPagosPage() {
   const [estado, setEstado] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
-  const [aviso, setAviso] = useState(null);
   const [tokenManual, setTokenManual] = useState('');
   const [guardando, setGuardando] = useState(false);
+  // Aviso inicial perezoso: si el frontend es el redirect_uri de MP y vuelve
+  // con ?code=, se informa sin un efecto con setState (evita renders en cascada).
+  const [aviso, setAviso] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('code')) {
+        return { tipo: 'info', mensaje: 'Código OAuth detectado. Completá la vinculación desde el botón "Vincular con Mercado Pago".' };
+      }
+    } catch {
+      // Sin URL disponible (SSR/tests): sin aviso inicial.
+    }
+    return null;
+  });
 
   const cargar = useCallback(async () => {
     try {
@@ -31,14 +43,6 @@ export default function ConfiguracionPagosPage() {
   }, []);
 
   useEffect(() => { cargar(); }, [cargar]);
-
-  // Atiende el retorno OAuth (?code=) si el frontend es el redirect_uri.
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('code')) {
-      setAviso({ tipo: 'info', mensaje: 'Código OAuth detectado. Completá la vinculación desde el botón "Vincular con Mercado Pago".' });
-    }
-  }, []);
 
   const iniciarOAuth = async () => {
     try {
