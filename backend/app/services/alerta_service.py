@@ -123,15 +123,30 @@ def obtener_alertas(cuenta_id: int | None = None) -> dict:
             "severidad": "amarilla",
         })
 
+    # Ajustes trimestrales por IPC: contratos activos que ya cumplieron el
+    # ciclo, listos para aplicar o aguardando índices oficiales. Solo lectura.
+    try:
+        from app.services import ajuste_service
+
+        ajustes_ipc = ajuste_service.contratos_con_ajuste_pendiente(
+            cuenta_id=cuenta_id, fecha_referencia=hoy
+        )
+    except Exception:
+        ajustes_ipc = []
+
     return {
         "periodo": periodo_actual,
         "contratos": contratos,
         "pagos": pagos,
         "depositos_pendientes": depositos_pendientes,
+        "ajustes_ipc": ajustes_ipc,
         "resumen": {
             "contratos_alerta": len(contratos),
             "pagos_alerta": len(pagos),
             "depositos_alerta": len(depositos_pendientes),
-            "rojas": sum(1 for i in contratos + pagos if i["severidad"] == "roja"),
+            "ajustes_alerta": len(ajustes_ipc),
+            "rojas": sum(
+                1 for i in contratos + pagos + ajustes_ipc if i["severidad"] == "roja"
+            ),
         },
     }

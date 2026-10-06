@@ -7,7 +7,7 @@ from datetime import datetime
 
 from flask import Blueprint, Response, g, jsonify, request, send_from_directory
 
-from app.services import contrato_service, pago_service
+from app.services import ajuste_service, contrato_service, pago_service
 from app.utils.auth import jwt_required, roles_required
 
 contrato_bp = Blueprint("contratos", __name__, url_prefix="/api/contratos")
@@ -82,6 +82,9 @@ def crear_contrato():
             porcentaje_mora_diaria=datos.get("porcentaje_mora_diaria"),
             cuenta_id=getattr(g, "cuenta_id", None),
             deposito_monto=datos.get("deposito_monto"),
+            tipo_ajuste=datos.get("tipo_ajuste"),
+            frecuencia_ajuste_meses=datos.get("frecuencia_ajuste_meses"),
+            fecha_ultimo_ajuste=datos.get("fecha_ultimo_ajuste"),
         )
         return jsonify({"data": contrato.to_dict()}), 201
     except ValueError as exc:
@@ -360,6 +363,60 @@ def renovar_contrato(contrato_id: int):
         }), 201
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@contrato_bp.route("/<int:contrato_id>/simular-ajuste", methods=["GET"])
+@jwt_required
+def simular_ajuste(contrato_id: int):
+    """Simula el ajuste trimestral por IPC del canon locativo (solo lectura).
+
+    Retorna el período evaluado (3 meses), la inflación acumulada compuesta,
+    el canon anterior, el nuevo canon sugerido y las expensas sin modificar.
+    Con ?fecha=YYYY-MM-DD se simula a una fecha dada (default: hoy). Si
+    faltan índices oficiales responde con estado 'pendiente_datos' y el
+    aviso de espera (HTTP 200: no es un error, es espera de publicación).
+    """
+    fecha = request.args.get("fecha")
+    if fecha is not None and fecha.strip() == "":
+        fecha = None
+    if fecha is not None:
+        try:
+            datetime.strptime(fecha.strip(), "%Y-%m-%d")
+        except ValueError:
+            return jsonify({"error": "El parámetro 'fecha' debe tener formato YYYY-MM-DD."}), 400
+    try:
+        simulacion = ajuste_service.calcular_ajuste_contrato(
+            contrato_id,
+            cuenta_id=getattr(g, "cuenta_id", None),
+            fecha_referencia=fecha,
+        )
+        return jsonify({"data": simulacion}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@contrato_bp.route("/<int:contrato_id>/aplicar-ajuste", methods=["POST"])
+@jwt_required
+def aplicar_ajuste(contrato_id: int):
+    """Aplica la actualización trimestral confirmada al canon locativo.
+
+    Cuerpo JSON opcional: {"nuevo_monto"} (default: el sugerido por la
+    simulación; si se envía debe coincidir con el cálculo). Actualiza solo
+    el canon base y la fecha del último ajuste: las expensas no se tocan.
+    422 si el trimestre no está cumplido o faltan índices oficiales.
+    """
+    datos = _cuerpo_json() or {}
+    try:
+        contrato = ajuste_service.aplicar_ajuste_contrato(
+            contrato_id,
+            nuevo_monto=datos.get("nuevo_monto"),
+            cuenta_id=getattr(g, "cuenta_id", None),
+        )
+        return jsonify({"data": contrato.to_dict()}), 200
+    except ValueError as exc:
+        mensaje = str(exc)
+        codigo = 422 if ("espera" in mensaje.lower() or "no cumplió" in mensaje.lower() or "no coincide" in mensaje.lower()) else _codigo_error(exc)
+        return jsonify({"error": mensaje}), codigo
 
 
 @contrato_bp.route("/<int:contrato_id>", methods=["DELETE"])

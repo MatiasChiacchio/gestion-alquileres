@@ -37,6 +37,12 @@ class Contrato(db.Model):
     motivo_rescision = db.Column(db.String(255), nullable=True)
     # Idempotencia de avisos: True una vez notificado el vencimiento a 30 días.
     notificado_vencimiento_30d = db.Column(db.Boolean, default=False, nullable=False)
+    # Actualización del canon por IPC: tipo de índice ('IPC'), cada cuántos
+    # meses se ajusta (trimestral = 3) y último ajuste aplicado (None = nunca,
+    # se toma fecha_inicio como base del primer trimestre).
+    tipo_ajuste = db.Column(db.String(20), nullable=False, default="IPC")
+    frecuencia_ajuste_meses = db.Column(db.SmallInteger, nullable=False, default=3)
+    fecha_ultimo_ajuste = db.Column(db.Date, nullable=True)
 
     # Relaciones muchos a uno con propiedad e inquilino.
     propiedad = db.relationship("Propiedad", back_populates="contratos", lazy="select")
@@ -91,4 +97,19 @@ class Contrato(db.Model):
             "fecha_rescision": self.fecha_rescision.isoformat() if self.fecha_rescision else None,
             "motivo_rescision": self.motivo_rescision,
             "notificado_vencimiento_30d": bool(self.notificado_vencimiento_30d),
+            # Ajuste IPC del canon locativo (las expensas no se ajustan).
+            "tipo_ajuste": self.tipo_ajuste or "IPC",
+            "frecuencia_ajuste_meses": int(self.frecuencia_ajuste_meses) if self.frecuencia_ajuste_meses is not None else 3,
+            "fecha_ultimo_ajuste": self.fecha_ultimo_ajuste.isoformat() if self.fecha_ultimo_ajuste else None,
+            "fecha_proximo_ajuste": self._fecha_proximo_ajuste_iso(),
         }
+
+    def _fecha_proximo_ajuste_iso(self):
+        """Primer día del mes siguiente al trimestre base (None sin inicio)."""
+        try:
+            from app.services import ajuste_service
+
+            proxima = ajuste_service.fecha_proximo_ajuste(self)
+            return proxima.isoformat() if proxima is not None else None
+        except Exception:
+            return None
