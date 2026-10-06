@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useLocation } from 'react-router-dom';
-import { Bell, FileCheck, FileText, HandCoins, History, Paperclip, RefreshCw, Scale, Search, TrendingUp, X, XCircle } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { Bell, FileCheck, FileText, HandCoins, History, Paperclip, RefreshCw, Scale, Search, Trash2, TrendingUp, X, XCircle } from 'lucide-react';
 import { actualizarDeposito, aplicarAjuste, cambiarEstadoContrato, createContrato, deleteContrato, getContratos, obtenerAdjuntoContrato, procesarVencimientosContratos, renovarContrato, simularAjuste, subirAdjuntoContrato } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { getPropiedades } from '../api/propiedadService';
 import { useAuth } from '../context/AuthContext.jsx';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import BadgeEstado from '../components/ui/BadgeEstado.jsx';
-import BotonEliminar from '../components/ui/BotonEliminar.jsx';
+import ActionMenu from '../components/ui/ActionMenu.jsx';
 import { estaProximoAVencer, estaVencido } from '../utils/vencimientos.js';
 import ModalAlerta from '../components/ModalAlerta.jsx';
 import { formatearDireccionCompleta } from '../utils/propiedades.js';
@@ -111,6 +111,7 @@ const ACEPTAR_ADJUNTO = '.pdf,.png,.jpg,.jpeg,.webp';
 
 export default function ContratosPage() {
   const { isAdmin } = useAuth();
+  const navegar = useNavigate();
   const [contratos, setContratos] = useState([]);
   const [propiedades, setPropiedades] = useState([]);
   const [inquilinos, setInquilinos] = useState([]);
@@ -780,96 +781,95 @@ export default function ContratosPage() {
     return `${base} bg-white/25 text-white`;
   };
 
-  const accionesContrato = (contrato, tamano = 'normal') => {
-    const botonesAdjunto = (compacto) => (
-      <>
-        {contrato.archivo_adjunto && (
-          <button
-            type="button"
-            onClick={() => verAdjunto(contrato)}
-            disabled={viendoAdjuntoId === contrato.id}
-            title="Ver contrato digitalizado"
-            aria-label={`Ver adjunto del contrato ${contrato.id}`}
-            className={`${compacto} text-violet-400`}
-          >
-            <FileText size={16} />
-            {tamano !== 'compacto' && (viendoAdjuntoId === contrato.id ? 'Abriendo...' : 'Ver')}
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => abrirAdjunto(contrato)}
-          disabled={accionandoId === contrato.id}
-          title={contrato.archivo_adjunto ? 'Reemplazar documento' : 'Adjuntar contrato'}
-          aria-label={`${contrato.archivo_adjunto ? 'Reemplazar adjunto del' : 'Adjuntar contrato al'} contrato ${contrato.id}`}
-          className={`${compacto} text-slate-300`}
-        >
-          <Paperclip size={16} />
-          {tamano !== 'compacto' && (contrato.archivo_adjunto ? 'Reemplazar' : 'Adjuntar')}
-        </button>
-      </>
-    );
+  // Acciones de fila agrupadas en kebab menu: preserva todos los
+  // callbacks existentes (adjunto, renovación, ajuste IPC, rescisión y
+  // borrado de historial) y suma el atajo "Registrar cobro" hacia Pagos.
+  const accionesContrato = (contrato) => {
+    const deshabilitado = accionandoId === contrato.id;
+    const etiquetaAdjunto = contrato.archivo_adjunto ? 'Reemplazar documento' : 'Adjuntar contrato';
     if (contrato.estado !== 'activo') {
       const etiqueta = contrato.estado === 'finalizado' ? 'Completado' : 'Rescindido';
-      const deshabilitado = accionandoId === contrato.id;
-      const compacto = 'rounded-lg p-1.5 transition-colors hover:bg-slate-800/60 disabled:opacity-50';
       return (
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-2">
           <span className="text-xs text-slate-500">{etiqueta}</span>
-          {botonesAdjunto(compacto)}
-          {isAdmin && (
-            <BotonEliminar
-              onClick={() => setContratoAEliminar(contrato)}
-              deshabilitado={deshabilitado}
-              titulo="Eliminar contrato sin pagos"
-              etiquetaAria={`Eliminar contrato ${contrato.id}`}
-            />
-          )}
+          <ActionMenu
+            etiquetaAria={`Abrir menú de acciones del contrato ${contrato.id}`}
+            acciones={[
+              {
+                label: 'Ver contrato digitalizado',
+                icon: <FileText size={16} />,
+                onClick: () => verAdjunto(contrato),
+                hidden: !contrato.archivo_adjunto,
+                disabled: viendoAdjuntoId === contrato.id,
+              },
+              {
+                label: etiquetaAdjunto,
+                icon: <Paperclip size={16} />,
+                onClick: () => abrirAdjunto(contrato),
+                disabled: deshabilitado,
+              },
+              {
+                label: 'Liquidar depósito',
+                icon: <Scale size={16} />,
+                onClick: () => abrirLiquidacionDeposito(contrato),
+                hidden: !requiereLiquidacionDeposito(contrato),
+              },
+              {
+                label: 'Eliminar contrato sin pagos',
+                icon: <Trash2 size={16} />,
+                onClick: () => setContratoAEliminar(contrato),
+                variant: 'danger',
+                hidden: !isAdmin,
+                disabled: deshabilitado,
+              },
+            ]}
+          />
         </div>
       );
     }
-    const claseBase =
-      tamano === 'compacto'
-        ? 'rounded-lg p-1.5 transition-colors hover:bg-slate-800/60 disabled:opacity-50'
-        : 'inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/60 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition-all hover:bg-slate-800/80 disabled:opacity-50';
-    const deshabilitado = accionandoId === contrato.id;
     return (
-      <div className="flex items-center gap-1">
-        {botonesAdjunto(claseBase)}
-        <button
-          type="button"
-          onClick={() => abrirRenovacion(contrato)}
-          disabled={deshabilitado}
-          title="Renovar"
-          aria-label={`Renovar contrato ${contrato.id}`}
-          className={`${claseBase} text-sky-400`}
-        >
-          <RefreshCw size={16} />
-          {tamano !== 'compacto' && 'Renovar'}
-        </button>
-        <button
-          type="button"
-          onClick={() => abrirSimulacionAjuste(contrato)}
-          disabled={deshabilitado}
-          title="Simular y aplicar el ajuste trimestral por IPC"
-          aria-label={`Ajuste IPC del contrato ${contrato.id}`}
-          className={`${claseBase} text-amber-400`}
-        >
-          <TrendingUp size={16} />
-          {tamano !== 'compacto' && 'Ajuste IPC'}
-        </button>
-        <button
-          type="button"
-          onClick={() => abrirRescision(contrato)}
-          disabled={deshabilitado}
-          title="Rescindir"
-          aria-label={`Rescindir contrato ${contrato.id}`}
-          className={`${claseBase} text-rose-400`}
-        >
-          <XCircle size={16} />
-          {tamano !== 'compacto' && 'Rescindir'}
-        </button>
-      </div>
+      <ActionMenu
+        etiquetaAria={`Abrir menú de acciones del contrato ${contrato.id}`}
+        acciones={[
+          {
+            label: 'Registrar cobro',
+            icon: <HandCoins size={16} />,
+            onClick: () => navegar('/pagos'),
+          },
+          {
+            label: 'Renovar',
+            icon: <RefreshCw size={16} />,
+            onClick: () => abrirRenovacion(contrato),
+            disabled: deshabilitado,
+          },
+          {
+            label: 'Ajuste IPC',
+            icon: <TrendingUp size={16} />,
+            onClick: () => abrirSimulacionAjuste(contrato),
+            disabled: deshabilitado,
+          },
+          {
+            label: 'Ver contrato digitalizado',
+            icon: <FileText size={16} />,
+            onClick: () => verAdjunto(contrato),
+            hidden: !contrato.archivo_adjunto,
+            disabled: viendoAdjuntoId === contrato.id,
+          },
+          {
+            label: etiquetaAdjunto,
+            icon: <Paperclip size={16} />,
+            onClick: () => abrirAdjunto(contrato),
+            disabled: deshabilitado,
+          },
+          {
+            label: 'Rescindir',
+            icon: <XCircle size={16} />,
+            onClick: () => abrirRescision(contrato),
+            variant: 'danger',
+            disabled: deshabilitado,
+          },
+        ]}
+      />
     );
   };
 

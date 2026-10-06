@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Edit, MessageCircle, Search, X } from 'lucide-react';
+import { Edit, MessageCircle, Search, Trash2, X } from 'lucide-react';
 import { createInquilino, deleteInquilino, getInquilinos, updateInquilino } from '../api/inquilinoService';
 import { getContratos } from '../api/contratoService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import BadgeEstado from '../components/ui/BadgeEstado.jsx';
-import BotonEliminar from '../components/ui/BotonEliminar.jsx';
+import ActionMenu from '../components/ui/ActionMenu.jsx';
 import { estaProximoAVencer } from '../utils/vencimientos.js';
 import ModalAlerta from '../components/ModalAlerta.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -134,37 +134,30 @@ export default function InquilinosPage() {
     const nombreCompleto = `${inquilino.nombre} ${inquilino.apellido}`;
     const wa = enlaceWhatsApp(inquilino.telefono);
     return (
-      <div className="flex items-center gap-1">
-        {wa && (
-          <a
-            href={wa}
-            target="_blank"
-            rel="noreferrer"
-            title="WhatsApp"
-            aria-label={`Enviar WhatsApp a ${nombreCompleto}`}
-            className="rounded-lg p-1.5 text-emerald-400 transition-colors hover:bg-slate-800/60"
-          >
-            <MessageCircle size={16} />
-          </a>
-        )}
-        <button
-          type="button"
-          onClick={() => abrirEdicion(inquilino)}
-          title="Editar"
-          aria-label={`Editar ${nombreCompleto}`}
-          className="rounded-lg p-1.5 text-slate-300 transition-colors hover:bg-slate-800/60 hover:text-slate-100"
-        >
-          <Edit size={16} />
-        </button>
-        {isAdmin && (
-          <BotonEliminar
-            onClick={() => setInquilinoAEliminar(inquilino)}
-            deshabilitado={deshabilitado}
-            titulo="Eliminar"
-            etiquetaAria={`Eliminar ${nombreCompleto}`}
-          />
-        )}
-      </div>
+      <ActionMenu
+        etiquetaAria={`Abrir menú de acciones de ${nombreCompleto}`}
+        acciones={[
+          {
+            label: 'Enviar WhatsApp',
+            icon: <MessageCircle size={16} />,
+            onClick: () => window.open(wa, '_blank', 'noopener,noreferrer'),
+            hidden: !wa,
+          },
+          {
+            label: 'Editar datos',
+            icon: <Edit size={16} />,
+            onClick: () => abrirEdicion(inquilino),
+          },
+          {
+            label: 'Eliminar',
+            icon: <Trash2 size={16} />,
+            onClick: () => setInquilinoAEliminar(inquilino),
+            variant: 'danger',
+            hidden: !isAdmin,
+            disabled: deshabilitado,
+          },
+        ]}
+      />
     );
   };
 

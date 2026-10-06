@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Edit, ReceiptText, Search, X } from 'lucide-react';
+import { Edit, ReceiptText, Search, Trash2, X } from 'lucide-react';
 import {
   createPropietario,
   deletePropietario,
@@ -10,7 +10,7 @@ import ConfirmModal from '../components/ConfirmModal.jsx';
 import ModalAlerta from '../components/ModalAlerta.jsx';
 import PropietarioModal, { valoresInicialesPropietario } from '../components/PropietarioModal.jsx';
 import RendicionMensualModal from '../components/RendicionMensualModal.jsx';
-import BotonEliminar from '../components/ui/BotonEliminar.jsx';
+import ActionMenu from '../components/ui/ActionMenu.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
 export default function PropietariosPage() {
@@ -194,33 +194,30 @@ export default function PropietariosPage() {
                     <td className="px-4 py-3 text-slate-300">{p.telefono ?? '—'}</td>
                     <td className="whitespace-nowrap px-4 py-3 text-center text-slate-300">{p.cantidad_propiedades ?? '—'}</td>
                     <td className="whitespace-nowrap px-4 py-3 pr-6">
-                      <div className="flex items-center justify-end gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setRendicionDe(p)}
-                          title="Rendición mensual"
-                          aria-label={`Rendición mensual de ${p.nombre_completo}`}
-                          className="rounded-lg p-1.5 text-emerald-400 transition-colors hover:bg-slate-800/60"
-                        >
-                          <ReceiptText size={16} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => abrirEdicion(p)}
-                          title="Editar"
-                          aria-label={`Editar ${p.nombre_completo}`}
-                          className="rounded-lg p-1.5 text-slate-300 transition-colors hover:bg-slate-800/60 hover:text-slate-100"
-                        >
-                          <Edit size={16} />
-                        </button>
-                        {isAdmin && (
-                          <BotonEliminar
-                            onClick={() => setAEliminar(p)}
-                            deshabilitado={eliminandoId === p.id}
-                            titulo="Eliminar"
-                            etiquetaAria={`Eliminar ${p.nombre_completo}`}
-                          />
-                        )}
+                      <div className="flex items-center justify-end">
+                        <ActionMenu
+                          etiquetaAria={`Abrir menú de acciones de ${p.nombre_completo}`}
+                          acciones={[
+                            {
+                              label: 'Rendición mensual',
+                              icon: <ReceiptText size={16} />,
+                              onClick: () => setRendicionDe(p),
+                            },
+                            {
+                              label: 'Editar datos',
+                              icon: <Edit size={16} />,
+                              onClick: () => abrirEdicion(p),
+                            },
+                            {
+                              label: 'Eliminar',
+                              icon: <Trash2 size={16} />,
+                              onClick: () => setAEliminar(p),
+                              variant: 'danger',
+                              hidden: !isAdmin,
+                              disabled: eliminandoId === p.id,
+                            },
+                          ]}
+                        />
                       </div>
                     </td>
                   </tr>

@@ -1,4 +1,5 @@
 import { HandCoins, Mail } from 'lucide-react';
+import ActionMenu from './ui/ActionMenu.jsx';
 import { conceptoLegible, desgloseExpensasCobro, esDeposito, formatearFecha } from '../utils/pagos.js';
 import { formatCurrency } from '../utils/formatters.js';
 
@@ -96,23 +97,50 @@ export default function TablaCobrosPendientes({
   onRecordatorio = null,
   enviandoRecordatorioId = null,
 }) {
-  const botonRecordatorio = (item) => {
+  // Acciones secundarias en kebab menu: el "Cobrar" sigue como CTA
+  // primario visible y el recordatorio vive en el desplegable.
+  const accionesSecundarias = (item) => {
     // Filas incompletas o garantía sin vencimiento mensual: sin recordatorio.
-    if (!item || esDeposito(item)) return null;
+    if (!item || esDeposito(item)) return [];
     const email = (item?.inquilino_email || '').trim();
     const enviando = enviandoRecordatorioId === item?.contrato_id;
+    return [
+      {
+        label: enviando ? 'Enviando...' : 'Recordar',
+        icon: <Mail size={16} />,
+        onClick: () => onRecordatorio?.(item),
+        disabled: !email || enviando,
+        titulo: email ? `Enviar recordatorio a ${email}` : 'Inquilino sin email registrado',
+      },
+    ];
+  };
+
+  const botonCobrar = (item, claseExtra = '') => (
+    <button
+      type="button"
+      onClick={(e) => { e.stopPropagation(); onCobrar?.(item); }}
+      disabled={cobrandoContratoId === item.contrato_id}
+      title={`Cobrar a ${item.inquilino_nombre}`}
+      aria-label={`Cobrar a ${item.inquilino_nombre}`}
+      className={`inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50 ${claseExtra}`}
+    >
+      <HandCoins size={16} />
+      {cobrandoContratoId === item.contrato_id ? 'Abriendo...' : 'Cobrar'}
+    </button>
+  );
+
+  const celdaAcciones = (item) => {
+    const secundarias = accionesSecundarias(item);
     return (
-      <button
-        type="button"
-        onClick={() => onRecordatorio?.(item)}
-        disabled={!email || enviando}
-        title={email ? `Enviar recordatorio a ${email}` : 'Inquilino sin email registrado'}
-        aria-label={email ? `Enviar recordatorio a ${item.inquilino_nombre}` : 'Inquilino sin email registrado'}
-        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-1.5 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80 disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        <Mail size={16} />
-        {enviando ? 'Enviando...' : 'Recordar'}
-      </button>
+      <div className="flex items-center justify-end gap-1">
+        {secundarias.length > 0 && (
+          <ActionMenu
+            etiquetaAria={`Abrir menú de acciones de ${item.inquilino_nombre}`}
+            acciones={secundarias}
+          />
+        )}
+        {botonCobrar(item)}
+      </div>
     );
   };
   // Filas seguras: tolera lista ausente o con huecos sin romper el árbol.
@@ -156,20 +184,7 @@ export default function TablaCobrosPendientes({
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 text-center">{badgeMoraCobro(item)}</td>
                 <td className="whitespace-nowrap px-4 py-3">
-                  <div className="flex justify-end gap-2">
-                    {botonRecordatorio(item)}
-                    <button
-                      type="button"
-                      onClick={() => onCobrar?.(item)}
-                      disabled={cobrandoContratoId === item.contrato_id}
-                      title={`Cobrar a ${item.inquilino_nombre}`}
-                      aria-label={`Cobrar a ${item.inquilino_nombre}`}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
-                    >
-                      <HandCoins size={16} />
-                      {cobrandoContratoId === item.contrato_id ? 'Abriendo...' : 'Cobrar'}
-                    </button>
-                  </div>
+                  {celdaAcciones(item)}
                 </td>
               </tr>
             ))}
@@ -198,17 +213,16 @@ export default function TablaCobrosPendientes({
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold tabular-nums text-slate-100">{celdaSaldoDesglosado(item)}</span>
               <div className="flex flex-wrap items-center gap-2">
-                {botonRecordatorio(item)}
-                <button
-                  type="button"
-                  onClick={() => onCobrar?.(item)}
-                  disabled={cobrandoContratoId === item.contrato_id}
-                  aria-label={`Cobrar a ${item.inquilino_nombre}`}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
-                >
-                  <HandCoins size={16} />
-                  {cobrandoContratoId === item.contrato_id ? 'Abriendo...' : 'Cobrar'}
-                </button>
+                {(() => {
+                  const secundarias = accionesSecundarias(item);
+                  return secundarias.length > 0 && (
+                    <ActionMenu
+                      etiquetaAria={`Abrir menú de acciones de ${item.inquilino_nombre}`}
+                      acciones={secundarias}
+                    />
+                  );
+                })()}
+                {botonCobrar(item)}
               </div>
             </div>
           </div>

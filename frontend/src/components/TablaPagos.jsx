@@ -1,5 +1,5 @@
-import { Edit, ReceiptText } from 'lucide-react';
-import BotonEliminar from './ui/BotonEliminar.jsx';
+import { Edit, ReceiptText, Trash2 } from 'lucide-react';
+import ActionMenu from './ui/ActionMenu.jsx';
 import {
   conceptoLegible,
   esDeposito,
@@ -94,37 +94,30 @@ export default function TablaPagos({
     };
   };
 
-  const claseBoton = 'rounded-lg p-1.5 transition-colors hover:bg-slate-800/60';
-
   const botones = (pago) => (
-    <div className="flex items-center gap-1">
-      <button
-        type="button"
-        onClick={() => onComprobante?.(resolverRelaciones(pago))}
-        title="Comprobante"
-        aria-label={`Ver comprobante del pago ${pago?.id ?? 'desconocido'}`}
-        className={`${claseBoton} text-emerald-400`}
-      >
-        <ReceiptText size={16} />
-      </button>
-      <button
-        type="button"
-        onClick={() => onEditar?.(pago)}
-        title="Editar"
-        aria-label={`Editar pago ${pago?.id ?? 'desconocido'}`}
-        className={`${claseBoton} text-slate-300 hover:text-slate-100`}
-      >
-        <Edit size={16} />
-      </button>
-      {isAdmin && (
-        <BotonEliminar
-          onClick={() => onEliminar?.(pago)}
-          deshabilitado={eliminandoId === pago?.id}
-          titulo="Eliminar"
-          etiquetaAria={`Eliminar pago ${pago?.id ?? 'desconocido'}`}
-        />
-      )}
-    </div>
+    <ActionMenu
+      etiquetaAria={`Abrir menú de acciones del pago ${pago?.id ?? 'desconocido'}`}
+      acciones={[
+        {
+          label: 'Ver comprobante',
+          icon: <ReceiptText size={16} />,
+          onClick: () => onComprobante?.(resolverRelaciones(pago)),
+        },
+        {
+          label: 'Editar',
+          icon: <Edit size={16} />,
+          onClick: () => onEditar?.(pago),
+        },
+        {
+          label: 'Eliminar',
+          icon: <Trash2 size={16} />,
+          onClick: () => onEliminar?.(pago),
+          variant: 'danger',
+          hidden: !isAdmin,
+          disabled: eliminandoId === pago?.id,
+        },
+      ]}
+    />
   );
 
   // Filas seguras: tolera lista ausente o con huecos sin romper el árbol.

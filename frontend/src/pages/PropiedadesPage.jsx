@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Edit, MapPin, Search, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Edit, FileText, MapPin, Search, Trash2, X } from 'lucide-react';
 import { createPropiedad, deletePropiedad, getPropiedades, updatePropiedad } from '../api/propiedadService';
 import { getPropietarios } from '../api/propietarioService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import BadgeEstado from '../components/ui/BadgeEstado.jsx';
-import BotonEliminar from '../components/ui/BotonEliminar.jsx';
+import ActionMenu from '../components/ui/ActionMenu.jsx';
 import ModalAlerta from '../components/ModalAlerta.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { formatCurrency } from '../utils/formatters.js';
@@ -67,6 +68,7 @@ const claseCampoPropiedad = (hayError) =>
 
 export default function PropiedadesPage() {
   const { isAdmin } = useAuth();
+  const navegar = useNavigate();
   const [propiedades, setPropiedades] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
@@ -140,25 +142,29 @@ export default function PropiedadesPage() {
   const botonesAccion = (propiedad) => {
     const deshabilitado = eliminandoId === propiedad.id;
     return (
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          onClick={() => abrirEdicion(propiedad)}
-          title="Editar"
-          aria-label={`Editar ${propiedad.direccion}`}
-          className="rounded-lg p-1.5 text-slate-300 transition-colors hover:bg-slate-800/60 hover:text-slate-100"
-        >
-          <Edit size={16} />
-        </button>
-        {isAdmin && (
-          <BotonEliminar
-            onClick={() => solicitarEliminar(propiedad)}
-            deshabilitado={deshabilitado}
-            titulo="Eliminar"
-            etiquetaAria={`Eliminar ${propiedad.direccion}`}
-          />
-        )}
-      </div>
+      <ActionMenu
+        etiquetaAria={`Abrir menú de acciones de ${propiedad.direccion}`}
+        acciones={[
+          {
+            label: 'Editar',
+            icon: <Edit size={16} />,
+            onClick: () => abrirEdicion(propiedad),
+          },
+          {
+            label: 'Ver contratos asociados',
+            icon: <FileText size={16} />,
+            onClick: () => navegar('/contratos'),
+          },
+          {
+            label: 'Eliminar',
+            icon: <Trash2 size={16} />,
+            onClick: () => solicitarEliminar(propiedad),
+            variant: 'danger',
+            hidden: !isAdmin,
+            disabled: deshabilitado,
+          },
+        ]}
+      />
     );
   };
 
