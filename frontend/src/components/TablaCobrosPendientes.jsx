@@ -1,4 +1,4 @@
-import { HandCoins, Link2, Mail } from 'lucide-react';
+import { HandCoins, Mail } from 'lucide-react';
 import { conceptoLegible, desgloseExpensasCobro, esDeposito, formatearFecha } from '../utils/pagos.js';
 import { formatCurrency } from '../utils/formatters.js';
 
@@ -87,35 +87,15 @@ const celdaSaldoDesglosado = (item) => {
 };
 
 // Tabla operativa de cobros pendientes del mes: inquilino, propiedad,
-// vencimiento, saldo, mora y acciones "Cobrar" + recordatorio por email
-// + enlace de Mercado Pago (solo canon mensual con período).
-// Sin lógica de carga.
+// vencimiento, saldo, mora y acciones "Recordar" (email con enlace de
+// pago online) + "Cobrar". Sin lógica de carga.
 export default function TablaCobrosPendientes({
   lista,
   onCobrar = null,
   cobrandoContratoId = null,
   onRecordatorio = null,
   enviandoRecordatorioId = null,
-  onLinkMP = null,
 }) {
-  const botonLinkMP = (item) => {
-    // Solo canon mensual con período: la garantía V1 no usa Mercado Pago.
-    // Sin handler no se renderiza el botón (nunca se invoca undefined).
-    if (!item || esDeposito(item) || !item?.periodo) return null;
-    if (typeof onLinkMP !== 'function') return null;
-    return (
-      <button
-        type="button"
-        onClick={() => onLinkMP(item)}
-        title={`Generar enlace de Mercado Pago para ${item.inquilino_nombre}`}
-        aria-label={`Generar enlace de Mercado Pago para ${item.inquilino_nombre}`}
-        className="inline-flex items-center gap-1.5 rounded-xl border border-sky-800/60 bg-sky-950/50 px-3 py-1.5 text-sm font-medium text-sky-300 transition-all hover:bg-sky-900/60"
-      >
-        <Link2 size={16} />
-        Link MP
-      </button>
-    );
-  };
   const botonRecordatorio = (item) => {
     // Filas incompletas o garantía sin vencimiento mensual: sin recordatorio.
     if (!item || esDeposito(item)) return null;
@@ -178,7 +158,6 @@ export default function TablaCobrosPendientes({
                 <td className="whitespace-nowrap px-4 py-3">
                   <div className="flex justify-end gap-2">
                     {botonRecordatorio(item)}
-                    {botonLinkMP(item)}
                     <button
                       type="button"
                       onClick={() => onCobrar?.(item)}
@@ -220,7 +199,6 @@ export default function TablaCobrosPendientes({
               <span className="font-bold tabular-nums text-slate-100">{celdaSaldoDesglosado(item)}</span>
               <div className="flex flex-wrap items-center gap-2">
                 {botonRecordatorio(item)}
-                {botonLinkMP(item)}
                 <button
                   type="button"
                   onClick={() => onCobrar?.(item)}
