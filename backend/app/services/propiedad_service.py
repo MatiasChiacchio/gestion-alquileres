@@ -15,6 +15,11 @@ from app.models.propiedad import Propiedad
 
 ESTADOS_PROPIEDAD = ("disponible", "alquilada", "mantenimiento")
 
+# Tipos de inmueble admitidos en altas y ediciones (canónicos para la UI).
+# Se comparan en forma insensible a mayúsculas y se persiste el canónico.
+TIPOS_PROPIEDAD = ("Departamento", "Casa", "Local Comercial", "Garage")
+_TIPOS_PROPIEDAD_NORMALIZADOS = {t.strip().lower(): t for t in TIPOS_PROPIEDAD}
+
 
 def _convertir_precio(valor) -> Decimal:
     """Convierte un valor monetario a Decimal(12, 2) sin usar float."""
@@ -105,7 +110,16 @@ def _validar_datos(datos: dict, es_actualizacion: bool = False) -> dict:
                 raise ValueError("El tipo debe ser texto.")
             if len(tipo.strip()) > 50:
                 raise ValueError("El tipo no puede superar 50 caracteres.")
-            normalizados["tipo"] = tipo.strip() or None
+            texto_tipo = tipo.strip()
+            if texto_tipo:
+                canonico = _TIPOS_PROPIEDAD_NORMALIZADOS.get(texto_tipo.lower())
+                if canonico is None:
+                    raise ValueError(
+                        f"Tipo inválido. Permitidos: {', '.join(TIPOS_PROPIEDAD)}."
+                    )
+                normalizados["tipo"] = canonico
+            else:
+                normalizados["tipo"] = None
         else:
             normalizados["tipo"] = None
 

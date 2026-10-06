@@ -474,6 +474,7 @@ export default function PropiedadesPage() {
               <option value="Departamento">Departamento</option>
               <option value="Casa">Casa</option>
               <option value="Local Comercial">Local Comercial</option>
+              <option value="Garage">Garage</option>
             </select>
             {errores.tipo && <p className="mt-1 text-xs text-rose-400">{errores.tipo}</p>}
           </label>
@@ -598,6 +599,7 @@ export default function PropiedadesPage() {
             <option value="departamento">Departamento</option>
             <option value="casa">Casa</option>
             <option value="local">Local</option>
+            <option value="garage">Garage</option>
           </select>
           <select
             value={filtroEstado}
@@ -808,6 +810,7 @@ export default function PropiedadesPage() {
                 <option value="Departamento">Departamento</option>
                 <option value="Casa">Casa</option>
                 <option value="Local Comercial">Local Comercial</option>
+                <option value="Garage">Garage</option>
               </select>
               {erroresEdicion.tipo && <p className="mt-1 text-xs text-rose-400">{erroresEdicion.tipo}</p>}
             </label>
