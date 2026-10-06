@@ -4,7 +4,7 @@ import { Loader2 } from 'lucide-react';
 import { vincularConCodigo } from '../api/mercadopagoService.js';
 
 // Retorno de Mercado Pago tras autorizar (redirect_uri OAuth): canjea el
-// código por única vez y vuelve a la configuración con el resultado.
+// código por única vez y vuelve a la bandeja de cobranzas con el resultado.
 export default function MpCallbackPage() {
   const [parametros] = useSearchParams();
   const navegar = useNavigate();
@@ -15,17 +15,17 @@ export default function MpCallbackPage() {
     const completar = async () => {
       const denegado = parametros.get('error');
       if (denegado) {
-        navegar('/configuracion/pagos', {
+        navegar('/pagos', {
           replace: true,
-          state: { avisoMercadoPago: { tipo: 'error', mensaje: 'Cancelaste la autorización en Mercado Pago. Probá de nuevo cuando quieras.' } },
+          state: { avisoCobro: { tipo: 'error', mensaje: 'Cancelaste la autorización en Mercado Pago. Probá de nuevo cuando quieras.' } },
         });
         return;
       }
       const codigo = (parametros.get('code') || '').trim();
       if (!codigo) {
-        navegar('/configuracion/pagos', {
+        navegar('/pagos', {
           replace: true,
-          state: { avisoMercadoPago: { tipo: 'error', mensaje: 'Volvimos sin autorización de Mercado Pago. Probá de nuevo.' } },
+          state: { avisoCobro: { tipo: 'error', mensaje: 'Volvimos sin autorización de Mercado Pago. Probá de nuevo.' } },
         });
         return;
       }
@@ -33,15 +33,15 @@ export default function MpCallbackPage() {
         await vincularConCodigo(codigo);
         if (!vigente) return;
         setMensaje('¡Listo! Volviendo...');
-        navegar('/configuracion/pagos', {
+        navegar('/pagos', {
           replace: true,
-          state: { avisoMercadoPago: { tipo: 'exito', mensaje: 'Tu cuenta de Mercado Pago quedó conectada.' } },
+          state: { avisoCobro: { tipo: 'exito', mensaje: 'Tu cuenta de Mercado Pago quedó conectada.' } },
         });
       } catch (err) {
         if (!vigente) return;
-        navegar('/configuracion/pagos', {
+        navegar('/pagos', {
           replace: true,
-          state: { avisoMercadoPago: { tipo: 'error', mensaje: err.response?.data?.error || 'No pudimos completar la conexión. Probá de nuevo.' } },
+          state: { avisoCobro: { tipo: 'error', mensaje: err.response?.data?.error || 'No pudimos completar la conexión. Probá de nuevo.' } },
         });
       }
     };

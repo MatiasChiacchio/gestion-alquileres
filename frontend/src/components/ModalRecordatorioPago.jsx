@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Link2, Loader2, Mail, X } from 'lucide-react';
-import { crearPreferenciaCobro, getEstadoMercadoPago } from '../api/mercadopagoService.js';
+import { BadgeCheck, Link2, Loader2, Mail, Unplug, X } from 'lucide-react';
+import { crearPreferenciaCobro, desvincularMercadoPago, getEstadoMercadoPago, getOAuthUrl } from '../api/mercadopagoService.js';
 import { enviarRecordatorio } from '../api/pagoService.js';
 import { periodoLegible } from '../utils/pagos.js';
 import { formatCurrency } from '../utils/formatters.js';
@@ -20,6 +19,9 @@ export default function ModalRecordatorioPago({ item, periodo, onClose = () => {
   const [enviando, setEnviando] = useState(false);
   const [correoOk, setCorreoOk] = useState(null);
   const [errorCorreo, setErrorCorreo] = useState(null);
+  const [conectando, setConectando] = useState(false);
+  const [desvinculando, setDesvinculando] = useState(false);
+  const [errorConexion, setErrorConexion] = useState(null);
 
   // Cierre blindado: nunca lanza si onClose no es función.
   const cerrar = () => {
@@ -71,6 +73,34 @@ export default function ModalRecordatorioPago({ item, periodo, onClose = () => {
       setErrorCorreo(err.response?.data?.error || err.response?.data?.message || 'No se pudo enviar el recordatorio. Intentá de nuevo.');
     } finally {
       setEnviando(false);
+    }
+  };
+
+  const conectarCuenta = async () => {
+    if (conectando) return;
+    try {
+      setConectando(true);
+      setErrorConexion(null);
+      const { url } = await getOAuthUrl();
+      window.location.href = url;
+    } catch (err) {
+      setErrorConexion(err.response?.data?.error || 'No pudimos conectar con Mercado Pago. Probá de nuevo.');
+      setConectando(false);
+    }
+  };
+
+  const desvincularCuenta = async () => {
+    if (desvinculando) return;
+    try {
+      setDesvinculando(true);
+      setErrorConexion(null);
+      await desvincularMercadoPago();
+      setVinculada(false);
+      setEnlace(null);
+    } catch (err) {
+      setErrorConexion(err.response?.data?.error || 'No pudimos desconectar la cuenta.');
+    } finally {
+      setDesvinculando(false);
     }
   };
 
@@ -164,16 +194,43 @@ export default function ModalRecordatorioPago({ item, periodo, onClose = () => {
             </p>
           )}
           {!consultandoVinculo && vinculada === false && (
-            <p className="m-0 flex items-start gap-1.5 rounded-xl border border-slate-800/60 bg-slate-950/40 px-3 py-2.5 text-xs leading-snug text-slate-400">
-              <Link2 size={14} className="mt-0.5 shrink-0" />
-              <span>
-                Para generar links de pago online, primero vinculá tu cuenta en{' '}
-                <Link to="/configuracion/pagos" className="font-medium text-sky-400 hover:text-sky-300">
-                  Configuración de Cobros
-                </Link>
-                . El correo se envía igual, con los datos de transferencia.
+            <div className="rounded-xl border border-slate-800/60 bg-slate-950/40 p-3 text-center">
+              <p className="m-0 text-xs leading-snug text-slate-400">
+                Para generar links de pago online, primero conectá tu cuenta.
+                El correo se envía igual, con los datos de transferencia.
+              </p>
+              <button
+                type="button"
+                onClick={conectarCuenta}
+                disabled={conectando}
+                className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#009ee3] px-4 py-2.5 text-sm font-semibold text-white transition-all hover:bg-[#0089c7] disabled:opacity-60"
+              >
+                {conectando
+                  ? <><Loader2 size={16} className="animate-spin" /> Conectando...</>
+                  : 'Conectar cuenta de Mercado Pago'}
+              </button>
+              {errorConexion && (
+                <p role="alert" className="m-0 mt-2 text-xs text-rose-400">{errorConexion}</p>
+              )}
+            </div>
+          )}
+          {!consultandoVinculo && vinculada && (
+            <p className="m-0 mb-2 flex items-center justify-between gap-2 text-xs text-slate-500">
+              <span className="inline-flex items-center gap-1 text-emerald-400">
+                <BadgeCheck size={14} /> Mercado Pago conectado
               </span>
+              <button
+                type="button"
+                onClick={desvincularCuenta}
+                disabled={desvinculando}
+                className="inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 font-medium text-slate-500 transition-colors hover:bg-white/5 hover:text-rose-300 disabled:opacity-50"
+              >
+                <Unplug size={12} /> {desvinculando ? 'Desconectando...' : 'Desvincular'}
+              </button>
             </p>
+          )}
+          {errorConexion && vinculada && (
+            <p role="alert" className="m-0 mb-2 text-xs text-rose-400">{errorConexion}</p>
           )}
           {!consultandoVinculo && vinculada && !enlace && (
             <button

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { Building2, Users, FileText, Banknote, LayoutDashboard, LogOut, Menu, ShieldCheck, X, KeyRound, CreditCard } from 'lucide-react';
+import { Building2, Users, FileText, Banknote, LayoutDashboard, LogOut, Menu, ShieldCheck, X, KeyRound } from 'lucide-react';
 import ConfirmModal from './ConfirmModal.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
@@ -85,12 +85,6 @@ export default function Layout() {
           <NavLink to="/usuarios" onClick={alNavegar} className={claseEnlace}>
             <ShieldCheck size={18} />
             Usuarios
-          </NavLink>
-        )}
-        {isAdmin && (
-          <NavLink to="/configuracion/pagos" onClick={alNavegar} className={claseEnlace}>
-            <CreditCard size={18} />
-            Cobros MP
           </NavLink>
         )}
       </div>
