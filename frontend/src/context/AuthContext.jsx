@@ -55,14 +55,18 @@ export function AuthProvider({ children }) {
     return nuevoUsuario;
   }, []);
 
+  // Salida garantizada: aunque falle la red, el estado se resetea en
+  // `finally` (el servicio ya limpió el almacenamiento) y quien llama
+  // redirige a /login.
   const logout = useCallback(async () => {
     try {
       await logoutServicio();
     } catch {
       limpiarSesion();
+    } finally {
+      setToken(null);
+      setUsuario(null);
     }
-    setToken(null);
-    setUsuario(null);
   }, []);
 
   const valor = useMemo(

@@ -7,7 +7,7 @@ from flask import Blueprint, g, jsonify, request
 
 from app.extensions import limiter, security_logger
 from app.services import auth_service, email_service
-from app.utils.auth import jwt_required
+from app.utils.auth import jwt_required, obtener_usuario_autenticado
 from app.utils.sanitizacion import texto_seguro_log
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
@@ -71,13 +71,20 @@ def obtener_usuario_actual():
 
 
 @auth_bp.route("/logout", methods=["POST"])
-@jwt_required
 def cerrar_sesion():
-    """Revoca el JWT en vuelo incrementando token_version (logout servidor)."""
+    """Cierre idempotente: revoca si hay sesión válida; responde 200 siempre.
+
+    Autenticación opcional: con Bearer válido incrementa token_version
+    (revoca el JWT en vuelo); sin token, con token vencido/inválido o con
+    cuenta deshabilitada, responde igual 200 para que el cliente limpie su
+    estado local sin errores de consola (nunca 401 en esta ruta).
+    """
     from app import db
 
-    g.usuario_actual.token_version = (g.usuario_actual.token_version or 1) + 1
-    db.session.commit()
+    usuario, _error = obtener_usuario_autenticado()
+    if usuario is not None:
+        usuario.token_version = (usuario.token_version or 1) + 1
+        db.session.commit()
     return jsonify({"message": "Sesión cerrada exitosamente."}), 200
 
 
