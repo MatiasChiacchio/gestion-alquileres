@@ -408,17 +408,8 @@ export default function DashboardPage() {
                   <span className="text-slate-200">
                     Contrato #{alerta.contrato_id} · {alerta.propiedad_direccion} · {alerta.inquilino_nombre} — {descripcionAlertaDeposito(alerta)} (pactado {formatCurrency(alerta.monto_deposito)})
                   </span>
-                  <span className="inline-flex items-center gap-2">
-                    <span className={claseInsigniaSeveridad(alerta.severidad)}>
-                      <PiggyBank size={14} /> Por cobrar
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => navigate('/pagos')}
-                      className="inline-flex items-center gap-1 rounded-lg border border-amber-800/60 bg-amber-950/40 px-2 py-1 text-xs font-medium text-amber-300 transition-all hover:bg-amber-900/40"
-                    >
-                      <Banknote size={14} /> Cobrar
-                    </button>
+                  <span className={claseInsigniaSeveridad(alerta.severidad)}>
+                    <PiggyBank size={14} /> Por cobrar
                   </span>
                 </li>
               ))}
