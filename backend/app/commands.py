@@ -1,4 +1,4 @@
-"""Comandos CLI de Flask para tareas programadas (cron)."""
+"""Comandos CLI de Flask para tareas programadas (cron) y poblado demo."""
 import click
 
 
@@ -125,3 +125,78 @@ def registrar_comandos(app) -> None:
         except ValueError as exc:
             raise click.ClickException(str(exc))
         click.echo(f"Cuenta id={identificador} ('{nombre}') eliminada con éxito.")
+
+    @app.cli.command("poblar-demo")
+    @click.option(
+        "--cuenta-id",
+        "cuenta_id",
+        default=None,
+        type=int,
+        help="ID del tenant (cuenta) donde se crea la demo.",
+    )
+    @click.option(
+        "--cuenta",
+        "cuenta_nombre",
+        default=None,
+        help="Nombre del tenant (ej. 'Inmobiliaria Demo'). Acepta coincidencia parcial.",
+    )
+    @click.option(
+        "--email",
+        "email_usuario",
+        default=None,
+        help="Email de un usuario existente: la demo se crea en su cuenta.",
+    )
+    @click.option(
+        "--yes",
+        is_flag=True,
+        default=False,
+        show_default=True,
+        help="Puebla sin pedir confirmación interactiva.",
+    )
+    def poblar_demo(
+        cuenta_id: int | None,
+        cuenta_nombre: str | None,
+        email_usuario: str | None,
+        yes: bool,
+    ):
+        """Puebla datos demo acotados a un único tenant (idempotente).
+
+        Todo lo creado (propietario, propiedades, inquilinos, contratos y
+        pagos) se persiste con el mismo cuenta_id y jamás toca otras
+        cuentas. No borra nada: reutiliza lo existente ante re-ejecución.
+
+        Ejemplos:\n
+        \b
+            flask poblar-demo --email matiasdanielchiacchio@gmail.com --yes
+            flask poblar-demo --cuenta-id 1 --yes
+            flask poblar-demo --cuenta "Inmobiliaria Demo" --yes
+        """
+        from app.services import demo_service
+
+        try:
+            cuenta = demo_service.resolver_cuenta_demo(
+                cuenta_id=cuenta_id,
+                cuenta_nombre=cuenta_nombre,
+                email_usuario=email_usuario,
+            )
+        except ValueError as exc:
+            raise click.ClickException(str(exc))
+        identificador = cuenta.id
+        nombre = cuenta.nombre
+        if not yes:
+            click.confirm(
+                f"¿Poblar datos demo en la cuenta id={identificador} ('{nombre}')? "
+                "No se borra ningún dato existente.",
+                abort=True,
+            )
+        try:
+            resumen = demo_service.poblar_datos_demo(identificador)
+        except ValueError as exc:
+            raise click.ClickException(str(exc))
+        click.echo(
+            f"Demo poblada en cuenta id={identificador} ('{nombre}'): "
+            f"propietarios={resumen['propietarios']} "
+            f"propiedades={resumen['propiedades']} "
+            f"inquilinos={resumen['inquilinos']} "
+            f"contratos={resumen['contratos']} pagos={resumen['pagos']}."
+        )
