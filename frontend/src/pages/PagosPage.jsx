@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { BadgeCheck, CalendarDays, Calculator, History, Search, X } from 'lucide-react';
+import { CalendarDays, Calculator, History, Search, X } from 'lucide-react';
 import { getContratos, getDeposito, getEstadoSaldo } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
-import { getEstadoMercadoPago, getOAuthUrl } from '../api/mercadopagoService.js';
 import { createPago, deletePago, getCobrosPendientes, getPagos } from '../api/pagoService';
 import { getPropiedades } from '../api/propiedadService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
@@ -102,9 +101,6 @@ export default function PagosPage() {
   // Aviso perezoso: el retorno de OAuth (MpCallbackPage) navega aquí con
   // el resultado en el estado de navegación (sin efecto con setState).
   const [avisoCobro, setAvisoCobro] = useState(() => ubicacion.state?.avisoCobro ?? null);
-  // Cobro online: null hasta consultar (no bloquea la bandeja si falla).
-  const [mpVinculada, setMpVinculada] = useState(null);
-  const [conectandoMP, setConectandoMP] = useState(false);
 
   const [pagoEnEdicion, setPagoEnEdicion] = useState(null);
   const [eliminandoId, setEliminandoId] = useState(null);
@@ -143,10 +139,6 @@ export default function PagosPage() {
 
   useEffect(() => {
     cargarDatos();
-    // Estado del cobro online en paralelo: no bloquea ni rompe la bandeja.
-    getEstadoMercadoPago()
-      .then((datos) => setMpVinculada(datos?.vinculada === true))
-      .catch(() => setMpVinculada(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -472,22 +464,6 @@ export default function PagosPage() {
     setAvisoCobro({ tipo: 'exito', mensaje });
   };
 
-  // Conexión contextual de Mercado Pago desde la cabecera (1 clic OAuth).
-  const conectarMP = async () => {
-    if (conectandoMP) return;
-    try {
-      setConectandoMP(true);
-      const { url } = await getOAuthUrl();
-      window.location.href = url;
-    } catch (err) {
-      setAvisoCobro({
-        tipo: 'error',
-        mensaje: err.response?.data?.error || 'No pudimos conectar con Mercado Pago. Probá de nuevo.',
-      });
-      setConectandoMP(false);
-    }
-  };
-
   // Opt-in del recargo por mora: solo conmuta el flag `incluir_mora` que
   // viaja al backend. El input de monto es siempre capital (base ≤ saldo):
   // el backend calcula la mora sobre el saldo pendiente y la suma al total.
@@ -583,21 +559,6 @@ export default function PagosPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {mpVinculada === true && (
-            <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-300">
-              <BadgeCheck size={14} /> MP Conectado
-            </span>
-          )}
-          {mpVinculada === false && isAdmin && (
-            <button
-              type="button"
-              onClick={conectarMP}
-              disabled={conectandoMP}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-800/60 bg-sky-950/50 px-3 py-2 text-xs font-medium text-sky-300 transition-all hover:bg-sky-900/60 disabled:opacity-50"
-            >
-              {conectandoMP ? 'Conectando...' : 'Conectar MP'}
-            </button>
-          )}
           <button
             type="button"
             onClick={() => navigate('/pagos/historial')}
