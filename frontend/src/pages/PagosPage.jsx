@@ -3,12 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import { CalendarDays, Calculator, History, Search, X } from 'lucide-react';
 import { getContratos, getDeposito, getEstadoSaldo } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
-import { createPago, deletePago, enviarRecordatorio, getCobrosPendientes, getPagos } from '../api/pagoService';
+import { createPago, deletePago, getCobrosPendientes, getPagos } from '../api/pagoService';
 import { getPropiedades } from '../api/propiedadService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import ModalAlerta from '../components/ModalAlerta.jsx';
 import ModalComprobante from '../components/ModalComprobante.jsx';
 import ModalEditarPago from '../components/ModalEditarPago.jsx';
+import ModalRecordatorioPago from '../components/ModalRecordatorioPago.jsx';
 import TablaCobrosPendientes from '../components/TablaCobrosPendientes.jsx';
 import TablaPagos from '../components/TablaPagos.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -94,7 +95,8 @@ export default function PagosPage() {
   const [errorPendientes, setErrorPendientes] = useState(null);
   const [busquedaPendiente, setBusquedaPendiente] = useState('');
   const [filtroEstadoCobro, setFiltroEstadoCobro] = useState('todos');
-  const [enviandoRecordatorioId, setEnviandoRecordatorioId] = useState(null);
+  // Recordatorio seleccionado: abre el modal con correo + enlace MP.
+  const [recordatorio, setRecordatorio] = useState(null);
   const [avisoCobro, setAvisoCobro] = useState(null);
 
   const [pagoEnEdicion, setPagoEnEdicion] = useState(null);
@@ -446,29 +448,17 @@ export default function PagosPage() {
     if (temporizadorSaldo.current) clearTimeout(temporizadorSaldo.current);
   }, []);
 
-  // Acción "Recordar": envía el recordatorio de vencimiento por email
-  // al inquilino del contrato para el período en bandeja. Solo lectura
-  // en el backend: no altera saldos. Feedback con banner de éxito/error.
-  const enviarRecordatorioCobro = async (item) => {
+  // Acción "Recordar": abre el modal con las dos vías (correo con link
+  // online si hay vinculación, o enlace directo para copiar). El envío
+  // real vive en el modal; aquí solo se refleja el aviso en la bandeja.
+  const abrirRecordatorio = (item) => {
     if (!item?.contrato_id) return;
-    setEnviandoRecordatorioId(item.contrato_id);
     setAvisoCobro(null);
-    try {
-      const respuesta = await enviarRecordatorio(item.contrato_id, periodoActual);
-      setAvisoCobro({
-        tipo: 'exito',
-        mensaje: respuesta?.message || `Recordatorio enviado a ${item.inquilino_email || 'el inquilino'}.`,
-      });
-    } catch (err) {
-      console.error('Error al enviar recordatorio:', err);
-      const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
-      setAvisoCobro({
-        tipo: 'error',
-        mensaje: mensajeBackend || 'No se pudo enviar el recordatorio. Intentá de nuevo.',
-      });
-    } finally {
-      setEnviandoRecordatorioId(null);
-    }
+    setRecordatorio(item);
+  };
+
+  const alCorreoEnviado = (mensaje) => {
+    setAvisoCobro({ tipo: 'exito', mensaje });
   };
 
   // Opt-in del recargo por mora: solo conmuta el flag `incluir_mora` que
@@ -984,8 +974,15 @@ export default function PagosPage() {
                   <TablaCobrosPendientes
                     lista={pendientesFiltrados}
                     onCobrar={iniciarCobro}
-                    onRecordatorio={enviarRecordatorioCobro}
-                    enviandoRecordatorioId={enviandoRecordatorioId}
+                    onRecordatorio={abrirRecordatorio}
+                  />
+                )}
+                {recordatorio && (
+                  <ModalRecordatorioPago
+                    item={recordatorio}
+                    periodo={periodoActual}
+                    onClose={() => setRecordatorio(null)}
+                    onCorreoEnviado={alCorreoEnviado}
                   />
                 )}
               </>

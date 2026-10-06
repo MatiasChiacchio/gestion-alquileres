@@ -337,3 +337,25 @@ def test_recordatorio_sin_vinculacion_sale_sin_boton_mp(app, db_session, clave_f
     html = mock_envio.call_args.args[2]
     assert "Pagar con Mercado Pago" not in html
     assert "transferencia" in html.lower()
+
+
+def test_ruta_preferencia_usa_token_del_tenant(app, client, db_session, clave_fernet):
+    """El init_point se genera pura y exclusivamente con el token del tenant."""
+    cuenta = _cuenta(db_session, "Cuenta Token")
+    contrato = _contrato(db_session, cuenta, dni="60000081")
+    admin = _usuario(db_session, cuenta, "mp_admin")
+    _vinculacion_directa(db_session, cuenta, clave_fernet)
+    app.config["MERCADOPAGO_ACCESS_TOKEN"] = "token-global-ajeno"
+    cabecera = {"Authorization": f"Bearer {auth_service.generar_token(admin)}"}
+    with patch("app.services.mercadopago_service.requests.post") as mock_post:
+        mock_post.return_value.status_code = 201
+        mock_post.return_value.json.return_value = {"id": "pref-3", "init_point": "https://mp/init/3"}
+        respuesta = client.post(
+            "/api/mercadopago/preferencias",
+            json={"contrato_id": contrato.id, "periodo": "2026-10"},
+            headers=cabecera,
+        )
+    assert respuesta.status_code == 201
+    assert respuesta.get_json()["data"]["init_point"] == "https://mp/init/3"
+    autorizacion = mock_post.call_args.kwargs["headers"]["Authorization"]
+    assert autorizacion == "Bearer token-cuenta-mp"
