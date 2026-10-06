@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { Bell, FileCheck, FileText, HandCoins, History, Paperclip, RefreshCw, Scale, Search, Trash2, TrendingUp, X, XCircle } from 'lucide-react';
 import { actualizarDeposito, aplicarAjuste, cambiarEstadoContrato, createContrato, deleteContrato, getContratos, obtenerAdjuntoContrato, procesarVencimientosContratos, renovarContrato, simularAjuste, subirAdjuntoContrato } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
@@ -111,7 +111,6 @@ const ACEPTAR_ADJUNTO = '.pdf,.png,.jpg,.jpeg,.webp';
 
 export default function ContratosPage() {
   const { isAdmin } = useAuth();
-  const navegar = useNavigate();
   const [contratos, setContratos] = useState([]);
   const [propiedades, setPropiedades] = useState([]);
   const [inquilinos, setInquilinos] = useState([]);
@@ -783,7 +782,7 @@ export default function ContratosPage() {
 
   // Acciones de fila agrupadas en kebab menu: preserva todos los
   // callbacks existentes (adjunto, renovación, ajuste IPC, rescisión y
-  // borrado de historial) y suma el atajo "Registrar cobro" hacia Pagos.
+  // borrado de historial). La registración de cobros vive en Cobros/Pagos.
   const accionesContrato = (contrato) => {
     const deshabilitado = accionandoId === contrato.id;
     const etiquetaAdjunto = contrato.archivo_adjunto ? 'Reemplazar documento' : 'Adjuntar contrato';
@@ -831,11 +830,6 @@ export default function ContratosPage() {
       <ActionMenu
         etiquetaAria={`Abrir menú de acciones del contrato ${contrato.id}`}
         acciones={[
-          {
-            label: 'Registrar cobro',
-            icon: <HandCoins size={16} />,
-            onClick: () => navegar('/pagos'),
-          },
           {
             label: 'Renovar',
             icon: <RefreshCw size={16} />,

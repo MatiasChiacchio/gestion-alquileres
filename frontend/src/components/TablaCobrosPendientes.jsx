@@ -1,5 +1,4 @@
 import { HandCoins, Mail } from 'lucide-react';
-import ActionMenu from './ui/ActionMenu.jsx';
 import { conceptoLegible, desgloseExpensasCobro, esDeposito, formatearFecha } from '../utils/pagos.js';
 import { formatCurrency } from '../utils/formatters.js';
 
@@ -97,22 +96,26 @@ export default function TablaCobrosPendientes({
   onRecordatorio = null,
   enviandoRecordatorioId = null,
 }) {
-  // Acciones secundarias en kebab menu: el "Cobrar" sigue como CTA
-  // primario visible y el recordatorio vive en el desplegable.
-  const accionesSecundarias = (item) => {
+  // Botones directos de la fila: "Cobrar" como CTA primario y
+  // "Recordar" como secundario (sin kebab menu para una sola acción).
+  const botonRecordatorio = (item) => {
     // Filas incompletas o garantía sin vencimiento mensual: sin recordatorio.
-    if (!item || esDeposito(item)) return [];
+    if (!item || esDeposito(item)) return null;
     const email = (item?.inquilino_email || '').trim();
     const enviando = enviandoRecordatorioId === item?.contrato_id;
-    return [
-      {
-        label: enviando ? 'Enviando...' : 'Recordar',
-        icon: <Mail size={16} />,
-        onClick: () => onRecordatorio?.(item),
-        disabled: !email || enviando,
-        titulo: email ? `Enviar recordatorio a ${email}` : 'Inquilino sin email registrado',
-      },
-    ];
+    return (
+      <button
+        type="button"
+        onClick={(e) => { e.stopPropagation(); onRecordatorio?.(item); }}
+        disabled={!email || enviando}
+        title={email ? `Enviar recordatorio a ${email}` : 'Inquilino sin email registrado'}
+        aria-label={email ? `Enviar recordatorio a ${item.inquilino_nombre}` : 'Inquilino sin email registrado'}
+        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-1.5 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80 disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        <Mail size={16} />
+        {enviando ? 'Enviando...' : 'Recordar'}
+      </button>
+    );
   };
 
   const botonCobrar = (item, claseExtra = '') => (
@@ -129,20 +132,12 @@ export default function TablaCobrosPendientes({
     </button>
   );
 
-  const celdaAcciones = (item) => {
-    const secundarias = accionesSecundarias(item);
-    return (
-      <div className="flex items-center justify-end gap-1">
-        {secundarias.length > 0 && (
-          <ActionMenu
-            etiquetaAria={`Abrir menú de acciones de ${item.inquilino_nombre}`}
-            acciones={secundarias}
-          />
-        )}
-        {botonCobrar(item)}
-      </div>
-    );
-  };
+  const celdaAcciones = (item) => (
+    <div className="flex items-center justify-end gap-2">
+      {botonRecordatorio(item)}
+      {botonCobrar(item)}
+    </div>
+  );
   // Filas seguras: tolera lista ausente o con huecos sin romper el árbol.
   const filasSeguras = Array.isArray(lista) ? lista.filter(Boolean) : [];
   return (
@@ -213,15 +208,7 @@ export default function TablaCobrosPendientes({
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold tabular-nums text-slate-100">{celdaSaldoDesglosado(item)}</span>
               <div className="flex flex-wrap items-center gap-2">
-                {(() => {
-                  const secundarias = accionesSecundarias(item);
-                  return secundarias.length > 0 && (
-                    <ActionMenu
-                      etiquetaAria={`Abrir menú de acciones de ${item.inquilino_nombre}`}
-                      acciones={secundarias}
-                    />
-                  );
-                })()}
+                {botonRecordatorio(item)}
                 {botonCobrar(item)}
               </div>
             </div>

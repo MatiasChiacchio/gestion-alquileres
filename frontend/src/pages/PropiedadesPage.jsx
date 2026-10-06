@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Edit, FileText, MapPin, Search, Trash2, X } from 'lucide-react';
+import { Edit, MapPin, Search, Trash2, X } from 'lucide-react';
 import { createPropiedad, deletePropiedad, getPropiedades, updatePropiedad } from '../api/propiedadService';
 import { getPropietarios } from '../api/propietarioService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
@@ -68,7 +67,6 @@ const claseCampoPropiedad = (hayError) =>
 
 export default function PropiedadesPage() {
   const { isAdmin } = useAuth();
-  const navegar = useNavigate();
   const [propiedades, setPropiedades] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
@@ -149,11 +147,6 @@ export default function PropiedadesPage() {
             label: 'Editar',
             icon: <Edit size={16} />,
             onClick: () => abrirEdicion(propiedad),
-          },
-          {
-            label: 'Ver contratos asociados',
-            icon: <FileText size={16} />,
-            onClick: () => navegar('/contratos'),
           },
           {
             label: 'Eliminar',
