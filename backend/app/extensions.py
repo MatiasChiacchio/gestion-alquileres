@@ -1,14 +1,15 @@
 """Extensiones Flask compartidas (patrón Application Factory).
 
-Centraliza el limitador de tasa y el logger de seguridad para evitar
-importaciones circulares: los blueprints importan desde aquí, nunca desde
-``app`` (el factory vive en ``app/__init__.py``).
+Centraliza el limitador de tasa, las migraciones versionadas y el logger
+de seguridad para evitar importaciones circulares: los blueprints importan
+desde aquí, nunca desde ``app`` (el factory vive en ``app/__init__.py``).
 """
 import logging
 
 from flask import request
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
+from flask_migrate import Migrate
 
 limiter = Limiter(
     key_func=get_remote_address,
@@ -17,6 +18,10 @@ limiter = Limiter(
     default_limits=["2000 per day", "500 per hour", "120 per minute"],
     storage_uri="memory://",
 )
+
+# Migraciones versionadas (Alembic). Se inicializa en el factory con
+# migrate.init_app(app, db); expone los comandos `flask db ...`.
+migrate = Migrate()
 
 
 @limiter.request_filter

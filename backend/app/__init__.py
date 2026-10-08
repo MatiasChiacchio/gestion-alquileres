@@ -1,4 +1,5 @@
 import logging
+import os
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -7,8 +8,13 @@ from flask_sqlalchemy import SQLAlchemy
 from flask_cors import CORS
 from sqlalchemy import text
 from app.config import Config
-from app.extensions import limiter, security_logger
+from app.extensions import limiter, migrate, security_logger
 from app.middlewares import registrar_manejadores_errores
+from app.utils.observabilidad import (
+    FORMATO_OBSERVABILIDAD,
+    FormatoObservabilidad,
+    registrar_observabilidad,
+)
 from app.utils.sanitizacion import texto_seguro_log
 
 db = SQLAlchemy()
@@ -28,7 +34,7 @@ def _configurar_logs_seguridad():
         encoding="utf-8",
     )
     manejador.setLevel(logging.WARNING)
-    manejador.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    manejador.setFormatter(FormatoObservabilidad(FORMATO_OBSERVABILIDAD))
     security_logger.setLevel(logging.WARNING)
     security_logger.addHandler(manejador)
     security_logger.propagate = False
@@ -45,34 +51,8 @@ def _configurar_almacen_adjuntos(app):
     Path(carpeta).mkdir(parents=True, exist_ok=True)
 
 
-def create_app(config_class=Config):
-    app = Flask(__name__)
-    app.config.from_object(config_class)
-
-    db.init_app(app)
-    limiter.init_app(app)
-    _configurar_logs_seguridad()
-    _configurar_almacen_adjuntos(app)
-    CORS(
-        app,
-        resources={
-            r"/api/*": {
-                "origins": app.config["CORS_ORIGINS"],
-                "methods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-                "allow_headers": ["Content-Type", "Authorization"],
-                "supports_credentials": True,
-            }
-        },
-    )
-
-    from app.routes import registrar_rutas
-
-    registrar_rutas(app)
-    registrar_manejadores_errores(app)
-    from app.commands import registrar_comandos
-
-    registrar_comandos(app)
-
+def _ejecutar_bootstrap_esquema(app):
+    """Bootstrap histórico: create_all + saneamientos idempotentes + seeder."""
     with app.app_context():
         try:
             db.create_all()
@@ -94,6 +74,47 @@ def create_app(config_class=Config):
             auth_service.asegurar_esquema_cuentas()
         except Exception as exc:
             print(f"Aviso: no se pudo inicializar la base de datos: {exc}")
+
+
+def create_app(config_class=Config):
+    app = Flask(__name__)
+    app.config.from_object(config_class)
+
+    db.init_app(app)
+    limiter.init_app(app)
+    # compare_type detecta futuros cambios de tipo de columna en autogenerate.
+    migrate.init_app(app, db, compare_type=True)
+    _configurar_logs_seguridad()
+    registrar_observabilidad(app)
+    _configurar_almacen_adjuntos(app)
+    CORS(
+        app,
+        resources={
+            r"/api/*": {
+                "origins": app.config["CORS_ORIGINS"],
+                "methods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+                "allow_headers": ["Content-Type", "Authorization", "X-Request-ID"],
+                "expose_headers": ["X-Request-ID"],
+                "supports_credentials": True,
+            }
+        },
+    )
+
+    from app.routes import registrar_rutas
+
+    registrar_rutas(app)
+    registrar_manejadores_errores(app)
+    from app.commands import registrar_comandos
+
+    registrar_comandos(app)
+
+    # Bootstrap de esquema histórico (create_all + saneamientos idempotentes).
+    # Se omite con RENTASIMPLE_SKIP_BOOTSTRAP=1 para tooling de migraciones
+    # (`flask db migrate` necesita comparar metadata contra una base vacía).
+    if os.getenv("RENTASIMPLE_SKIP_BOOTSTRAP") != "1":
+        _ejecutar_bootstrap_esquema(app)
+    else:
+        print("Bootstrap de esquema omitido (RENTASIMPLE_SKIP_BOOTSTRAP=1).")
 
     @app.route("/api/health", methods=["GET"])
     @limiter.exempt

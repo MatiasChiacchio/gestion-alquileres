@@ -306,4 +306,66 @@ Reglas duras: dinero solo en `Decimal`; mora punitoria separada de la base; `/pa
 
 ---
 
+## 9. Backups, restore y migraciones
+
+### 9.1. Backups automáticos de TiDB Cloud Serverless
+
+TiDB Cloud respalda automáticamente la instancia a diario, sin intervención del repositorio (ver [Back Up and Restore Serverless](https://docs.pingcap.com/tidbcloud/backup-and-restore-serverless/)):
+
+| Concepto | Detalle |
+|----------|---------|
+| **Ciclo** | Diario (hora fija en plan gratuito, configurable en planes pagos: consola → Backup → Backup Setting) |
+| **Retención** | Plan gratuito: 1 día · Planes pagos/Essential: configurable 1–30 días (defecto 14) |
+| **PITR** | Solo Essential (preview): restaura a cualquier instante dentro de la retención. En Starter **no** disponible: el RPO equivale a la edad del último snapshot diario |
+| **Backups manuales** | No soportados en Serverless: la contingencia manual es el dump de la sección 9.2 |
+
+Recomendación operativa: verificar cada mes en la consola que exista al menos un snapshot vigente dentro de la retención (RPO real = antigüedad del último snapshot).
+
+### 9.2. Contingencia manual (dump rápido)
+
+Antes de cambios destructivos (`eliminar-cuenta`, saneamientos, upgrades de esquema), tomar un dump lógico (protocolo MySQL, puerto `4000` con TLS):
+
+```powershell
+mysqldump --host <host-tidb> --port 4000 --user <usuario> --password `
+  --single-transaction --routines --triggers --set-gtid-purged=OFF `
+  gestion_alquileres_db | Compress-Archive -DestinationPath "bk_gestion_$(Get-Date -Format yyyyMMdd_HHmm).sql.zip"
+```
+
+Restaurar a una base de contingencia y validar conteos antes de re-apuntar `DATABASE_URL`:
+
+```powershell
+mysql --host <host-tidb> --port 4000 --user <usuario> --password gestion_alquileres_db < respaldo.sql
+```
+
+### 9.3. Restore ante desastre (procedimiento)
+
+1. Consola TiDB Cloud → instancia → **Backup** → **Restore**.
+2. Elegir modo: snapshot específico o punto en el tiempo (solo Essential, dentro de la retención).
+3. El restore crea una **instancia nueva** (tarda minutos; si supera 3 h se cancela solo y la origen queda intacta).
+4. Verificar la nueva instancia (`SELECT COUNT(*)` por tabla + `GET /api/health` contra ella).
+5. Rotar credenciales si hubo compromiso, actualizar `DATABASE_URL` en Render y redeploy.
+6. A nivel aplicación no hay borrado físico de negocio salvo proceso documentado: inquilinos/contratos bloquean con `409` si hay pagos; los pagos se **anulan** (revocan su recibo) en vez de reescribirse, por lo que el rollback de datos equivale al restore del punto 3.
+
+### 9.4. Migraciones versionadas (Flask-Migrate / Alembic)
+
+El esquema vive en `backend/migrations/` con baseline `a98c00adad8e` (10 tablas + 12 índices Fase 1). El arranque en Render mantiene el bootstrap histórico (`db.create_all()` idempotente); las migraciones gobiernan los cambios futuros.
+
+```powershell
+cd backend
+$env:FLASK_APP = "run.py"
+# Generar una revisión tras modificar modelos (contra base scratch, nunca prod):
+$env:DATABASE_URL = "sqlite:///mig-scratch.db"; $env:RENTASIMPLE_SKIP_BOOTSTRAP = "1"
+.\venv\Scripts\python.exe -m flask db migrate -m "descripcion del cambio"
+# Aplicar en el entorno objetivo:
+.\venv\Scripts\python.exe -m flask db upgrade
+# Sincronizar una base viva que YA tiene el esquema (no recrea nada):
+.\venv\Scripts\python.exe -m flask db stamp head
+# Revertir la última revisión de esquema (solo DDL; los datos requieren restore §9.3):
+.\venv\Scripts\python.exe -m flask db downgrade -1
+```
+
+Regla: jamás `upgrade` en producción sin dump previo (§9.2) ni sin probar la revisión en staging.
+
+---
+
 *RentaSimple · Backend Flask en Render + frontend Vite en Vercel + TiDB Serverless. Desarrollo local: `backend/` (puerto 5000) + `frontend/` (puerto 5173) + MariaDB local (puerto 3306).*
