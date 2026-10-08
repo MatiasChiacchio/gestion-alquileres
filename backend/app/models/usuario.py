@@ -16,7 +16,7 @@ class Usuario(db.Model):
     __table_args__ = {"mysql_auto_id_cache": "1"}
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
-    cuenta_id = db.Column(db.Integer, db.ForeignKey("cuentas.id"), nullable=False)
+    cuenta_id = db.Column(db.Integer, db.ForeignKey("cuentas.id"), nullable=False, index=True)
     username = db.Column(db.String(80), unique=True, nullable=False)
     password_hash = db.Column(db.String(255), nullable=False)
     nombre = db.Column(db.String(120), nullable=False)

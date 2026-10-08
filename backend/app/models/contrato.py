@@ -14,9 +14,9 @@ class Contrato(db.Model):
     __table_args__ = {"mysql_auto_id_cache": "1"}
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
-    cuenta_id = db.Column(db.Integer, db.ForeignKey("cuentas.id"), nullable=False)
-    propiedad_id = db.Column(db.Integer, db.ForeignKey("propiedades.id"), nullable=False)
-    inquilino_id = db.Column(db.Integer, db.ForeignKey("inquilinos.id"), nullable=False)
+    cuenta_id = db.Column(db.Integer, db.ForeignKey("cuentas.id"), nullable=False, index=True)
+    propiedad_id = db.Column(db.Integer, db.ForeignKey("propiedades.id"), nullable=False, index=True)
+    inquilino_id = db.Column(db.Integer, db.ForeignKey("inquilinos.id"), nullable=False, index=True)
     fecha_inicio = db.Column(db.Date, nullable=False)
     fecha_fin = db.Column(db.Date, nullable=False)
     monto_mensual = db.Column(db.Numeric(12, 2), nullable=False)
@@ -30,7 +30,7 @@ class Contrato(db.Model):
     # Día límite de pago mensual (1-31) y % diario de punitorio por mora.
     dia_pago = db.Column(db.SmallInteger, nullable=False, default=10)
     porcentaje_mora_diaria = db.Column(db.Numeric(5, 2), nullable=False, default=0)
-    estado = db.Column(db.String(20), nullable=False, default="activo")
+    estado = db.Column(db.String(20), nullable=False, default="activo", index=True)
     fecha_creacion = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     # Trazabilidad de rescisión: solo se cargan al pasar a 'rescindido'.
     fecha_rescision = db.Column(db.Date, nullable=True)

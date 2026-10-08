@@ -235,6 +235,7 @@ def crear_contrato(
     Con `deposito_monto` mayor a cero pacta el depósito en garantía
     (deposito_estado inicial 'PENDIENTE'); ausente deja el depósito
     no exigible (monto y estado en None, neutral para listados y saldos).
+    Alta y cambio de estado de la propiedad confirman en un único commit.
     """
     cuenta_resuelta = _resolver_cuenta_creacion(cuenta_id)
     _exigir_cuenta_existente(cuenta_resuelta)
@@ -284,8 +285,10 @@ def crear_contrato(
         fecha_ultimo_ajuste=_validar_fecha_ultimo_ajuste(fecha_ultimo_ajuste),
     )
     try:
-        db.session.add(contrato)
-        propiedad.estado = "alquilada"
+        with db.session.begin_nested():
+            db.session.add(contrato)
+            propiedad.estado = "alquilada"
+            db.session.flush()
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
@@ -318,6 +321,8 @@ def _liberar_propiedad(
 
     En rescisión registra fecha (hoy por defecto) y motivo opcional como
     trazabilidad; la propiedad asociada siempre vuelve a 'disponible'.
+    Ambas mutaciones ocurren en un único bloque transaccional: ante
+    cualquier falla intermedia se revierte todo (rollback integral).
     """
     if contrato.estado != "activo":
         raise ValueError(
@@ -334,13 +339,15 @@ def _liberar_propiedad(
         )
         contrato.motivo_rescision = _normalizar_motivo_rescision(motivo_rescision)
     try:
-        contrato.estado = nuevo_estado
-        if contrato.propiedad is not None:
-            contrato.propiedad.estado = "disponible"
-        else:
-            propiedad = db.session.get(Propiedad, contrato.propiedad_id)
-            if propiedad is not None:
-                propiedad.estado = "disponible"
+        with db.session.begin_nested():
+            contrato.estado = nuevo_estado
+            if contrato.propiedad is not None:
+                contrato.propiedad.estado = "disponible"
+            else:
+                propiedad = db.session.get(Propiedad, contrato.propiedad_id)
+                if propiedad is not None:
+                    propiedad.estado = "disponible"
+            db.session.flush()
         db.session.commit()
     except Exception:
         db.session.rollback()
@@ -421,18 +428,20 @@ def eliminar_contrato(contrato_id: int, cuenta_id: int | None = None) -> None:
     cuenta_contrato = getattr(contrato, "cuenta_id", cuenta_id)
     adjunto_previo = contrato.archivo_adjunto
     try:
-        db.session.delete(contrato)
-        db.session.flush()
-        consulta_otro = Contrato.query.filter_by(
-            propiedad_id=propiedad_id, estado="activo"
-        )
-        if cuenta_contrato is not None:
-            consulta_otro = consulta_otro.filter_by(cuenta_id=int(cuenta_contrato))
-        otro_activo = consulta_otro.first()
-        if otro_activo is None:
-            propiedad = db.session.get(Propiedad, propiedad_id)
-            if propiedad is not None and propiedad.estado != "disponible":
-                propiedad.estado = "disponible"
+        with db.session.begin_nested():
+            db.session.delete(contrato)
+            db.session.flush()
+            consulta_otro = Contrato.query.filter_by(
+                propiedad_id=propiedad_id, estado="activo"
+            )
+            if cuenta_contrato is not None:
+                consulta_otro = consulta_otro.filter_by(cuenta_id=int(cuenta_contrato))
+            otro_activo = consulta_otro.first()
+            if otro_activo is None:
+                propiedad = db.session.get(Propiedad, propiedad_id)
+                if propiedad is not None and propiedad.estado != "disponible":
+                    propiedad.estado = "disponible"
+            db.session.flush()
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
@@ -787,6 +796,8 @@ def renovar_contrato(
 
     El previo pasa a 'finalizado' sin liberar la propiedad; el nuevo hereda
     propiedad e inquilino y toma día de pago / mora nuevos o los vigentes.
+    Ambas escrituras ocurren en un único bloque transaccional: si la
+    creación del nuevo falla, el previo sigue activo (rollback integral).
     Retorna {"anterior": ..., "nuevo": ...}.
     """
     previo = obtener_contrato_por_id(contrato_id, cuenta_id=cuenta_id)
@@ -826,8 +837,10 @@ def renovar_contrato(
         fecha_ultimo_ajuste=None,
     )
     try:
-        previo.estado = "finalizado"
-        db.session.add(nuevo)
+        with db.session.begin_nested():
+            previo.estado = "finalizado"
+            db.session.add(nuevo)
+            db.session.flush()
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()

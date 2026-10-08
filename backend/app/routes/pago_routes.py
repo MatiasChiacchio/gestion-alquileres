@@ -12,8 +12,13 @@ pago_bp = Blueprint("pagos", __name__, url_prefix="/api/pagos")
 
 
 def _codigo_error(exc: ValueError) -> int:
-    """404 si el recurso no existe, 400 para el resto de reglas de negocio."""
-    return 404 if "no encontrad" in str(exc).lower() else 400
+    """404 si el recurso no existe, 409 ante cobro duplicado, 400 el resto."""
+    texto = str(exc).lower()
+    if "no encontrad" in texto:
+        return 404
+    if "duplicad" in texto:
+        return 409
+    return 400
 
 
 def _cuerpo_json():
@@ -83,10 +88,14 @@ def registrar_pago():
     interés punitorio se bonifica (0) aunque haya días de atraso.
     Con `concepto="DEPOSITO"` registra un cobro de garantía (sin mora
     ni día de corte; el período se deriva del mes de la fecha de pago).
+    Anti-duplicados: el header opcional `X-Idempotency-Key` convierte un
+    reintento idéntico en replay (responde 200 con el pago existente);
+    sin header, el duplicado responde 409.
     """
     datos = _cuerpo_json()
     if datos is None:
         return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    clave = (request.headers.get("X-Idempotency-Key") or "").strip() or None
     try:
         pago = pago_service.registrar_pago(
             contrato_id=datos.get("contrato_id"),
@@ -97,8 +106,9 @@ def registrar_pago():
             incluir_mora=datos.get("incluir_mora", True),
             cuenta_id=getattr(g, "cuenta_id", None),
             concepto=datos.get("concepto"),
+            clave_idempotencia=clave,
         )
-        return jsonify({"data": pago.to_dict()}), 201
+        return jsonify({"data": pago.to_dict()}), (200 if clave else 201)
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
 

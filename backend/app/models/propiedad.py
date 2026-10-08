@@ -15,7 +15,7 @@ class Propiedad(db.Model):
     __table_args__ = {"mysql_auto_id_cache": "1"}
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
-    cuenta_id = db.Column(db.Integer, db.ForeignKey("cuentas.id"), nullable=False)
+    cuenta_id = db.Column(db.Integer, db.ForeignKey("cuentas.id"), nullable=False, index=True)
     # Beneficiario del inmueble dentro de la cuenta. Nullable para no romper
     # filas históricas (propiedades sin asignar) ni altas sin propietario.
     propietario_id = db.Column(
@@ -31,7 +31,7 @@ class Propiedad(db.Model):
     direccion = db.Column(db.String(255), nullable=False)
     tipo = db.Column(db.String(50), nullable=True)
     precio_base = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"))
-    estado = db.Column(db.String(20), nullable=False, default="disponible")
+    estado = db.Column(db.String(20), nullable=False, default="disponible", index=True)
     # Datos específicos de unidad (solo aplican si tipo == 'departamento').
     piso = db.Column(db.String(10), nullable=True)
     numero_depto = db.Column(db.String(10), nullable=True)

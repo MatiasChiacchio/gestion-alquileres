@@ -14,8 +14,8 @@ class Pago(db.Model):
     __table_args__ = {"mysql_auto_id_cache": "1"}
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
-    cuenta_id = db.Column(db.Integer, db.ForeignKey("cuentas.id"), nullable=False)
-    contrato_id = db.Column(db.Integer, db.ForeignKey("contratos.id"), nullable=False)
+    cuenta_id = db.Column(db.Integer, db.ForeignKey("cuentas.id"), nullable=False, index=True)
+    contrato_id = db.Column(db.Integer, db.ForeignKey("contratos.id"), nullable=False, index=True)
     monto = db.Column(db.Numeric(12, 2), nullable=False)
     fecha_pago = db.Column(db.Date, nullable=False)
     periodo = db.Column(db.String(7), nullable=False)

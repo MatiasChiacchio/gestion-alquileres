@@ -14,8 +14,13 @@ contrato_bp = Blueprint("contratos", __name__, url_prefix="/api/contratos")
 
 
 def _codigo_error(exc: ValueError) -> int:
-    """404 si el recurso no existe, 400 para el resto de reglas de negocio."""
-    return 404 if "no encontrad" in str(exc).lower() else 400
+    """404 si el recurso no existe, 409 ante cobro duplicado, 400 el resto."""
+    texto = str(exc).lower()
+    if "no encontrad" in texto:
+        return 404
+    if "duplicad" in texto:
+        return 409
+    return 400
 
 
 def _cuerpo_json():
@@ -183,10 +188,14 @@ def cobrar_deposito(contrato_id: int):
 
     Cuerpo: {"monto", "fecha_pago": "YYYY-MM-DD", "medio_pago"}.
     Emite comprobante por el canal habitual de recibos del pago creado.
+    El header opcional `X-Idempotency-Key` convierte un reintento
+    idéntico en replay (200 con el pago existente); sin header, el
+    duplicado responde 409.
     """
     datos = _cuerpo_json()
     if datos is None:
         return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    clave = (request.headers.get("X-Idempotency-Key") or "").strip() or None
     try:
         pago = pago_service.registrar_cobro_deposito(
             contrato_id,
@@ -194,8 +203,9 @@ def cobrar_deposito(contrato_id: int):
             datos.get("fecha_pago"),
             datos.get("medio_pago"),
             cuenta_id=getattr(g, "cuenta_id", None),
+            clave_idempotencia=clave,
         )
-        return jsonify({"data": pago.to_dict()}), 201
+        return jsonify({"data": pago.to_dict()}), (200 if clave else 201)
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
 

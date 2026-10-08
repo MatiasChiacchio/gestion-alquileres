@@ -1,7 +1,9 @@
 """Envío de correos (recuperación y recordatorios) vía API HTTP de Resend."""
 import html
 import logging
+import os
 import re
+import threading
 
 import resend
 from flask import current_app
@@ -55,6 +57,20 @@ def _api_key_resend() -> str:
     return (current_app.config.get("RESEND_API_KEY") or "").strip()
 
 
+def _timeout_envio_segundos() -> int:
+    """Cota máxima del envío Resend (default 8s, env RESEND_TIMEOUT_SEGUNDOS).
+
+    El SDK oficial no expone timeout: se acota con un hilo daemon y
+    `join(timeout)`. Rango permitido 1-30 segundos.
+    """
+    try:
+        crudo = (os.getenv("RESEND_TIMEOUT_SEGUNDOS") or "").strip()
+        segundos = int(crudo) if crudo else 8
+    except (TypeError, ValueError):
+        return 8
+    return max(1, min(30, segundos))
+
+
 def _extraer_email(remitente: str) -> str:
     """Extrae la dirección pura de un remitente 'Nombre <email>'."""
     texto = str(remitente or "").strip()
@@ -68,9 +84,10 @@ def enviar_correo(
 ) -> bool:
     """Envía un correo vía API HTTP de Resend (SDK oficial).
 
-    Retorna True si Resend aceptó el envío. Ante falta de API key o
-    fallos de red/servicio registra el error con logging y retorna False
-    sin lanzar excepciones (no interrumpe a quien llama).
+    Retorna True si Resend aceptó el envío. Ante falta de API key,
+    timeout (máximo 8 segundos por defecto) o fallos de red/servicio
+    registra el error con logging y retorna False sin lanzar
+    excepciones (no interrumpe a quien llama ni cuelga el request).
     """
     if not _api_key_resend():
         logger.error("Envío de correo omitido: falta configurar RESEND_API_KEY en el .env.")
@@ -83,14 +100,35 @@ def enviar_correo(
     }
     if texto_plano:
         parametros["text"] = texto_plano
-    try:
-        resend.api_key = _api_key_resend()
-        respuesta = resend.Emails.send(parametros)
-        logger.info("Correo enviado a %s (id=%s).", destinatario, respuesta.get("id"))
-        return True
-    except Exception as exc:
-        logger.error("No se pudo enviar el correo a %s vía Resend: %s", destinatario, exc)
+    segundos = _timeout_envio_segundos()
+    desenlace: dict = {}
+    resend.api_key = _api_key_resend()
+
+    def _enviar() -> None:
+        try:
+            desenlace["respuesta"] = resend.Emails.send(parametros)
+        except Exception as exc:  # noqa: BLE001 - se registra y se retorna False
+            desenlace["error"] = exc
+
+    hilo = threading.Thread(target=_enviar, daemon=True)
+    hilo.start()
+    hilo.join(timeout=segundos)
+    if hilo.is_alive():
+        logger.warning(
+            "Timeout de %ss enviando correo a %s vía Resend (se aborta la espera).",
+            segundos, destinatario,
+        )
         return False
+    if "error" in desenlace:
+        logger.error("No se pudo enviar el correo a %s vía Resend: %s", destinatario, desenlace["error"])
+        return False
+    respuesta = desenlace.get("respuesta") or {}
+    try:
+        identificador = respuesta.get("id")
+    except AttributeError:
+        identificador = getattr(respuesta, "id", "?")
+    logger.info("Correo enviado a %s (id=%s).", destinatario, identificador)
+    return True
 
 
 _MESES = (

@@ -6,7 +6,7 @@ commit() y rollback().
 """
 import re
 from calendar import monthrange
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from sqlalchemy import func, or_
@@ -19,6 +19,91 @@ from app.models.pago import Pago
 MEDIOS_PAGO = ("efectivo", "transferencia", "deposito", "mercadopago")
 CONCEPTOS_PAGO = ("ALQUILER", "DEPOSITO")
 _PATRON_PERIODO = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+
+# Anti-duplicados manuales (doble click / reintento de red): ventana corta
+# en la que un pago idéntico se considera reintento y no cobro nuevo.
+VENTANA_ANTIDUPLICADO_MINUTOS = 10
+MARCA_PAGO_DUPLICADO = "DUPLICADO"
+
+
+def buscar_pago_duplicado(
+    contrato_id: int,
+    periodo: str,
+    monto_total,
+    fecha_pago,
+    medio_pago: str,
+    cuenta_id: int | None,
+    concepto: str = "ALQUILER",
+) -> Pago | None:
+    """Retorna el pago idéntico reciente o None (anti doble-click).
+
+    Coincidencia exacta en cuenta, contrato, período, monto total,
+    fecha, medio y concepto, creado dentro de VENTANA_ANTIDUPLICADO_MINUTOS.
+    Ante parámetros inválidos retorna None (fail-open: no bloquea el cobro).
+    """
+    try:
+        cuenta = int(cuenta_id)
+        contrato = int(contrato_id)
+        total = Decimal(str(monto_total)).quantize(Decimal("0.01"))
+    except (TypeError, ValueError, InvalidOperation, AttributeError):
+        return None
+    if (
+        not isinstance(periodo, str)
+        or not _PATRON_PERIODO.match(periodo.strip())
+        or not isinstance(fecha_pago, date)
+        or isinstance(fecha_pago, datetime)
+        or medio_pago not in MEDIOS_PAGO
+    ):
+        return None
+    concepto_normalizado = _validar_concepto(concepto) if concepto else "ALQUILER"
+    corte = datetime.utcnow() - timedelta(minutes=VENTANA_ANTIDUPLICADO_MINUTOS)
+    consulta = Pago.query.filter(
+        Pago.cuenta_id == cuenta,
+        Pago.contrato_id == contrato,
+        Pago.periodo == periodo.strip(),
+        Pago.monto == total,
+        Pago.fecha_pago == fecha_pago,
+        Pago.medio_pago == medio_pago,
+        Pago.fecha_creacion >= corte,
+    )
+    if concepto_normalizado == "DEPOSITO":
+        consulta = consulta.filter(Pago.concepto == "DEPOSITO")
+    else:
+        # Filas históricas sin concepto (NULL) cuentan como ALQUILER.
+        consulta = consulta.filter(or_(Pago.concepto == "ALQUILER", Pago.concepto.is_(None)))
+    return consulta.order_by(Pago.id.asc()).first()
+
+
+def _exigir_sin_duplicado(
+    contrato_id: int,
+    periodo: str,
+    monto_total: Decimal,
+    fecha_pago: date,
+    medio_pago: str,
+    cuenta_id: int,
+    concepto: str,
+    clave_idempotencia: str | None,
+) -> Pago | None:
+    """Aplica la política anti-duplicados: replay idempotente o 409.
+
+    Con `clave_idempotencia` (header X-Idempotency-Key) retorna el pago
+    existente para que la ruta responda el mismo recibo (reintento seguro).
+    Sin clave lanza ValueError con marca DUPLICADO (la ruta lo mapea a 409).
+    Retorna None si no hay duplicado (el cobro puede asentarse).
+    """
+    duplicado = buscar_pago_duplicado(
+        contrato_id, periodo, monto_total, fecha_pago,
+        medio_pago, cuenta_id, concepto,
+    )
+    if duplicado is None:
+        return None
+    if clave_idempotencia and str(clave_idempotencia).strip():
+        return duplicado
+    raise ValueError(
+        f"{MARCA_PAGO_DUPLICADO}: ya existe el pago #{duplicado.id} para el "
+        f"contrato {contrato_id} en {periodo} con el mismo monto y fecha. "
+        f"Si fue un doble click, el cobro ya quedó registrado."
+    )
 
 
 def _convertir_monto(valor) -> Decimal:
@@ -693,6 +778,7 @@ def registrar_pago(
     cuenta_id: int | None = None,
     concepto: str | None = None,
     mp_payment_id: str | None = None,
+    clave_idempotencia: str | None = None,
 ) -> Pago:
     """Registra un pago calculando mora por día de vencimiento (RF05 + mora).
 
@@ -710,11 +796,18 @@ def registrar_pago(
 
     Con `mp_payment_id` (webhook de Mercado Pago) el pago queda marcado
     para idempotencia: un reintento con el mismo id no duplica el recibo.
+
+    Anti-duplicados manuales (doble click): si en los últimos
+    VENTANA_ANTIDUPLICADO_MINUTOS ya se asentó un pago idéntico
+    (contrato, período, monto total, fecha, medio), con
+    `clave_idempotencia` se retorna el existente (replay seguro) y sin
+    ella se lanza ValueError con marca DUPLICADO (la ruta responde 409).
     """
     if _validar_concepto(concepto) == "DEPOSITO":
         return registrar_cobro_deposito(
             contrato_id, monto, fecha_pago, medio_pago,
             cuenta_id=cuenta_id,
+            clave_idempotencia=clave_idempotencia,
         )
     cuenta_resuelta = _resolver_cuenta_creacion(cuenta_id)
     contrato = _exigir_contrato_activo(contrato_id, cuenta_id=cuenta_resuelta)
@@ -724,7 +817,6 @@ def registrar_pago(
     periodo_normalizado = _validar_periodo(periodo)
     _validar_medio_pago(medio_pago)
     con_mora = _normalizar_incluir_mora(incluir_mora)
-    _validar_saldo_disponible(contrato, periodo_normalizado, base)
     mora = calcular_mora(contrato, periodo_normalizado, fecha)
     saldo_previo = _saldo_base_mora(contrato, periodo_normalizado)
     interes = (
@@ -732,11 +824,19 @@ def registrar_pago(
         if con_mora
         else Decimal("0.00")
     )
+    total = base + interes
+    replay = _exigir_sin_duplicado(
+        contrato.id, periodo_normalizado, total, fecha, medio_pago,
+        cuenta_resuelta, "ALQUILER", clave_idempotencia,
+    )
+    if replay is not None:
+        return replay
+    _validar_saldo_disponible(contrato, periodo_normalizado, base)
 
     pago = Pago(
         cuenta_id=contrato.cuenta_id,
         contrato_id=contrato.id,
-        monto=base + interes,
+        monto=total,
         fecha_pago=fecha,
         periodo=periodo_normalizado,
         medio_pago=medio_pago,
@@ -890,12 +990,16 @@ def _validar_saldo_deposito(
     return saldo
 
 
-def _actualizar_estado_deposito_por_cobros(contrato: Contrato) -> str | None:
+def _actualizar_estado_deposito_por_cobros(
+    contrato: Contrato, confirmar: bool = True
+) -> str | None:
     """Sincroniza PENDIENTE <-> PAGADO según cobros acumulados (Decimal).
 
     No toca contratos sin depósito ni estados terminales (DEVUELTO,
     RETENIDO). Repara el estado None heredado de altas previas a la
-    funcionalidad. Retorna el estado resultante.
+    funcionalidad. Con `confirmar=False` solo muta el atributo y deja el
+    commit al llamante (operaciones compuestas atómicas). Retorna el
+    estado resultante.
     """
     try:
         exigible = _monto_deposito_exigible(contrato)
@@ -908,11 +1012,12 @@ def _actualizar_estado_deposito_por_cobros(contrato: Contrato) -> str | None:
     nuevo = "PAGADO" if cobrado >= exigible else "PENDIENTE"
     if nuevo != estado:
         contrato.deposito_estado = nuevo
-        try:
-            db.session.commit()
-        except Exception:
-            db.session.rollback()
-            raise
+        if confirmar:
+            try:
+                db.session.commit()
+            except Exception:
+                db.session.rollback()
+                raise
     return contrato.deposito_estado
 
 
@@ -959,12 +1064,16 @@ def registrar_cobro_deposito(
     fecha_pago,
     medio_pago: str,
     cuenta_id: int | None = None,
+    clave_idempotencia: str | None = None,
 ) -> Pago:
     """Cobra el depósito en garantía sin mora ni día de corte.
 
     El período se deriva del mes de la fecha de pago (agrupación
     informativa: estos cobros nunca integran saldos de alquiler).
     Al cubrir el exigible, el contrato pasa a PAGADO automáticamente.
+
+    Anti-duplicados: igual política que registrar_pago (replay con
+    clave de idempotencia, ValueError DUPLICADO sin ella).
     """
     cuenta_resuelta = _resolver_cuenta_creacion(cuenta_id)
     contrato = _exigir_contrato_activo(contrato_id, cuenta_id=cuenta_resuelta)
@@ -977,6 +1086,12 @@ def registrar_cobro_deposito(
     base = _convertir_monto(monto)
     fecha = _convertir_fecha_pago(fecha_pago)
     _validar_medio_pago(medio_pago)
+    replay = _exigir_sin_duplicado(
+        contrato.id, fecha.strftime("%Y-%m"), base, fecha, medio_pago,
+        cuenta_resuelta, "DEPOSITO", clave_idempotencia,
+    )
+    if replay is not None:
+        return replay
     _validar_saldo_deposito(contrato, base)
     pago = Pago(
         cuenta_id=contrato.cuenta_id,
@@ -990,7 +1105,13 @@ def registrar_cobro_deposito(
         concepto="DEPOSITO",
     )
     try:
-        db.session.add(pago)
+        with db.session.begin_nested():
+            db.session.add(pago)
+            db.session.flush()
+            # El refresh de PAGADO/PENDIENTE confirma en el mismo commit:
+            # cobro y estado de garantía nunca quedan a mitad de camino.
+            _actualizar_estado_deposito_por_cobros(contrato, confirmar=False)
+            db.session.flush()
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
@@ -998,7 +1119,6 @@ def registrar_cobro_deposito(
     except Exception:
         db.session.rollback()
         raise
-    _actualizar_estado_deposito_por_cobros(contrato)
     return pago
 
 
@@ -1025,12 +1145,16 @@ def _actualizar_cobro_deposito(pago: Pago, datos: dict) -> Pago:
         raise ValueError("No hay campos válidos para actualizar.")
     contrato = pago.contrato or db.session.get(Contrato, pago.contrato_id)
     _validar_saldo_deposito(contrato, base_final, excluir_pago_id=pago.id)
-    pago.monto = base_final
-    pago.dias_retraso = 0
-    pago.interes_mora = Decimal("0.00")
-    for campo, valor in normalizados.items():
-        setattr(pago, campo, valor)
     try:
+        with db.session.begin_nested():
+            pago.monto = base_final
+            pago.dias_retraso = 0
+            pago.interes_mora = Decimal("0.00")
+            for campo, valor in normalizados.items():
+                setattr(pago, campo, valor)
+            db.session.flush()
+            _actualizar_estado_deposito_por_cobros(contrato, confirmar=False)
+            db.session.flush()
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
@@ -1038,7 +1162,6 @@ def _actualizar_cobro_deposito(pago: Pago, datos: dict) -> Pago:
     except Exception:
         db.session.rollback()
         raise
-    _actualizar_estado_deposito_por_cobros(contrato)
     return pago
 
 
@@ -1186,13 +1309,22 @@ def eliminar_pago(pago_id: int, cuenta_id: int | None = None) -> None:
     """Anula un pago registrado eliminándolo por id (filtrado por cuenta).
 
     Si era un cobro de depósito, refresca el estado de garantía del
-    contrato (PAGADO vuelve a PENDIENTE al quedar saldo).
+    contrato en la misma transacción (PAGADO vuelve a PENDIENTE al
+    quedar saldo): borrado y estado confirman juntos o se revierten.
     """
     pago = obtener_pago_por_id(pago_id, cuenta_id=cuenta_id)
     era_deposito = (pago.concepto or "ALQUILER") == "DEPOSITO"
     contrato_id = pago.contrato_id
+    contrato = None
+    if era_deposito:
+        contrato = pago.contrato or db.session.get(Contrato, contrato_id)
     try:
-        db.session.delete(pago)
+        with db.session.begin_nested():
+            db.session.delete(pago)
+            db.session.flush()
+            if era_deposito and contrato is not None:
+                _actualizar_estado_deposito_por_cobros(contrato, confirmar=False)
+                db.session.flush()
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
@@ -1200,7 +1332,3 @@ def eliminar_pago(pago_id: int, cuenta_id: int | None = None) -> None:
     except Exception:
         db.session.rollback()
         raise
-    if era_deposito:
-        contrato = db.session.get(Contrato, contrato_id)
-        if contrato is not None:
-            _actualizar_estado_deposito_por_cobros(contrato)

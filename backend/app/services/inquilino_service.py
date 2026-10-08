@@ -195,15 +195,20 @@ def actualizar_inquilino(inquilino_id: int, datos: dict, cuenta_id: int | None =
 def eliminar_inquilino(inquilino_id: int, cuenta_id: int | None = None) -> dict:
     """Da de baja un inquilino eliminando en cascada sus contratos vacíos.
 
-    Los contratos no activos SIN pagos se eliminan junto al inquilino (vía
-    contrato_service.eliminar_contrato, que libera cada propiedad). Se bloquea
-    con mensaje claro si tiene un contrato activo o si algún contrato tiene
-    pagos registrados (integridad contable). Retorna {"eliminado": True,
+    Los contratos no activos SIN pagos se eliminan junto al inquilino
+    (liberando cada propiedad a 'disponible'). Se bloquea con mensaje
+    claro si tiene un contrato activo o si algún contrato tiene pagos
+    registrados (integridad contable). Retorna {"eliminado": True,
     "contratos_eliminados": [...ids]}. Con cuenta_id, el inquilino y sus
     contratos deben pertenecer a esa cuenta (404 multi-tenant).
+
+    Operación atómica única: borrado de contratos, liberación de
+    propiedades y borrado del inquilino confirman en un solo commit;
+    ante cualquier falla intermedia se revierte todo. Los adjuntos
+    huérfanos se retiran del disco post-commit en best effort.
     """
     from app.models.pago import Pago
-    from app.services import contrato_service
+    from app.models.propiedad import Propiedad
 
     inquilino = obtener_inquilino_por_id(inquilino_id, cuenta_id=cuenta_id)
     cuenta_filtro = cuenta_id if cuenta_id is not None else getattr(inquilino, "cuenta_id", None)
@@ -231,12 +236,29 @@ def eliminar_inquilino(inquilino_id: int, cuenta_id: int | None = None) -> dict:
             f"No se puede eliminar: el inquilino tiene contratos con pagos "
             f"registrados ({ids}). Solo pueden eliminarse contratos sin pagos."
         )
-    eliminados = []
-    for contrato in contratos:
-        contrato_service.eliminar_contrato(contrato.id, cuenta_id=cuenta_filtro)
-        eliminados.append(contrato.id)
+    adjuntos_huerfanos = [
+        contrato.archivo_adjunto for contrato in contratos
+        if contrato.archivo_adjunto
+    ]
+    propiedades_tocadas = {(contrato.propiedad_id, getattr(contrato, "cuenta_id", cuenta_filtro)) for contrato in contratos}
+    eliminados = [contrato.id for contrato in contratos]
     try:
-        db.session.delete(inquilino)
+        with db.session.begin_nested():
+            for contrato in contratos:
+                db.session.delete(contrato)
+            db.session.flush()
+            for propiedad_id, cuenta_contrato in propiedades_tocadas:
+                consulta_otro = Contrato.query.filter_by(
+                    propiedad_id=propiedad_id, estado="activo"
+                )
+                if cuenta_contrato is not None:
+                    consulta_otro = consulta_otro.filter_by(cuenta_id=int(cuenta_contrato))
+                if consulta_otro.first() is None:
+                    propiedad = db.session.get(Propiedad, propiedad_id)
+                    if propiedad is not None and propiedad.estado != "disponible":
+                        propiedad.estado = "disponible"
+            db.session.delete(inquilino)
+            db.session.flush()
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
@@ -244,4 +266,12 @@ def eliminar_inquilino(inquilino_id: int, cuenta_id: int | None = None) -> dict:
     except Exception:
         db.session.rollback()
         raise
+    if adjuntos_huerfanos:
+        from app.services.contrato_service import _retirar_adjunto_previo
+
+        for adjunto in adjuntos_huerfanos:
+            try:
+                _retirar_adjunto_previo(adjunto, None)
+            except Exception:
+                pass
     return {"eliminado": True, "contratos_eliminados": eliminados}
