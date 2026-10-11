@@ -275,3 +275,5 @@ certs/
 backend/certs/
 **/certs/
 *.ca
+generar_srs.py
+generar_sad.py
