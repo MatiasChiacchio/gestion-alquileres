@@ -382,7 +382,7 @@ export default function DashboardPage() {
           {totalAlertas === 0 ? (
             <p className="px-5 pb-5 pt-3 text-sm text-slate-400">Sin alertas críticas pendientes.</p>
           ) : (
-            <ul className="space-y-2 px-5 pb-5 pt-3">
+            <ul className="max-h-80 space-y-2 overflow-y-auto pb-5 pl-5 pr-2 pt-3">
               {alertasVencimiento.map((alerta) => (
                 <li key={`c-${alerta.contrato_id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/60 bg-slate-950/50 px-4 py-2.5 text-sm">
                   <span className="text-slate-200">
