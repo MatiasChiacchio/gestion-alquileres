@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, Banknote, Bell, DollarSign, FileText, Home, PiggyBank, PlusCircle, Scale } from 'lucide-react';
+import { AlertTriangle, Banknote, Bell, DollarSign, FileText, Home, PiggyBank, PlusCircle, Scale, TrendingUp } from 'lucide-react';
 import { getAlertas } from '../api/alertaService';
 import { getContratos, getDepositosPendientes } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
@@ -32,7 +32,7 @@ export default function DashboardPage() {
   const [contratos, setContratos] = useState([]);
   const [pagos, setPagos] = useState([]);
   const [cobrosPendientes, setCobrosPendientes] = useState([]);
-  const [alertas, setAlertas] = useState({ contratos: [], pagos: [], depositos_pendientes: [], resumen: { rojas: 0 } });
+  const [alertas, setAlertas] = useState({ contratos: [], pagos: [], depositos_pendientes: [], ajustes_ipc: [], resumen: { rojas: 0 } });
   // Depósitos en custodia de contratos no activos pendientes de
   // liquidación (endpoint dedicado, best effort como las alertas).
   const [depositos, setDepositos] = useState({ pendientes: [], cantidad: 0, total_en_custodia: 0 });
@@ -63,6 +63,7 @@ export default function DashboardPage() {
             contratos: Array.isArray(datosAlertas?.contratos) ? datosAlertas.contratos : [],
             pagos: Array.isArray(datosAlertas?.pagos) ? datosAlertas.pagos : [],
             depositos_pendientes: Array.isArray(datosAlertas?.depositos_pendientes) ? datosAlertas.depositos_pendientes : [],
+            ajustes_ipc: Array.isArray(datosAlertas?.ajustes_ipc) ? datosAlertas.ajustes_ipc : [],
             resumen: datosAlertas?.resumen ?? { rojas: 0 },
           });
         } catch (errAlertas) {
@@ -196,6 +197,15 @@ export default function DashboardPage() {
       ? `Depósito cobrado en parte, restan ${formatCurrency(alerta.saldo_pendiente)}`
       : 'Depósito en garantía aún no cobrado';
 
+  const descripcionAlertaAjuste = (alerta) => {
+    const canon = formatCurrency(alerta.monto_actual ?? 0);
+    const proximo = formatearFecha(alerta.fecha_proximo_ajuste);
+    if (Array.isArray(alerta.meses_faltantes) && alerta.meses_faltantes.length > 0) {
+      return `En espera de índices oficiales · canon actual ${canon} · próximo ajuste ${proximo}`;
+    }
+    return `Trimestre cumplido · canon actual ${canon} · listo para aplicar desde ${proximo}`;
+  };
+
   // Centro de alertas: solo excepciones críticas.
   // - Mora efectiva del mes (saldo pendiente con días de atraso). Los cobros
   //   solo "próximos a vencer" se excluyen: ya tienen su agenda abajo.
@@ -217,7 +227,8 @@ export default function DashboardPage() {
     });
   }, [alertas]);
   const depositosPendientesCobro = useMemo(() => alertas.depositos_pendientes ?? [], [alertas]);
-  const totalAlertas = alertasMora.length + alertasVencimiento.length + depositosPendientesCobro.length + (depositos.cantidad > 0 ? 1 : 0);
+  const alertasAjusteIpc = useMemo(() => alertas.ajustes_ipc ?? [], [alertas]);
+  const totalAlertas = alertasMora.length + alertasVencimiento.length + depositosPendientesCobro.length + alertasAjusteIpc.length + (depositos.cantidad > 0 ? 1 : 0);
 
   // Texto agregado del ítem de depósitos (singular/plural + total en
   // custodia solo para ADMIN; el operador ve la tarea sin el agregado).
@@ -410,6 +421,31 @@ export default function DashboardPage() {
                   </span>
                   <span className={claseInsigniaSeveridad(alerta.severidad)}>
                     <PiggyBank size={14} /> Por cobrar
+                  </span>
+                </li>
+              ))}
+              {alertasAjusteIpc.map((alerta) => (
+                <li key={`ipc-${alerta.contrato_id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/60 bg-slate-950/50 px-4 py-2.5 text-sm">
+                  <span className="text-slate-200">
+                    <span className="font-semibold">Ajuste IPC pendiente · Contrato #{alerta.contrato_id}</span>
+                    {' · '}
+                    {direccionContrato({ propiedad_id: alerta.propiedad_id })} · {nombreInquilinoContrato({ inquilino_id: alerta.inquilino_id })} — {descripcionAlertaAjuste(alerta)}
+                  </span>
+                  <span className="inline-flex items-center gap-2">
+                    <span
+                      className="inline-flex items-center text-amber-300"
+                      title={alerta.listo_para_aplicar ? 'Ajuste listo para aplicar' : 'En espera de índices oficiales'}
+                      aria-hidden="true"
+                    >
+                      {alerta.listo_para_aplicar ? <TrendingUp size={16} /> : <AlertTriangle size={16} />}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/contratos', { state: { contratoIdParaAjuste: alerta.contrato_id } })}
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-800/60 bg-amber-950/40 px-2 py-1 text-xs font-medium text-amber-300 transition-all hover:bg-amber-900/40"
+                    >
+                      <TrendingUp size={14} /> Ajustar
+                    </button>
                   </span>
                 </li>
               ))}

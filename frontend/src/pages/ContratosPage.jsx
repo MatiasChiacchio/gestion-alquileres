@@ -557,6 +557,21 @@ export default function ContratosPage() {
     setErrorSimulacion(null);
   };
 
+  // Apertura directa desde el Dashboard: navigate('/contratos',
+  // { state: { contratoIdParaAjuste: id } }) abre la simulación sin
+  // pasar por el menú de acciones. Se limpia el state para no reabrir.
+  useEffect(() => {
+    const idPedido = ubicacion?.state?.contratoIdParaAjuste;
+    if (!idPedido || contratos.length === 0 || ajusteContrato) return;
+    const destino = contratos.find((c) => Number(c.id) === Number(idPedido));
+    if (!destino) return;
+    if (window.history?.replaceState) {
+      window.history.replaceState({}, document.title);
+    }
+    abrirSimulacionAjuste(destino);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contratos, ubicacion]);
+
   const confirmarAplicarAjuste = async () => {
     if (!ajusteContrato || !simulacionAjuste?.listo_para_aplicar || aplicandoAjuste) return;
     try {
