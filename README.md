@@ -306,7 +306,7 @@ Reglas duras: dinero solo en `Decimal`; mora punitoria separada de la base; `/pa
 
 ---
 
-## 9. Backups, restore y migraciones
+## 9. Mantenimiento y backups
 
 ### 9.1. Backups automáticos de TiDB Cloud Serverless
 
@@ -317,27 +317,50 @@ TiDB Cloud respalda automáticamente la instancia a diario, sin intervención de
 | **Ciclo** | Diario (hora fija en plan gratuito, configurable en planes pagos: consola → Backup → Backup Setting) |
 | **Retención** | Plan gratuito: 1 día · Planes pagos/Essential: configurable 1–30 días (defecto 14) |
 | **PITR** | Solo Essential (preview): restaura a cualquier instante dentro de la retención. En Starter **no** disponible: el RPO equivale a la edad del último snapshot diario |
-| **Backups manuales** | No soportados en Serverless: la contingencia manual es el dump de la sección 9.2 |
+| **Backups manuales** | No soportados en Serverless: la contingencia manual es el dump local de la sección 9.3 |
 
 Recomendación operativa: verificar cada mes en la consola que exista al menos un snapshot vigente dentro de la retención (RPO real = antigüedad del último snapshot).
 
-### 9.2. Contingencia manual (dump rápido)
+### 9.2. Backups offsite diarios (GitHub Actions)
 
-Antes de cambios destructivos (`eliminar-cuenta`, saneamientos, upgrades de esquema), tomar un dump lógico (protocolo MySQL, puerto `4000` con TLS):
+El workflow `.github/workflows/backup-database.yml` respalda TiDB Serverless todos los días a las **03:00 UTC** (00:00 en Argentina, sin operación) y también puede dispararse a mano desde la pestaña *Actions* del repositorio.
+
+| Concepto | Detalle |
+|----------|---------|
+| Disparo | `cron: '0 3 * * *'` + ejecución manual (`workflow_dispatch`) |
+| Salida | `backup_tidb_<base>_<fecha>.sql.gz` (se valida con `gzip -t` antes de publicar) |
+| Retención | 30 días como artefacto de GitHub Actions |
+
+Secrets requeridos (Settings → Secrets and variables → Actions):
+
+| Secret | Uso |
+|--------|-----|
+| `TIDB_HOST` | Host de la instancia TiDB Serverless |
+| `TIDB_PORT` | Puerto de conexión (`4000`) |
+| `TIDB_USER` | Usuario de backup |
+| `TIDB_PASSWORD` | Contraseña (viaja por `MYSQL_PWD`; nunca como argumento) |
+| `TIDB_NAME` | Base a respaldar (`gestion_alquileres_db`) |
+
+El workflow aborta con mensaje explícito si falta algún secret. No usa `--single-transaction`: es incompatible con TiDB Serverless y rompe el volcado con el error 1305 (detalle en `AGENTS.md`).
+
+### 9.3. Contingencia local bajo demanda
+
+Si el workflow falla o la nube queda inaccesible, tomar el dump desde una máquina local. Repetirlo antes de cambios destructivos (`eliminar-cuenta`, saneamientos, upgrades de esquema):
 
 ```powershell
-mysqldump --host <host-tidb> --port 4000 --user <usuario> --password `
-  --single-transaction --routines --triggers --set-gtid-purged=OFF `
-  gestion_alquileres_db | Compress-Archive -DestinationPath "bk_gestion_$(Get-Date -Format yyyyMMdd_HHmm).sql.zip"
+powershell -NoProfile -ExecutionPolicy Bypass -File .\backend\scripts\backup_db.ps1
 ```
 
-Restaurar a una base de contingencia y validar conteos antes de re-apuntar `DATABASE_URL`:
+El script `backend/scripts/backup_db.ps1`:
 
-```powershell
-mysql --host <host-tidb> --port 4000 --user <usuario> --password gestion_alquileres_db < respaldo.sql
-```
+- Lee la conexión de `backend/.env` (`DATABASE_URL`) y permite override por CLI (`-Host`, `-Port`, `-User`, `-Database`).
+- Solicita la contraseña con prompt seguro (`Read-Host -AsSecureString`) solo si no está en el `.env`; nunca la imprime ni la pasa por línea de comandos (usa `MYSQL_PWD`).
+- Escribe `backend/backups/backup_rentasimple_<fecha>.sql` (carpeta ignorada por git) y borra el archivo si `mysqldump` falla: no conserva volcados parciales.
+- Requiere `mysqldump` (cliente MySQL 8.x) en el `PATH`; con Laragon el binario está en `C:\laragon\bin\mysql\mysql-8.4.3-winx64\bin`.
 
-### 9.3. Restore ante desastre (procedimiento)
+Las banderas del dump (`--ssl-mode=REQUIRED`, `--skip-lock-tables`, `--quick`, `--set-gtid-purged=OFF`, `--no-tablespaces`, `--default-character-set=utf8mb4` y `--skip-column-statistics` si el cliente lo soporta) están alineadas entre el script y el workflow.
+
+### 9.4. Restauración ante desastre (procedimiento)
 
 1. Consola TiDB Cloud → instancia → **Backup** → **Restore**.
 2. Elegir modo: snapshot específico o punto en el tiempo (solo Essential, dentro de la retención).
@@ -345,8 +368,9 @@ mysql --host <host-tidb> --port 4000 --user <usuario> --password gestion_alquile
 4. Verificar la nueva instancia (`SELECT COUNT(*)` por tabla + `GET /api/health` contra ella).
 5. Rotar credenciales si hubo compromiso, actualizar `DATABASE_URL` en Render y redeploy.
 6. A nivel aplicación no hay borrado físico de negocio salvo proceso documentado: inquilinos/contratos bloquean con `409` si hay pagos; los pagos se **anulan** (revocan su recibo) en vez de reescribirse, por lo que el rollback de datos equivale al restore del punto 3.
+7. **Restauración desde dump** (artefacto del workflow §9.2 o `backend/backups/` §9.3): inyectar el `.sql`/`.sql.gz` completo sobre TiDB y validar conteos por tabla + `GET /api/health`. Para restaurar **un solo tenant** sin pisar el resto, montar el dump en una base local aislada, filtrar por `cuenta_id` y reinyectar únicamente esos datos (procedimiento detallado en `AGENTS.md`).
 
-### 9.4. Migraciones versionadas (Flask-Migrate / Alembic)
+### 9.5. Migraciones versionadas (Flask-Migrate / Alembic)
 
 El esquema vive en `backend/migrations/` con baseline `a98c00adad8e` (10 tablas + 12 índices Fase 1). El arranque en Render mantiene el bootstrap histórico (`db.create_all()` idempotente); las migraciones gobiernan los cambios futuros.
 
@@ -360,11 +384,11 @@ $env:DATABASE_URL = "sqlite:///mig-scratch.db"; $env:RENTASIMPLE_SKIP_BOOTSTRAP 
 .\venv\Scripts\python.exe -m flask db upgrade
 # Sincronizar una base viva que YA tiene el esquema (no recrea nada):
 .\venv\Scripts\python.exe -m flask db stamp head
-# Revertir la última revisión de esquema (solo DDL; los datos requieren restore §9.3):
+# Revertir la última revisión de esquema (solo DDL; los datos requieren restore §9.4):
 .\venv\Scripts\python.exe -m flask db downgrade -1
 ```
 
-Regla: jamás `upgrade` en producción sin dump previo (§9.2) ni sin probar la revisión en staging.
+Regla: jamás `upgrade` en producción sin dump previo (§9.3) ni sin probar la revisión en staging.
 
 ---
 
