@@ -236,11 +236,26 @@ build/
 !.env.example
 
 # ==========================================
-# Bases de datos y volcados locales
+# Bases de datos y volcados locales (recursivo)
 # ==========================================
+# Directorios de backups generados por scripts y workflows (todo nivel).
+**/backups/
+# Volcados de la base de datos (SQL crudo o comprimido) y variantes.
+*.sql
 *.sql.gz
+*.sql.zip
 *.dump
 *.backup
+# Archivos temporales o parciales de volcado.
+*.sql.tmp
+*.sql.gz.tmp
+*.sql.part
+*.sql.gz.part
+*.sql.dumping
+*.sql~
+# Excepción: se preservan los scripts SQL versionados del proyecto
+# (migraciones y saneamiento en backend/db/).
+!backend/db/*.sql
 
 # ==========================================
 # Archivos del Sistema Operativo

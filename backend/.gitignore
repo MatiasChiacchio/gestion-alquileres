@@ -1,0 +1,43 @@
+# ============================================================
+# Backend — Gestión de Alquileres
+# ============================================================
+
+# Entorno virtual (intérprete dedicado del proyecto).
+venv/
+
+# Variables de entorno con credenciales reales (NUNCA versionar).
+# Se permite versionar la plantilla de ejemplo.
+.env
+.env.local
+.env.production
+!.env.example
+
+# Volcados de base de datos y backups de contingencia
+# (generados por backend/scripts/backup_db.ps1).
+backups/
+*.sql
+*.sql.gz
+*.sql.zip
+*.dump
+*.backup
+*.sql.tmp
+*.sql.gz.tmp
+*.sql.part
+*.sql.gz.part
+*.sql.dumping
+*.sql~
+# Excepción: se preservan los scripts SQL de migración/saneamiento
+# versionados del proyecto (backend/db/).
+!db/*.sql
+
+# Caché de Python y artefactos de test.
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Logs y adjuntos locales (no versionables).
+logs/
+uploads/
+instance/
