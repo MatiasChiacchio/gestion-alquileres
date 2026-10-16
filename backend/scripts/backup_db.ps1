@@ -16,8 +16,12 @@
     forma segura (Read-Host -AsSecureString) y se inyecta vía MYSQL_PWD.
 
     El volcado usa banderas compatibles con TiDB Serverless y seguras para
-    producción: --ssl-mode=REQUIRED, --single-transaction y --quick, sin
-    LOCK TABLES (no interrumpe la operatoria concurrente).
+    producción: --ssl-mode=REQUIRED y --quick, sin LOCK TABLES (no interrumpe
+    la operatoria concurrente). No se usa --single-transaction: en ese modo
+    mysqldump ejecuta UNLOCK TABLES apenas abre la transacción y TiDB la
+    finaliza con un commit implícito, dejando huérfano al SAVEPOINT; el volcado
+    entonces aborta con el error 1305 ("SAVEPOINT sp does not exist"). No
+    existe bandera de cliente para desactivar ese mecanismo.
 
 .PARAMETER Servidor
     Host de la base (alias: -Host). Por defecto: el del .env o localhost.
@@ -163,7 +167,6 @@ $banderas = @(
     "--port=$PuertoFinal"
     "--user=$UsuarioFinal"
     '--ssl-mode=REQUIRED'
-    '--single-transaction'
     '--quick'
     '--skip-lock-tables'
     '--set-gtid-purged=OFF'

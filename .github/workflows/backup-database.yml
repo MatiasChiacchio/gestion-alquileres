@@ -16,13 +16,22 @@
 # Banderas de mysqldump compatibles con TiDB Serverless (sin LOCK TABLES, sin
 # interrumpir la operatoria concurrente de producción):
 #   --ssl-mode=REQUIRED       TiDB Cloud exige TLS en todas las conexiones.
-#   --single-transaction      snapshot consistente sin bloquear tablas.
 #   --quick                   no bufferear el resultado completo en memoria.
 #   --skip-lock-tables        refuerza que jamás se emita LOCK TABLES.
 #   --set-gtid-purged=OFF     TiDB no usa GTIDs (evita FLUSH TABLES/RELOAD).
 #   --no-tablespaces          no exige el privilegio PROCESS.
 #   --skip-column-statistics  evita tocar information_schema.COLUMN_STATISTICS;
 #                             se agrega solo si el cliente lo soporta.
+#
+# --single-transaction NO se usa (incompatible con TiDB Serverless): en ese
+# modo mysqldump ejecuta UNLOCK TABLES inmediatamente después de abrir la
+# transacción, y TiDB finaliza la transacción con un commit implícito; el
+# SAVEPOINT posterior queda huérfano y el primer ROLLBACK TO SAVEPOINT sp
+# falla con "SAVEPOINT sp does not exist (1305)", abortando el volcado a
+# medias. MySQL no expone ninguna bandera para desactivar ese mecanismo
+# (--skip-savepoints no existe). Sin --single-transaction el volcado sigue
+# siendo no bloqueante (--skip-lock-tables) y cada tabla se lee en una única
+# sentencia (snapshot a nivel de sentencia en TiDB).
 name: Backup diario de base de datos
 
 on:
@@ -85,7 +94,6 @@ jobs:
             --port="$TIDB_PORT"
             --user="$TIDB_USER"
             --ssl-mode=REQUIRED
-            --single-transaction
             --quick
             --skip-lock-tables
             --set-gtid-purged=OFF
