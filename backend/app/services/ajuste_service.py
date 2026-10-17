@@ -1,9 +1,13 @@
 """Servicio de dominio para la actualización trimestral del canon por IPC.
 
 Reglas de negocio:
-- La frecuencia de actualización es trimestral (3 meses) basada en el IPC.
+- La frecuencia de actualización es configurable por contrato
+  (`frecuencia_ajuste_meses`, trimestral = 3 por defecto) basada en el IPC.
 - El ajuste aplica únicamente al canon locativo (`monto_mensual` del
   contrato). Las expensas (propiedad) y otros conceptos quedan excluidos.
+- La fecha del próximo ajuste se proyecta a futuro: si el contrato arrastra
+  ciclos vencidos sin aplicar, la proyección avanza por periodicidad y el
+  arrastre se reporta como ajuste pendiente (`estado_ajuste_contrato`).
 - Fórmula compuesta por variación mensual:
     MontoNuevo = MontoBase x (1 + i1) x (1 + i2) x (1 + i3)
   con cada tasa mensual en tanto por uno. Todo en `Decimal`, sin float.
@@ -25,6 +29,10 @@ logger = logging.getLogger(__name__)
 TIPOS_INDICE = ("IPC",)
 TIPOS_AJUSTE = ("IPC",)
 FRECUENCIA_TRIMESTRAL = 3
+# Tope de seguridad de la proyección de ciclos: 50 años de periodicidad
+# mensual. Evita bucles infinitos ante datos corruptos (fecha_inicio futura
+# o frecuencia inválida ya validada en otra capa).
+MAX_CICLOS_PROYECCION = 600
 # Serie mensual del IPC Nacional (INDEC, base dic 2016) en la API pública de
 # datos argentinos. Se usa solo como fuente de niveles para derivar la
 # variación mensual. El ID anterior ("..._R_33") fue dado de baja por la
@@ -356,13 +364,98 @@ def meses_trimestre(contrato) -> list[date]:
     return [_sumar_meses(base, desplazamiento) for desplazamiento in range(frecuencia)]
 
 
-def fecha_proximo_ajuste(contrato) -> date | None:
-    """Primer día del mes en que el contrato cumple el ciclo de ajuste."""
+def _normalizar_fecha_referencia(fecha_referencia=None) -> date:
+    """Resuelve la fecha de referencia del cálculo (hoy por defecto).
+
+    Acepta `date`, `datetime` o `'YYYY-MM-DD'`. Sin valor (o vacío) usa la
+    fecha actual del servidor, de modo que la proyección del próximo ajuste
+    siempre se evalúe contra "hoy".
+    """
+    if isinstance(fecha_referencia, datetime):
+        return fecha_referencia.date()
+    if isinstance(fecha_referencia, date):
+        return fecha_referencia
+    if isinstance(fecha_referencia, str) and fecha_referencia.strip():
+        try:
+            return datetime.strptime(fecha_referencia.strip()[:10], "%Y-%m-%d").date()
+        except ValueError:
+            raise ValueError("La fecha de referencia debe tener formato YYYY-MM-DD.")
+    return date.today()
+
+
+def fecha_ajuste_pendiente(contrato) -> date | None:
+    """Ciclo de ajuste no aplicado más antiguo (base + frecuencia).
+
+    Es la frontera del primer período que el contrato debió ajustar y aún
+    no aplicó. Puede caer en el pasado: eso es precisamente el arrastre de
+    ajustes pendientes. None si el contrato no tiene fecha base.
+    """
     try:
         base = _primer_dia_mes(_base_ajuste(contrato))
     except ValueError:
         return None
     return _sumar_meses(base, _frecuencia_ajuste(contrato))
+
+
+def fecha_proximo_ajuste(contrato, fecha_referencia=None) -> date | None:
+    """Próximo ciclo de ajuste proyectado a futuro.
+
+    Avanza la periodicidad del contrato (sumando `frecuencia_ajuste_meses`)
+    tantas veces como sea necesario hasta quedar **estrictamente después** de
+    la fecha de referencia (hoy por defecto). Así un contrato iniciado en
+    2024/2025 con ajuste cuatrimestral o semestral nunca expone fechas
+    pasadas: la columna "Próx. ajuste IPC" muestra el ciclo vigente a futuro.
+    El arrastre (ciclos vencidos sin aplicar) se informa por separado con
+    `estado_ajuste_contrato()`.
+    """
+    pendiente = fecha_ajuste_pendiente(contrato)
+    if pendiente is None:
+        return None
+    hoy = _normalizar_fecha_referencia(fecha_referencia)
+    frecuencia = _frecuencia_ajuste(contrato)
+    proxima = pendiente
+    for _ in range(MAX_CICLOS_PROYECCION):
+        if proxima > hoy:
+            return proxima
+        proxima = _sumar_meses(proxima, frecuencia)
+    return proxima
+
+
+def estado_ajuste_contrato(contrato, fecha_referencia=None) -> dict:
+    """Estado del ciclo de ajuste IPC listo para serializar (fechas ISO).
+
+    Expone:
+    - ``fecha_ajuste_pendiente``: primer ciclo vencido/no aplicado (puede ser
+      pasado si el contrato arrastra ajustes).
+    - ``ajuste_pendiente``: True cuando ese ciclo ya se cumplió (<= hoy).
+    - ``periodos_pendientes``: cantidad de ciclos vencidos sin aplicar.
+    - ``fecha_proximo_ajuste``: ciclo proyectado estrictamente a futuro.
+    """
+    hoy = _normalizar_fecha_referencia(fecha_referencia)
+    pendiente = fecha_ajuste_pendiente(contrato)
+    if pendiente is None:
+        return {
+            "fecha_base": None,
+            "fecha_ajuste_pendiente": None,
+            "ajuste_pendiente": False,
+            "periodos_pendientes": 0,
+            "fecha_proximo_ajuste": None,
+        }
+    frecuencia = _frecuencia_ajuste(contrato)
+    periodos = 0
+    cursor = pendiente
+    for _ in range(MAX_CICLOS_PROYECCION):
+        if cursor > hoy:
+            break
+        periodos += 1
+        cursor = _sumar_meses(cursor, frecuencia)
+    return {
+        "fecha_base": _base_ajuste(contrato).isoformat(),
+        "fecha_ajuste_pendiente": pendiente.isoformat(),
+        "ajuste_pendiente": periodos > 0,
+        "periodos_pendientes": periodos,
+        "fecha_proximo_ajuste": cursor.isoformat(),
+    }
 
 
 def _expensas_vigentes(contrato) -> Decimal:
@@ -396,19 +489,12 @@ def calcular_ajuste_contrato(
     if tipo not in TIPOS_AJUSTE:
         raise ValueError(f"Tipo de ajuste inválido. Permitidos: {', '.join(TIPOS_AJUSTE)}.")
     meses = meses_trimestre(contrato)
-    proxima = fecha_proximo_ajuste(contrato)
-    if isinstance(fecha_referencia, datetime):
-        hoy = fecha_referencia.date()
-    elif isinstance(fecha_referencia, date):
-        hoy = fecha_referencia
-    elif isinstance(fecha_referencia, str) and fecha_referencia.strip():
-        try:
-            hoy = datetime.strptime(fecha_referencia.strip()[:10], "%Y-%m-%d").date()
-        except ValueError:
-            raise ValueError("La fecha de referencia debe tener formato YYYY-MM-DD.")
-    else:
-        hoy = date.today()
-    trimestre_cumplido = hoy >= proxima
+    # Frontera del ciclo que corresponde aplicar ahora (puede estar vencida:
+    # el contrato arrastra uno o más ajustes sin aplicar).
+    proxima = fecha_ajuste_pendiente(contrato)
+    hoy = _normalizar_fecha_referencia(fecha_referencia)
+    estado = estado_ajuste_contrato(contrato, fecha_referencia=hoy)
+    trimestre_cumplido = proxima is not None and hoy >= proxima
     tasas = []
     faltantes = []
     for mes in meses:
@@ -424,7 +510,13 @@ def calcular_ajuste_contrato(
         "tipo_ajuste": tipo,
         "frecuencia_ajuste_meses": _frecuencia_ajuste(contrato),
         "fecha_base": _base_ajuste(contrato).isoformat(),
+        # Frontera del ciclo que corresponde aplicar (puede estar vencida).
         "fecha_proximo_ajuste": proxima.isoformat(),
+        # Proyección a futuro (nunca en el pasado) y arrastre de ajustes.
+        "fecha_proximo_ajuste_proyectado": estado["fecha_proximo_ajuste"],
+        "fecha_ajuste_pendiente": estado["fecha_ajuste_pendiente"],
+        "ajuste_pendiente": estado["ajuste_pendiente"],
+        "periodos_pendientes": estado["periodos_pendientes"],
         "trimestre_cumplido": trimestre_cumplido,
         "periodo_evaluado": {
             "desde": meses[0].isoformat(),
@@ -548,20 +640,20 @@ def contratos_con_ajuste_pendiente(cuenta_id: int | None = None, fecha_referenci
 
     if cuenta_id is None:
         raise ValueError("Cuenta de sesión no resuelta.")
-    if isinstance(fecha_referencia, datetime):
-        hoy = fecha_referencia.date()
-    elif isinstance(fecha_referencia, date):
-        hoy = fecha_referencia
-    else:
-        hoy = date.today()
+    hoy = _normalizar_fecha_referencia(fecha_referencia)
     consulta = Contrato.query.filter_by(estado="activo", cuenta_id=int(cuenta_id))
     pendientes = []
     for contrato in consulta.order_by(Contrato.id.asc()).all():
         try:
             tipo = (getattr(contrato, "tipo_ajuste", None) or "IPC").strip().upper()
-            proxima = fecha_proximo_ajuste(contrato)
-            if proxima is None or hoy < proxima:
+            # Frontera del ciclo vencido: si ya pasó, el ajuste está pendiente
+            # aunque la proyección a futuro muestre una fecha posterior.
+            cursor = estado_ajuste_contrato(contrato, fecha_referencia=hoy)
+            if not cursor["ajuste_pendiente"] or cursor["fecha_ajuste_pendiente"] is None:
                 continue
+            proxima = datetime.strptime(
+                cursor["fecha_ajuste_pendiente"], "%Y-%m-%d"
+            ).date()
             meses = meses_trimestre(contrato)
             faltantes = [
                 mes.isoformat()
@@ -575,6 +667,8 @@ def contratos_con_ajuste_pendiente(cuenta_id: int | None = None, fecha_referenci
                 "tipo_ajuste": tipo,
                 "fecha_base": _base_ajuste(contrato).isoformat(),
                 "fecha_proximo_ajuste": proxima.isoformat(),
+                "fecha_proximo_ajuste_proyectado": cursor["fecha_proximo_ajuste"],
+                "periodos_pendientes": cursor["periodos_pendientes"],
                 "periodo_evaluado": [m.isoformat() for m in meses],
                 "monto_actual": float(Decimal(str(contrato.monto_mensual))),
                 "listo_para_aplicar": not faltantes,

@@ -33,8 +33,11 @@ def _alta_contrato(
     expensas="20000",
     inicio=date(2026, 1, 15),
     tipo_propiedad=None,
+    frecuencia=3,
+    fin=date(2027, 1, 15),
+    mora="0.00",
 ):
-    """Cuenta + propiedad + inquilino + contrato activo trimestral IPC."""
+    """Cuenta + propiedad + inquilino + contrato activo con ajuste IPC."""
     cuenta = _cuenta(db_session)
     propiedad = Propiedad(
         cuenta_id=cuenta.id,
@@ -55,13 +58,13 @@ def _alta_contrato(
         propiedad_id=propiedad.id,
         inquilino_id=inquilino.id,
         fecha_inicio=inicio,
-        fecha_fin=date(2027, 1, 15),
+        fecha_fin=fin,
         monto_mensual=Decimal(canon),
         dia_pago=10,
-        porcentaje_mora_diaria=Decimal("0.00"),
+        porcentaje_mora_diaria=Decimal(mora),
         estado="activo",
         tipo_ajuste="IPC",
-        frecuencia_ajuste_meses=3,
+        frecuencia_ajuste_meses=frecuencia,
         fecha_ultimo_ajuste=None,
     )
     db_session.add(contrato)
@@ -248,4 +251,179 @@ def test_alertas_incluyen_ajuste_listo(db_session):
     assert pendientes[0]["listo_para_aplicar"] is True
     assert pendientes[0]["fecha_proximo_ajuste"] == "2026-04-01"
     assert alertas["resumen"]["ajustes_alerta"] >= 1
+    db.session.expunge_all()
+
+
+# ---------------------------------------------------------------------------
+# Proyección del próximo ajuste: contratos iniciados en 2024/2025 no deben
+# exponer fechas de ajuste ya vencidas en la columna "Próx. ajuste IPC".
+# ---------------------------------------------------------------------------
+
+
+def test_proximo_ajuste_cuatrimestral_iniciado_2024_proyecta_2027(db_session):
+    """Inicio 2024 + cuatrimestral: el próximo ajuste cae a futuro (2027)."""
+    contrato = _alta_contrato(
+        db_session,
+        inicio=date(2024, 2, 10),
+        frecuencia=4,
+        fin=date(2027, 2, 10),
+    )
+
+    referencia = date(2026, 10, 17)
+    proximo = ajuste_service.fecha_proximo_ajuste(contrato, fecha_referencia=referencia)
+
+    # Ciclos desde 2024-06-01 cada 4 meses; el último vencido es 2026-10-01.
+    assert proximo == date(2027, 2, 1)
+    assert proximo > referencia
+    db.session.expunge_all()
+
+
+def test_proximo_ajuste_semestral_iniciado_2025_proyecta_2027(db_session):
+    """Inicio 2025 + semestral: el próximo ajuste cae a futuro (2027)."""
+    contrato = _alta_contrato(
+        db_session,
+        inicio=date(2025, 3, 1),
+        frecuencia=6,
+        fin=date(2027, 3, 1),
+    )
+
+    referencia = date(2026, 10, 17)
+    proximo = ajuste_service.fecha_proximo_ajuste(contrato, fecha_referencia=referencia)
+
+    # Ciclos 2025-09-01, 2026-03-01 y 2026-09-01 (vencido); sigue 2027-03-01.
+    assert proximo == date(2027, 3, 1)
+    assert proximo > referencia
+    db.session.expunge_all()
+
+
+def test_contrato_2024_con_ajuste_vencido_marca_pendiente(db_session):
+    """Contrato de 2024 sin ajustes: pendiente con proyección a futuro."""
+    contrato = _alta_contrato(
+        db_session, inicio=date(2024, 1, 1), frecuencia=3, fin=date(2027, 1, 1)
+    )
+
+    estado = ajuste_service.estado_ajuste_contrato(
+        contrato, fecha_referencia=date(2026, 10, 17)
+    )
+
+    assert estado["ajuste_pendiente"] is True
+    assert estado["fecha_ajuste_pendiente"] == "2024-04-01"
+    assert estado["periodos_pendientes"] == 11
+    assert estado["fecha_proximo_ajuste"] == "2027-01-01"
+    db.session.expunge_all()
+
+
+def test_to_dict_expone_proximo_ajuste_futuro_y_pendiente(db_session):
+    """El serializer nunca expone una fecha de ajuste pasada."""
+    contrato = _alta_contrato(
+        db_session, inicio=date(2024, 1, 1), frecuencia=3, fin=date(2027, 1, 1)
+    )
+
+    datos = contrato.to_dict()
+    hoy = date.today()
+
+    assert datos["ajuste_pendiente"] is True
+    assert datos["fecha_ajuste_pendiente"] == "2024-04-01"
+    assert datos["periodos_ajuste_pendientes"] == 11
+    assert datos["fecha_proximo_ajuste"] is not None
+    assert date.fromisoformat(datos["fecha_proximo_ajuste"]) > hoy
+    db.session.expunge_all()
+
+
+def test_alertas_informan_arrastre_de_ciclos(db_session):
+    """La alerta conserva el ciclo vencido y suma la proyección a futuro."""
+    contrato = _alta_contrato(
+        db_session, inicio=date(2025, 1, 1), frecuencia=3, fin=date(2027, 1, 1)
+    )
+
+    pendientes = ajuste_service.contratos_con_ajuste_pendiente(
+        cuenta_id=contrato.cuenta_id, fecha_referencia=date(2026, 10, 17)
+    )
+    alerta = next(p for p in pendientes if p["contrato_id"] == contrato.id)
+
+    assert alerta["fecha_proximo_ajuste"] == "2025-04-01"
+    assert alerta["fecha_proximo_ajuste_proyectado"] == "2027-01-01"
+    assert alerta["periodos_pendientes"] == 7
+    db.session.expunge_all()
+
+
+def test_contrato_al_dia_no_marca_pendiente(db_session):
+    """Un ajuste reciente proyecta borde futuro sin marcar pendiente."""
+    contrato = _alta_contrato(
+        db_session, inicio=date(2026, 1, 1), frecuencia=3, fin=date(2027, 1, 1)
+    )
+
+    estado = ajuste_service.estado_ajuste_contrato(
+        contrato, fecha_referencia=date(2026, 3, 20)
+    )
+
+    assert estado["ajuste_pendiente"] is False
+    assert estado["periodos_pendientes"] == 0
+    assert estado["fecha_proximo_ajuste"] == "2026-04-01"
+    db.session.expunge_all()
+
+
+def test_mora_diaria_acepta_decimales(db_session):
+    """El % de mora diaria admite 0,05 / 0,1 sin perder precisión."""
+    contrato = _alta_contrato(
+        db_session, inicio=date(2026, 1, 1), fin=date(2027, 1, 1), mora="0.05"
+    )
+    assert float(contrato.porcentaje_mora_diaria) == 0.05
+    assert contrato.to_dict()["porcentaje_mora_diaria"] == 0.05
+
+    otra = _alta_contrato(
+        db_session, inicio=date(2026, 1, 1), fin=date(2027, 1, 1), mora="0.1"
+    )
+    assert float(otra.porcentaje_mora_diaria) == 0.1
+    db.session.expunge_all()
+
+
+def test_crear_contrato_with_mora_decimal_con_coma(db_session):
+    """El alta por servicio normaliza la coma y conserva los decimales."""
+    from app.services import contrato_service
+
+    cuenta = _cuenta(db_session, nombre="Cuenta Mora")
+    propiedad = Propiedad(
+        cuenta_id=cuenta.id,
+        direccion="Calle Mora 50",
+        precio_base=Decimal("100000"),
+    )
+    db_session.add(propiedad)
+    db_session.flush()
+    inquilino = Inquilino(
+        cuenta_id=cuenta.id, nombre="Mo", apellido="Ra", dni="66666666"
+    )
+    db_session.add(inquilino)
+    db_session.commit()
+
+    contrato = contrato_service.crear_contrato(
+        propiedad_id=propiedad.id,
+        inquilino_id=inquilino.id,
+        fecha_inicio="2026-01-01",
+        fecha_fin="2027-01-01",
+        monto_mensual="100000",
+        porcentaje_mora_diaria="0,05",
+        cuenta_id=cuenta.id,
+    )
+    assert float(contrato.porcentaje_mora_diaria) == 0.05
+
+    # Segunda propiedad disponible: el alta anterior quedó 'alquilada'.
+    libre = Propiedad(
+        cuenta_id=cuenta.id,
+        direccion="Calle Mora 51",
+        precio_base=Decimal("100000"),
+    )
+    db_session.add(libre)
+    db_session.commit()
+
+    with pytest.raises(ValueError, match="2 decimales"):
+        contrato_service.crear_contrato(
+            propiedad_id=libre.id,
+            inquilino_id=inquilino.id,
+            fecha_inicio="2026-01-01",
+            fecha_fin="2027-01-01",
+            monto_mensual="100000",
+            porcentaje_mora_diaria="0.005",
+            cuenta_id=cuenta.id,
+        )
     db.session.expunge_all()

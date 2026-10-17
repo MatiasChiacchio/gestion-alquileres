@@ -121,13 +121,23 @@ def _validar_fecha_ultimo_ajuste(valor):
 
 
 def _validar_porcentaje_mora(valor) -> Decimal:
-    """Valida el % diario de mora (0-100, 0.00 por defecto) sin usar float."""
+    """Valida el % **diario** de mora (0-100, 0.00 por defecto).
+
+    El porcentaje es punitorio por cada día de atraso y admite decimales con
+    2 posiciones (ej. ``0.1`` o ``0.05``). Se acepta coma o punto como
+    separador decimal y nunca se usan tipos flotantes.
+    """
     if valor is None or (isinstance(valor, str) and not valor.strip()):
         return Decimal("0.00")
     try:
-        porcentaje = Decimal(str(valor)).quantize(Decimal("0.01"))
+        bruto = Decimal(str(valor).strip().replace(",", "."))
     except (InvalidOperation, ValueError, TypeError, AttributeError):
-        raise ValueError("El porcentaje de mora diaria debe ser un número válido.")
+        raise ValueError("El porcentaje de mora diaria debe ser un número válido con hasta 2 decimales.")
+    if not bruto.is_finite():
+        raise ValueError("El porcentaje de mora diaria debe ser un número válido con hasta 2 decimales.")
+    porcentaje = bruto.quantize(Decimal("0.01"))
+    if porcentaje != bruto:
+        raise ValueError("El porcentaje de mora diaria admite como máximo 2 decimales.")
     if porcentaje < Decimal("0.00") or porcentaje > Decimal("100.00"):
         raise ValueError("El porcentaje de mora diaria debe estar entre 0 y 100.")
     return porcentaje

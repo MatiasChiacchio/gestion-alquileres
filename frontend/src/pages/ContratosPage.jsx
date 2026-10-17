@@ -35,6 +35,9 @@ const filtrarMontoPositivo = (valor) => {
   return `${entero}${decimales}`;
 };
 
+// El % de mora admite decimales (0,1 o 0.1); se normaliza la coma a punto.
+const filtrarPorcentaje = (valor) => filtrarMontoPositivo(String(valor ?? '').replace(',', '.'));
+
 const filtrarDiaPago = (valor) => String(valor ?? '').replace(/\D/g, '').slice(0, 2);
 
 const validarContrato = (datos) => {
@@ -57,7 +60,7 @@ const validarContrato = (datos) => {
   }
   const mora = String(datos.porcentaje_mora_diaria ?? '').trim();
   if (mora !== '' && (Number.isNaN(Number(mora)) || Number(mora) < 0 || Number(mora) > 100)) {
-    fallos.porcentaje_mora_diaria = 'El % de mora debe estar entre 0 y 100.';
+    fallos.porcentaje_mora_diaria = 'El % de mora diaria debe estar entre 0 y 100 (admite decimales, ej. 0,1).';
   }
   if (datos.requiere_deposito) {
     const dep = String(datos.deposito_monto ?? '').trim();
@@ -216,9 +219,10 @@ export default function ContratosPage() {
       return;
     }
     let valor = evento.target.value;
-    if (campo === 'monto_mensual' || campo === 'porcentaje_mora_diaria' || campo === 'deposito_monto') {
+    if (campo === 'monto_mensual' || campo === 'deposito_monto') {
       valor = filtrarMontoPositivo(valor);
     }
+    if (campo === 'porcentaje_mora_diaria') valor = filtrarPorcentaje(valor);
     if (campo === 'dia_pago') valor = filtrarDiaPago(valor);
     // Autorrelleno reactivo: al elegir propiedad se sugiere su precio base
     // como monto mensual (y como depósito si la garantía sigue sugerida);
@@ -396,7 +400,8 @@ export default function ContratosPage() {
 
   const actualizarCampoRenovacion = (campo) => (evento) => {
     let valor = evento.target.value;
-    if (campo === 'monto_mensual' || campo === 'porcentaje_mora_diaria') valor = filtrarMontoPositivo(valor);
+    if (campo === 'monto_mensual') valor = filtrarMontoPositivo(valor);
+    if (campo === 'porcentaje_mora_diaria') valor = filtrarPorcentaje(valor);
     if (campo === 'dia_pago') valor = filtrarDiaPago(valor);
     setFormRenovacion((previo) => ({ ...previo, [campo]: valor }));
     setErroresRenovacion((previo) => {
@@ -490,6 +495,26 @@ export default function ContratosPage() {
         <span className="font-bold text-emerald-400">
           (Total: {formatCurrency(total)})
         </span>
+      </p>
+    );
+  };
+
+  // Estado del ajuste IPC: si el contrato arrastra ciclos vencidos sin
+  // aplicar se avisa el pendiente; si no, se muestra la proyección futura.
+  const lineaProximoAjuste = (contrato) => {
+    if (contrato.ajuste_pendiente && contrato.fecha_ajuste_pendiente) {
+      const periodos = Number(contrato.periodos_ajuste_pendientes) || 0;
+      return (
+        <p className="m-0 text-xs font-medium text-rose-300">
+          ⚠️ Ajuste IPC pendiente desde {formatearFecha(contrato.fecha_ajuste_pendiente)}
+          {periodos > 1 ? ` (${periodos} ciclos sin aplicar)` : ''}
+        </p>
+      );
+    }
+    if (!contrato.fecha_proximo_ajuste) return null;
+    return (
+      <p className="m-0 text-xs font-normal text-amber-300/90">
+        Próx. ajuste IPC: {formatearFecha(contrato.fecha_proximo_ajuste)}
       </p>
     );
   };
@@ -1056,7 +1081,7 @@ export default function ContratosPage() {
               {errores.dia_pago && <p className="mt-1 text-xs text-rose-400">{errores.dia_pago}</p>}
             </label>
             <label>
-              % mora diaria
+              % mora diaria (por día de atraso)
               <input
                 type="text"
                 inputMode="decimal"
@@ -1066,6 +1091,9 @@ export default function ContratosPage() {
                 aria-invalid={!!errores.porcentaje_mora_diaria}
                 className={claseCampoContrato(!!errores.porcentaje_mora_diaria)}
               />
+              <span className="mt-1 block text-xs font-normal text-slate-500">
+                Se aplica por cada día de atraso sobre el saldo. Admite decimales (ej. 0,1 = 0,1 % diario).
+              </span>
               {errores.porcentaje_mora_diaria && <p className="mt-1 text-xs text-rose-400">{errores.porcentaje_mora_diaria}</p>}
             </label>
           </div>
@@ -1230,11 +1258,7 @@ export default function ContratosPage() {
                             <p className="text-xs font-normal text-slate-400">
                               Día {contrato.dia_pago ?? 10} · Mora {contrato.porcentaje_mora_diaria ?? 0}%/día
                             </p>
-                            {contrato.fecha_proximo_ajuste && (
-                              <p className="m-0 text-xs font-normal text-amber-300/90">
-                                Próx. ajuste IPC: {formatearFecha(contrato.fecha_proximo_ajuste)}
-                              </p>
-                            )}
+                            {lineaProximoAjuste(contrato)}
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 text-center">
                             {contrato.deposito_monto !== null && contrato.deposito_monto !== undefined && (
@@ -1297,11 +1321,7 @@ export default function ContratosPage() {
                           <p className="text-xs text-slate-400">
                             Día {contrato.dia_pago ?? 10} · Mora {contrato.porcentaje_mora_diaria ?? 0}%/día
                           </p>
-                          {contrato.fecha_proximo_ajuste && (
-                            <p className="m-0 text-xs text-amber-300/90">
-                              Próx. ajuste IPC: {formatearFecha(contrato.fecha_proximo_ajuste)}
-                            </p>
-                          )}
+                          {lineaProximoAjuste(contrato)}
                           <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
                             Depósito {contrato.deposito_monto !== null && contrato.deposito_monto !== undefined ? formatCurrency(contrato.deposito_monto) : '—'}
                             {insigniaDeposito(contrato)}
@@ -1393,7 +1413,7 @@ export default function ContratosPage() {
                 {erroresRenovacion.dia_pago && <p className="mt-1 text-xs text-rose-400">{erroresRenovacion.dia_pago}</p>}
               </label>
               <label>
-                % mora diaria
+                % mora diaria (por día de atraso)
                 <input
                   type="text"
                   inputMode="decimal"
@@ -1402,6 +1422,9 @@ export default function ContratosPage() {
                   aria-invalid={!!erroresRenovacion.porcentaje_mora_diaria}
                   className={claseCampoContrato(!!erroresRenovacion.porcentaje_mora_diaria)}
                 />
+                <span className="mt-1 block text-xs font-normal text-slate-500">
+                  Punitorio por día de atraso; admite decimales (ej. 0,05 = 0,05 % diario).
+                </span>
                 {erroresRenovacion.porcentaje_mora_diaria && <p className="mt-1 text-xs text-rose-400">{erroresRenovacion.porcentaje_mora_diaria}</p>}
               </label>
             </div>

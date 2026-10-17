@@ -200,10 +200,12 @@ export default function DashboardPage() {
   const descripcionAlertaAjuste = (alerta) => {
     const canon = formatCurrency(alerta.monto_actual ?? 0);
     const proximo = formatearFecha(alerta.fecha_proximo_ajuste);
+    const ciclos = Number(alerta.periodos_pendientes) || 0;
+    const arrastre = ciclos > 1 ? ` (${ciclos} ciclos sin aplicar)` : '';
     if (Array.isArray(alerta.meses_faltantes) && alerta.meses_faltantes.length > 0) {
-      return `En espera de índices oficiales · canon actual ${canon} · próximo ajuste ${proximo}`;
+      return `En espera de índices oficiales · canon actual ${canon} · ajuste pendiente desde ${proximo}${arrastre}`;
     }
-    return `Trimestre cumplido · canon actual ${canon} · listo para aplicar desde ${proximo}`;
+    return `Trimestre cumplido · canon actual ${canon} · listo para aplicar desde ${proximo}${arrastre}`;
   };
 
   // Centro de alertas: solo excepciones críticas.

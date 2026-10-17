@@ -75,6 +75,7 @@ class Contrato(db.Model):
         total = None
         if monto is not None:
             total = monto + (expensas or 0.0)
+        ajuste = self._estado_ajuste()
         return {
             "id": self.id,
             "cuenta_id": self.cuenta_id,
@@ -101,15 +102,31 @@ class Contrato(db.Model):
             "tipo_ajuste": self.tipo_ajuste or "IPC",
             "frecuencia_ajuste_meses": int(self.frecuencia_ajuste_meses) if self.frecuencia_ajuste_meses is not None else 3,
             "fecha_ultimo_ajuste": self.fecha_ultimo_ajuste.isoformat() if self.fecha_ultimo_ajuste else None,
-            "fecha_proximo_ajuste": self._fecha_proximo_ajuste_iso(),
+            # Próximo ajuste proyectado a futuro (nunca una fecha pasada) y
+            # arrastre de ciclos vencidos sin aplicar.
+            "fecha_proximo_ajuste": ajuste["fecha_proximo_ajuste"],
+            "fecha_ajuste_pendiente": ajuste["fecha_ajuste_pendiente"],
+            "ajuste_pendiente": ajuste["ajuste_pendiente"],
+            "periodos_ajuste_pendientes": ajuste["periodos_pendientes"],
         }
 
-    def _fecha_proximo_ajuste_iso(self):
-        """Primer día del mes siguiente al trimestre base (None sin inicio)."""
+    def _estado_ajuste(self) -> dict:
+        """Estado del ciclo de ajuste IPC (proyección + arrastre pendiente).
+
+        La proyección avanza la periodicidad hasta quedar a futuro, de modo
+        que un contrato iniciado en ciclos anteriores no exponga fechas de
+        ajuste ya vencidas. Ante cualquier inconsistencia retorna claves
+        neutras en lugar de romper la serialización del listado.
+        """
+        neutro = {
+            "fecha_proximo_ajuste": None,
+            "fecha_ajuste_pendiente": None,
+            "ajuste_pendiente": False,
+            "periodos_pendientes": 0,
+        }
         try:
             from app.services import ajuste_service
 
-            proxima = ajuste_service.fecha_proximo_ajuste(self)
-            return proxima.isoformat() if proxima is not None else None
+            return ajuste_service.estado_ajuste_contrato(self)
         except Exception:
-            return None
+            return neutro
