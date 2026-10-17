@@ -1,5 +1,5 @@
 """Servicio de alertas operativas (contratos por vencer, mora y depósitos)."""
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from app.models.contrato import Contrato
@@ -14,6 +14,10 @@ from app.services.pago_service import (
 DIAS_AVISO_CONTRATO = 60
 DIAS_AVISO_PAGO = 5
 DIAS_AMARILLO_CONTRATO = 30
+# Tope de histórico para contratos ya finalizados (vencidos sin renovar):
+# pasado ese tope dejan de poblar el Centro de Alertas para no generar ruido
+# perpetuo. Dentro de la ventana siguen siendo "roja" (requieren gestión).
+DIAS_HISTORICO_FINALIZADO = 30
 
 
 def _direccion_propiedad(contrato) -> str:
@@ -42,6 +46,9 @@ def obtener_alertas(cuenta_id: int | None = None) -> dict:
         raise ValueError("Cuenta de sesión no resuelta.")
     hoy = date.today()
     periodo_actual = hoy.strftime("%Y-%m")
+    # Piso de la ventana de histórico: los contratos finalizados con fecha de
+    # fin anterior a este límite ya no alertan (terminaron hace demasiado).
+    limite_historico_finalizado = hoy - timedelta(days=DIAS_HISTORICO_FINALIZADO)
 
     consulta_base = Contrato.query.filter_by(estado="activo", cuenta_id=int(cuenta_id))
 
@@ -51,6 +58,11 @@ def obtener_alertas(cuenta_id: int | None = None) -> dict:
     ):
         dias_restantes = (contrato.fecha_fin - hoy).days
         if dias_restantes < 0:
+            # Finalizado sin renovar: solo alerta si su fecha de fin cae
+            # dentro de la ventana reciente (hoy - DIAS_HISTORICO_FINALIZADO
+            # .. hoy). Más atrás es histórico y no requiere gestión.
+            if contrato.fecha_fin < limite_historico_finalizado:
+                continue
             severidad = "roja"
         elif dias_restantes <= DIAS_AMARILLO_CONTRATO:
             severidad = "amarilla"

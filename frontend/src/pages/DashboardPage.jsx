@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, Banknote, Bell, DollarSign, FileText, Home, PiggyBank, PlusCircle, Scale, TrendingUp } from 'lucide-react';
+import { AlertTriangle, Banknote, Bell, DollarSign, FileText, Home, PiggyBank, PlusCircle, Scale, TrendingUp, X } from 'lucide-react';
 import { getAlertas } from '../api/alertaService';
 import { getContratos, getDepositosPendientes } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
@@ -24,6 +24,29 @@ const formatearFecha = (fechaISO) => {
   return `${dia}/${mes}/${anio}`;
 };
 
+// Botón sutil de descarte: oculta la alerta solo durante la sesión actual
+// (no se persiste en localStorage ni en backend).
+const BotonDescartarAlerta = ({ onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    title="Ocultar por ahora"
+    aria-label="Ocultar por ahora"
+    className="rounded-md p-1 text-slate-500 transition-colors hover:bg-slate-800/70 hover:text-slate-200"
+  >
+    <X size={14} />
+  </button>
+);
+
+// Claves unívocas por origen de alerta (coinciden con la prop `key` de cada
+// fila) para poder ocultarlas de forma individual sin afectar a las demás.
+const claveMora = (alerta) => `p-${alerta.contrato_id}-${alerta.periodo}`;
+const claveVencimiento = (alerta) => `c-${alerta.contrato_id}`;
+const claveDepositoGarantia = (alerta) => `d-${alerta.contrato_id}`;
+const claveAjusteIpc = (alerta) => `ipc-${alerta.contrato_id}`;
+// Ítem agregado de depósitos en custodia pendientes de liquidación.
+const CLAVE_CUSTODIA = 'custodia';
+
 export default function DashboardPage() {
   const navigate = useNavigate();
   const { isOperador } = useAuth();
@@ -36,6 +59,9 @@ export default function DashboardPage() {
   // Depósitos en custodia de contratos no activos pendientes de
   // liquidación (endpoint dedicado, best effort como las alertas).
   const [depositos, setDepositos] = useState({ pendientes: [], cantidad: 0, total_en_custodia: 0 });
+  // Alertas ocultadas manualmente durante esta sesión. Es estado local sin
+  // persistencia: al recargar la vista vuelven a mostrarse completas.
+  const [alertasDescartadas, setAlertasDescartadas] = useState(new Set());
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
   const mesActual = useMemo(() => mesActualLocal(), []);
@@ -216,6 +242,8 @@ export default function DashboardPage() {
   //   (un ítem por contrato, con acceso directo a la cobranza).
   // - Depósitos en custodia sin liquidar (un ítem agregado, sin ruido
   //   si no hay pendientes).
+  // Cada fila puede ocultarse durante la sesión (descartarAlerta): el badge y
+  // el render usan solo las listas *Visibles (el descarte no se persiste).
   const alertasMora = useMemo(
     () => (alertas.pagos ?? []).filter((alerta) => Number(alerta.dias_atraso) > 0),
     [alertas]
@@ -230,7 +258,41 @@ export default function DashboardPage() {
   }, [alertas]);
   const depositosPendientesCobro = useMemo(() => alertas.depositos_pendientes ?? [], [alertas]);
   const alertasAjusteIpc = useMemo(() => alertas.ajustes_ipc ?? [], [alertas]);
-  const totalAlertas = alertasMora.length + alertasVencimiento.length + depositosPendientesCobro.length + alertasAjusteIpc.length + (depositos.cantidad > 0 ? 1 : 0);
+
+  const alertasMoraVisibles = useMemo(
+    () => alertasMora.filter((alerta) => !alertasDescartadas.has(claveMora(alerta))),
+    [alertasMora, alertasDescartadas]
+  );
+  const alertasVencimientoVisibles = useMemo(
+    () => alertasVencimiento.filter((alerta) => !alertasDescartadas.has(claveVencimiento(alerta))),
+    [alertasVencimiento, alertasDescartadas]
+  );
+  const depositosPendientesCobroVisibles = useMemo(
+    () => depositosPendientesCobro.filter((alerta) => !alertasDescartadas.has(claveDepositoGarantia(alerta))),
+    [depositosPendientesCobro, alertasDescartadas]
+  );
+  const alertasAjusteIpcVisibles = useMemo(
+    () => alertasAjusteIpc.filter((alerta) => !alertasDescartadas.has(claveAjusteIpc(alerta))),
+    [alertasAjusteIpc, alertasDescartadas]
+  );
+  const custodiaVisible = depositos.cantidad > 0 && !alertasDescartadas.has(CLAVE_CUSTODIA);
+
+  // El badge descuenta lo descartado: refleja solo lo efectivamente visible.
+  const totalAlertas =
+    alertasMoraVisibles.length +
+    alertasVencimientoVisibles.length +
+    depositosPendientesCobroVisibles.length +
+    alertasAjusteIpcVisibles.length +
+    (custodiaVisible ? 1 : 0);
+
+  const descartarAlerta = (clave) => {
+    setAlertasDescartadas((previas) => {
+      if (previas.has(clave)) return previas;
+      const siguientes = new Set(previas);
+      siguientes.add(clave);
+      return siguientes;
+    });
+  };
 
   // Texto agregado del ítem de depósitos (singular/plural + total en
   // custodia solo para ADMIN; el operador ve la tarea sin el agregado).
@@ -396,39 +458,48 @@ export default function DashboardPage() {
             <p className="px-5 pb-5 pt-3 text-sm text-slate-400">Sin alertas críticas pendientes.</p>
           ) : (
             <ul className="max-h-80 space-y-2 overflow-y-auto pb-5 pl-5 pr-2 pt-3">
-              {alertasVencimiento.map((alerta) => (
-                <li key={`c-${alerta.contrato_id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/60 bg-slate-950/50 px-4 py-2.5 text-sm">
-                  <span className="text-slate-200">
+              {alertasVencimientoVisibles.map((alerta) => (
+                <li key={claveVencimiento(alerta)} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/60 bg-slate-950/50 px-4 py-2.5 text-sm">
+                  <span className="min-w-0 flex-1 text-slate-200">
                     Contrato #{alerta.contrato_id} · {direccionContrato({ propiedad_id: alerta.propiedad_id })} · {nombreInquilinoContrato({ inquilino_id: alerta.inquilino_id })} — {descripcionAlertaContrato(alerta)} (fin de vigencia {formatearFecha(alerta.fecha_fin)})
                   </span>
-                  <span className={claseInsigniaSeveridad(alerta.severidad)}>
-                    <AlertTriangle size={14} /> {alerta.severidad === 'roja' ? 'Finalizado' : 'Por finalizar'}
+                  <span className="inline-flex items-center gap-1">
+                    <span className={claseInsigniaSeveridad(alerta.severidad)}>
+                      <AlertTriangle size={14} /> {alerta.severidad === 'roja' ? 'Finalizado' : 'Por finalizar'}
+                    </span>
+                    <BotonDescartarAlerta onClick={() => descartarAlerta(claveVencimiento(alerta))} />
                   </span>
                 </li>
               ))}
-              {alertasMora.map((alerta) => (
-                <li key={`p-${alerta.contrato_id}-${alerta.periodo}`} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/60 bg-slate-950/50 px-4 py-2.5 text-sm">
-                  <span className="text-slate-200">
+              {alertasMoraVisibles.map((alerta) => (
+                <li key={claveMora(alerta)} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/60 bg-slate-950/50 px-4 py-2.5 text-sm">
+                  <span className="min-w-0 flex-1 text-slate-200">
                     Contrato #{alerta.contrato_id} · {direccionContrato({ propiedad_id: alerta.propiedad_id })} · {nombreInquilinoContrato({ inquilino_id: alerta.inquilino_id })} — {descripcionAlertaPago(alerta)} (saldo {formatCurrency(alerta.saldo_pendiente)}, total est. {formatCurrency(alerta.total_estimado)})
                   </span>
-                  <span className={claseInsigniaSeveridad(alerta.severidad)}>
-                    <AlertTriangle size={14} /> {alerta.severidad === 'roja' ? 'En mora' : 'Próximo'}
+                  <span className="inline-flex items-center gap-1">
+                    <span className={claseInsigniaSeveridad(alerta.severidad)}>
+                      <AlertTriangle size={14} /> {alerta.severidad === 'roja' ? 'En mora' : 'Próximo'}
+                    </span>
+                    <BotonDescartarAlerta onClick={() => descartarAlerta(claveMora(alerta))} />
                   </span>
                 </li>
               ))}
-              {depositosPendientesCobro.map((alerta) => (
-                <li key={`d-${alerta.contrato_id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/60 bg-slate-950/50 px-4 py-2.5 text-sm">
-                  <span className="text-slate-200">
+              {depositosPendientesCobroVisibles.map((alerta) => (
+                <li key={claveDepositoGarantia(alerta)} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/60 bg-slate-950/50 px-4 py-2.5 text-sm">
+                  <span className="min-w-0 flex-1 text-slate-200">
                     Contrato #{alerta.contrato_id} · {alerta.propiedad_direccion} · {alerta.inquilino_nombre} — {descripcionAlertaDeposito(alerta)} (pactado {formatCurrency(alerta.monto_deposito)})
                   </span>
-                  <span className={claseInsigniaSeveridad(alerta.severidad)}>
-                    <PiggyBank size={14} /> Por cobrar
+                  <span className="inline-flex items-center gap-1">
+                    <span className={claseInsigniaSeveridad(alerta.severidad)}>
+                      <PiggyBank size={14} /> Por cobrar
+                    </span>
+                    <BotonDescartarAlerta onClick={() => descartarAlerta(claveDepositoGarantia(alerta))} />
                   </span>
                 </li>
               ))}
-              {alertasAjusteIpc.map((alerta) => (
-                <li key={`ipc-${alerta.contrato_id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/60 bg-slate-950/50 px-4 py-2.5 text-sm">
-                  <span className="text-slate-200">
+              {alertasAjusteIpcVisibles.map((alerta) => (
+                <li key={claveAjusteIpc(alerta)} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/60 bg-slate-950/50 px-4 py-2.5 text-sm">
+                  <span className="min-w-0 flex-1 text-slate-200">
                     <span className="font-semibold">Ajuste IPC pendiente · Contrato #{alerta.contrato_id}</span>
                     {' · '}
                     {direccionContrato({ propiedad_id: alerta.propiedad_id })} · {nombreInquilinoContrato({ inquilino_id: alerta.inquilino_id })} — {descripcionAlertaAjuste(alerta)}
@@ -448,12 +519,13 @@ export default function DashboardPage() {
                     >
                       <TrendingUp size={14} /> Ajustar
                     </button>
+                    <BotonDescartarAlerta onClick={() => descartarAlerta(claveAjusteIpc(alerta))} />
                   </span>
                 </li>
               ))}
-              {depositos.cantidad > 0 && (
+              {custodiaVisible && (
                 <li className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/60 bg-slate-950/50 px-4 py-2.5 text-sm">
-                  <span className="text-slate-200">
+                  <span className="min-w-0 flex-1 text-slate-200">
                     ⚠️ {textoAlertaDepositos}
                     {!isOperador && (
                       <> (en custodia <span className="font-semibold tabular-nums text-amber-300">{formatCurrency(depositos.total_en_custodia)}</span>)</>
@@ -470,6 +542,7 @@ export default function DashboardPage() {
                     >
                       <Scale size={14} /> Liquidar
                     </button>
+                    <BotonDescartarAlerta onClick={() => descartarAlerta(CLAVE_CUSTODIA)} />
                   </span>
                 </li>
               )}

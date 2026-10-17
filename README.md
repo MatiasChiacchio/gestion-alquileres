@@ -142,6 +142,7 @@ flask eliminar-cuenta --id 7 --force
   - Simulación de solo lectura: `GET /api/contratos/<id>/simular-ajuste` (acepta `?fecha=YYYY-MM-DD`; responde `pendiente_datos` con HTTP 200 si faltan índices, no es error).
   - Aplicación confirmada: `POST /api/contratos/<id>/aplicar-ajuste` actualiza canon y fecha de último ajuste; `422` si el trimestre no se cumplió, faltan índices o el monto no coincide.
 - **Vencimientos:** comando y `POST /api/contratos/procesar-vencimientos` notifican por Resend los contratos que vencen en `--dias` (30 por defecto) con métricas `{encontrados, enviados, errores}`.
+- **Centro de alertas (Dashboard):** consolida fin de vigencia de contratos, mora del mes, depósitos por cobrar, ajustes IPC pendientes y depósitos en custodia sin liquidar. Los contratos **finalizados** (vencidos sin renovar) solo alertan dentro de los últimos `DIAS_HISTORICO_FINALIZADO` (30) días; pasado ese tope no pueblan la lista. Cada alerta puede ocultarse manualmente durante la sesión con el botón ✕ ("Ocultar por ahora"): el descarte es solo de UI (no se guarda en `localStorage` ni en backend) y al recargar la vista reaparecen completas.
 
 ### 4.2. Liquidación de depósitos en garantía
 
