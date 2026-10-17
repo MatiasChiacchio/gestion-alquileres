@@ -5,7 +5,7 @@
 - Mensajes de commit (formato Conventional Commits), nombres de variables, docstrings y comentarios técnicos en español.
 
 ## Entorno y Quirks Operativos
-- **Ubicación de trabajo:** `C:\Proyectos\gestion-alquileres`.
+- **Ubicación de trabajo:** `C:\proyectos\gestion-alquileres`.
 - **Entorno virtual Backend:** Usar estrictamente el intérprete dedicado en `backend\venv\Scripts\python.exe`. Prohibido invocar `python` o `pip` globales de Windows.
 - **Gestión de Base de Datos:** Producción en **TiDB Serverless v8.5.3** (compatible MySQL, puerto `4000`, base `gestion_alquileres_db`). Desarrollo local con MariaDB mediante **Laragon** (puerto 3306).
 - **Despliegue:** Backend Flask en **Render** (Web Service + Waitress), frontend Vite en **Vercel** (`https://rentasimple.vercel.app`). Correo vía API HTTP de **Resend** (sin SMTP: puertos bloqueados en Render).
@@ -59,25 +59,4 @@
   ```powershell
   cd backend
   .\venv\Scripts\Activate.ps1
-  python run.py    # API en http://127.0.0.1:5000/api
-  ```
-- **Frontend:**
-  ```powershell
-  cd frontend
-  npm install
-  npm run dev      # http://localhost:5173
-  npm run build    # obligatorio tras cambios de UI
-  ```
-
-## Estrategia de Backups y Recuperación de Desastres
-- **Pipeline offsite (GitHub Actions):** `.github/workflows/backup-database.yml` volca TiDB Serverless todos los días a las **03:00 UTC** (`cron: '0 3 * * *'`) y admite ejecución manual (`workflow_dispatch`). Publica el resultado comprimido como artefacto `.sql.gz` con **30 días de retención**. La contraseña viaja por `MYSQL_PWD` (nunca por argumentos de línea de comandos) desde los secrets `TIDB_HOST`, `TIDB_PORT`, `TIDB_USER`, `TIDB_PASSWORD` y `TIDB_NAME`.
-- **Contingencia local:** `backend/scripts/backup_db.ps1` permite volcar la base bajo demanda si el workflow falla o la nube queda inaccesible. Lee `backend/.env` (`DATABASE_URL`), acepta overrides por CLI (`-Host`, `-Port`, `-User`, `-Database`), pide la contraseña con `Read-Host -AsSecureString` solo si no está en el `.env` y **nunca la imprime ni la pasa por línea de comandos**. Escribe en `backend/backups/` (ignorado por git) y ante cualquier fallo elimina el volcado parcial y sale con código limpio.
-
-### Compatibilidad Crítica TiDB Serverless (mysqldump)
-- **Prohibido `--single-transaction`:** con `autocommit=1` en TiDB, el `UNLOCK TABLES` inicial que ejecuta `mysqldump` al abrir la transacción dispara un **commit implícito**: el `SAVEPOINT sp` queda huérfano y el primer `ROLLBACK TO SAVEPOINT sp` aborta el volcado con error **1305** (`ROLLBACK TO SAVEPOINT sp does not exist`). No existe bandera de cliente para desactivar ese mecanismo (`--skip-savepoints` no existe).
-- **Banderas obligatorias validadas:** `--ssl-mode=REQUIRED`, `--skip-lock-tables`, `--quick`, `--set-gtid-purged=OFF`, `--no-tablespaces`, `--default-character-set=utf8mb4`. Sin `--single-transaction` el volcado sigue siendo no bloqueante (jamás emite `LOCK TABLES`) y cada tabla se lee en una única sentencia (*snapshot* a nivel de sentencia en TiDB).
-- **Detección dinámica de `--skip-column-statistics`:** se agrega solo si el cliente local/runner lo soporta (chequeo previo con `mysqldump --help`), porque los clientes MySQL 8.x consultan `information_schema.COLUMN_STATISTICS` (histogramas que TiDB no usa).
-
-### Procedimiento de Restauración
-- **Restauración global:** inyectar el dump completo (`mysql ... < dump.sql`) sobre TiDB, validar conteos por tabla y `GET /api/health` antes de re-apuntar `DATABASE_URL`. El restore pisa los datos existentes: preferir una base/instancia de verificación antes de tocar producción.
-- **Restauración selectiva por tenant:** montar el dump en una base local aislada (Laragon/MariaDB, sin tocar producción), filtrar las filas por `cuenta_id` del tenant afectado respetando el orden de dependencias (`cuentas` → `usuarios` / `propietarios` → `propiedades` → `inquilinos` → `contratos` → `pagos` y tablas satélite por su cuenta/FK), regenerar el SQL y reinyectar **únicamente** esos datos en TiDB. Prohibido renumerar ids: rompe comprobantes ya emitidos.
+  python run.py
