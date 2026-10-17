@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Bell, FileCheck, FileText, HandCoins, History, Paperclip, RefreshCw, Scale, Search, Trash2, TrendingUp, X, XCircle } from 'lucide-react';
+import { AlertTriangle, Bell, FileCheck, FileText, HandCoins, History, Paperclip, PlusCircle, RefreshCw, Scale, Search, Trash2, TrendingUp, X, XCircle } from 'lucide-react';
 import { actualizarDeposito, aplicarAjuste, cambiarEstadoContrato, createContrato, deleteContrato, getContratos, obtenerAdjuntoContrato, procesarVencimientosContratos, renovarContrato, simularAjuste, subirAdjuntoContrato } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { getPropiedades } from '../api/propiedadService';
@@ -203,12 +203,17 @@ export default function ContratosPage() {
   };
 
   useEffect(() => {
+    // Carga inicial del listado. El aviso del linter (set-state-in-effect) es
+    // esperado: `cargarDatos` marca `cargando` antes del `await` a propósito.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     cargarDatos();
   }, []);
 
-  const propiedadPorId = Object.fromEntries(propiedades.map((p) => [p.id, p]));
-  const inquilinoPorId = Object.fromEntries(inquilinos.map((i) => [i.id, i]));
-  const propiedadesDisponibles = propiedades.filter((p) => p.estado === 'disponible');
+  // Mapas de resolución memoizados: se reconstruyen sólo cuando cambian sus
+  // fuentes, no en cada render (los formularios re-renderizan al tipear).
+  const propiedadPorId = useMemo(() => Object.fromEntries(propiedades.map((p) => [p.id, p])), [propiedades]);
+  const inquilinoPorId = useMemo(() => Object.fromEntries(inquilinos.map((i) => [i.id, i])), [inquilinos]);
+  const propiedadesDisponibles = useMemo(() => propiedades.filter((p) => p.estado === 'disponible'), [propiedades]);
 
   const actualizarCampo = (campo) => (evento) => {
     // Checkbox de garantía: al activar prellena con el canon vigente
@@ -294,16 +299,19 @@ export default function ContratosPage() {
     setDepositoSugerido(false);
   };
 
+  // ¿El formulario de alta tiene cambios reales respecto de los valores
+  // iniciales? Comparar contra `valoresIniciales` (no contra literales) evita
+  // pedir confirmación al cerrar un formulario intacto.
   const hayCambiosCreacion =
-    formulario.propiedad_id !== '' ||
-    formulario.inquilino_id !== '' ||
-    formulario.fecha_inicio !== '' ||
-    formulario.fecha_fin !== '' ||
-    String(formulario.monto_mensual) !== '' ||
-    String(formulario.dia_pago) !== '10' ||
-    String(formulario.porcentaje_mora_diaria) !== '0' ||
-    formulario.requiere_deposito !== true ||
-    String(formulario.deposito_monto) !== '';
+    formulario.propiedad_id !== valoresIniciales.propiedad_id ||
+    formulario.inquilino_id !== valoresIniciales.inquilino_id ||
+    formulario.fecha_inicio !== valoresIniciales.fecha_inicio ||
+    formulario.fecha_fin !== valoresIniciales.fecha_fin ||
+    String(formulario.monto_mensual) !== valoresIniciales.monto_mensual ||
+    String(formulario.dia_pago) !== valoresIniciales.dia_pago ||
+    String(formulario.porcentaje_mora_diaria) !== valoresIniciales.porcentaje_mora_diaria ||
+    formulario.requiere_deposito !== valoresIniciales.requiere_deposito ||
+    String(formulario.deposito_monto) !== valoresIniciales.deposito_monto;
 
   const solicitarCerrarCreacion = () => {
     if (!hayCambiosCreacion) cerrarFormulario();
@@ -518,8 +526,8 @@ export default function ContratosPage() {
     if (contrato.ajuste_pendiente && contrato.fecha_ajuste_pendiente) {
       const periodos = Number(contrato.periodos_ajuste_pendientes) || 0;
       return (
-        <p className="m-0 text-xs font-medium text-rose-300">
-          ⚠️ Ajuste IPC pendiente desde {formatearFecha(contrato.fecha_ajuste_pendiente)}
+        <p className="m-0 inline-flex items-center gap-1 text-xs font-medium text-rose-300">
+          <AlertTriangle size={13} aria-hidden="true" /> Ajuste IPC pendiente desde {formatearFecha(contrato.fecha_ajuste_pendiente)}
           {periodos > 1 ? ` (${periodos} ciclos sin aplicar)` : ''}
         </p>
       );
@@ -536,7 +544,7 @@ export default function ContratosPage() {
   // imputa desde Cobros; la liquidación vive en el historial.
   const insigniaDeposito = (contrato) => {
     if (contrato.deposito_monto === null || contrato.deposito_monto === undefined) {
-      return <span className="text-xs text-slate-500">Sin depósito</span>;
+      return <span className="text-xs text-slate-400">Sin depósito</span>;
     }
     if (contrato.deposito_estado === 'PAGADO') return <BadgeEstado tono="verde" texto="Cobrado" />;
     if (contrato.deposito_estado === 'DEVUELTO') return <BadgeEstado tono="gris" texto="Devuelto" />;
@@ -606,6 +614,8 @@ export default function ContratosPage() {
     if (window.history?.replaceState) {
       window.history.replaceState({}, document.title);
     }
+    // El aviso set-state-in-effect es esperado: la apertura es intencional.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     abrirSimulacionAjuste(destino);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contratos, ubicacion]);
@@ -776,29 +786,29 @@ export default function ContratosPage() {
   // pasada; historial = finalizado, rescindido o activo vencido. El backend
   // ya expone ?estado= en GET /api/contratos/, pero una sola carga y el
   // filtrado en memoria evitan refetch al cambiar de pestaña.
-  const contratosEnPestana = useMemo(() => (
-    pestanaContratos === 'historial'
-      ? contratos.filter((contrato) => !esContratoVigente(contrato))
-      : contratos.filter((contrato) => esContratoVigente(contrato))
-  ), [contratos, pestanaContratos]);
+  const contratosEnPestana = useMemo(
+    () => contratos.filter((contrato) => (
+      pestanaContratos === 'historial' ? !esContratoVigente(contrato) : esContratoVigente(contrato)
+    )),
+    [contratos, pestanaContratos],
+  );
 
-  const conteoVigentes = useMemo(
-    () => contratos.filter((contrato) => esContratoVigente(contrato)).length,
-    [contratos],
-  );
-  const conteoHistorial = useMemo(
-    () => contratos.filter((contrato) => !esContratoVigente(contrato)).length,
-    [contratos],
-  );
+  const { conteoVigentes, conteoHistorial } = useMemo(() => {
+    let vigentes = 0;
+    for (const contrato of contratos) {
+      if (esContratoVigente(contrato)) vigentes += 1;
+    }
+    return { conteoVigentes: vigentes, conteoHistorial: contratos.length - vigentes };
+  }, [contratos]);
 
   const contratosFiltrados = useMemo(() => {
     const texto = busquedaContrato.trim().toLowerCase().replace(/^#/, '');
-    const inquilinoMap = Object.fromEntries(inquilinos.map((i) => [i.id, i]));
-    const propiedadMap = Object.fromEntries(propiedades.map((p) => [p.id, p]));
+    // Sin búsqueda se devuelve la misma referencia (evita trabajo y permite
+    // que los hijos memoizados no se re-rendericen al limpiar el filtro).
+    if (!texto) return contratosEnPestana;
     return contratosEnPestana.filter((contrato) => {
-      if (!texto) return true;
-      const inquilino = inquilinoMap[contrato.inquilino_id];
-      const propiedad = propiedadMap[contrato.propiedad_id];
+      const inquilino = inquilinoPorId[contrato.inquilino_id];
+      const propiedad = propiedadPorId[contrato.propiedad_id];
       const campos = [
         inquilino ? `${inquilino.nombre} ${inquilino.apellido}` : '',
         inquilino?.dni,
@@ -808,7 +818,7 @@ export default function ContratosPage() {
       ];
       return campos.some((campo) => String(campo ?? '').toLowerCase().includes(texto));
     });
-  }, [contratosEnPestana, inquilinos, propiedades, busquedaContrato]);
+  }, [contratosEnPestana, inquilinoPorId, propiedadPorId, busquedaContrato]);
 
   const filtrosContratosActivos = busquedaContrato.trim() !== '' || pestanaContratos !== 'vigentes';
 
@@ -818,7 +828,7 @@ export default function ContratosPage() {
   };
 
   const clasePestanaContrato = (activa, variante) => {
-    const base = 'inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-all';
+    const base = 'inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 motion-safe:active:scale-[0.98]';
     if (!activa) return `${base} text-slate-400 hover:bg-slate-800/60 hover:text-slate-100`;
     if (variante === 'historial') return `${base} bg-slate-700 text-white shadow-sm`;
     return `${base} bg-emerald-600 text-white shadow-lg shadow-emerald-600/20`;
@@ -843,7 +853,7 @@ export default function ContratosPage() {
       const etiqueta = contrato.estado === 'finalizado' ? 'Completado' : 'Rescindido';
       return (
         <div className="flex items-center gap-2">
-          <span className="text-xs text-slate-500">{etiqueta}</span>
+          <span className="text-xs text-slate-400">{etiqueta}</span>
           <ActionMenu
             etiquetaAria={`Abrir menú de acciones del contrato ${contrato.id}`}
             acciones={[
@@ -971,15 +981,15 @@ export default function ContratosPage() {
             onClick={notificarVencimientos}
             disabled={procesandoVencimientos}
             title="Enviar avisos de vencimiento a contratos próximos a finalizar"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800/80 bg-slate-900/60 px-4 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80 disabled:cursor-wait disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800/80 bg-slate-900/60 px-4 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/50 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 disabled:cursor-wait disabled:opacity-50 motion-safe:active:scale-[0.98]"
           >
-            <Bell size={16} />
+            <Bell size={16} aria-hidden="true" />
             {procesandoVencimientos ? 'Verificando...' : 'Notificar Vencimientos'}
           </button>
           <button
             type="button"
             onClick={() => (mostrarFormulario ? solicitarCerrarCreacion() : setMostrarFormulario(true))}
-            className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500"
+            className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 motion-safe:active:scale-[0.98]"
           >
             {mostrarFormulario ? 'Cancelar' : 'Nuevo Contrato'}
           </button>
@@ -1104,7 +1114,7 @@ export default function ContratosPage() {
                 aria-invalid={!!errores.porcentaje_mora_diaria}
                 className={claseCampoContrato(!!errores.porcentaje_mora_diaria)}
               />
-              <span className="mt-1 block text-xs font-normal text-slate-500">
+              <span className="mt-1 block text-xs font-normal text-slate-400">
                 Tasa <strong className="font-semibold text-slate-400">diaria</strong> (no mensual): se aplica por cada día de atraso sobre el saldo.
                 Admite decimales (ej. 0,1 = 0,1 % diario{equivalenciaMensualMora(formulario.porcentaje_mora_diaria) ? `, ≈ ${equivalenciaMensualMora(formulario.porcentaje_mora_diaria)} % en 30 días` : ''}).
               </span>
@@ -1159,14 +1169,44 @@ export default function ContratosPage() {
       )}
 
       <div className="mt-5">
-        {cargando && <p>Cargando contratos...</p>}
+        {cargando && (
+          <div role="status" aria-busy="true" className="space-y-3">
+            <span className="sr-only">Cargando contratos…</span>
+            <div className="h-10 w-full animate-pulse rounded-xl bg-slate-800/60 md:w-80" />
+            <div className="overflow-hidden rounded-2xl border border-slate-800/80 bg-slate-900/50">
+              {[0, 1, 2, 3, 4].map((i) => (
+                <div key={i} className="flex items-center gap-4 border-b border-slate-800/70 px-4 py-3.5 last:border-b-0">
+                  <div className="h-4 w-16 animate-pulse rounded bg-slate-800" />
+                  <div className="h-4 flex-1 animate-pulse rounded bg-slate-800/80" />
+                  <div className="hidden h-4 w-40 animate-pulse rounded bg-slate-800/70 sm:block" />
+                  <div className="h-4 w-24 animate-pulse rounded bg-slate-800/70" />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {!cargando && error && (
-          <p role="alert" className="text-sm text-rose-400">{error}</p>
+          <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-300">{error}</p>
         )}
 
         {!cargando && !error && contratos.length === 0 && (
-          <p>No hay contratos registrados.</p>
+          <div className="flex flex-col items-center gap-2 rounded-2xl border border-slate-800/80 bg-slate-900/50 p-8 text-center shadow-lg backdrop-blur-md">
+            <span className="rounded-full border border-slate-700/60 bg-slate-800/40 p-3 text-slate-400">
+              <FileText size={22} aria-hidden="true" />
+            </span>
+            <p className="text-base font-semibold text-slate-100">Todavía no hay contratos</p>
+            <p className="max-w-sm text-sm text-slate-400">
+              Creá el primer contrato para vincular una propiedad con su inquilino y empezar a registrar cobros.
+            </p>
+            <button
+              type="button"
+              onClick={() => setMostrarFormulario(true)}
+              className="mt-2 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-emerald-600/25 transition-all duration-150 hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 motion-safe:active:scale-[0.98]"
+            >
+              <PlusCircle size={18} aria-hidden="true" /> Nuevo Contrato
+            </button>
+          </div>
         )}
 
         {!cargando && !error && contratos.length > 0 && (
@@ -1197,7 +1237,7 @@ export default function ContratosPage() {
                 </button>
               </div>
               <div className="relative min-w-52 flex-1">
-                <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+                <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
                 <input
                   type="text"
                   value={busquedaContrato}
@@ -1219,11 +1259,19 @@ export default function ContratosPage() {
             </div>
 
             {contratosEnPestana.length === 0 ? (
-              <p>
-                {pestanaContratos === 'historial'
-                  ? 'No hay contratos vencidos, finalizados ni rescindidos en el historial.'
-                  : 'No hay contratos vigentes.'}
-              </p>
+              <div className="flex flex-col items-center gap-1.5 rounded-2xl border border-slate-800/80 bg-slate-900/50 p-8 text-center">
+                <span className="rounded-full border border-slate-700/60 bg-slate-800/40 p-3 text-slate-400">
+                  <History size={20} aria-hidden="true" />
+                </span>
+                <p className="text-sm font-medium text-slate-200">
+                  {pestanaContratos === 'historial' ? 'Sin contratos en el historial' : 'Sin contratos vigentes'}
+                </p>
+                <p className="max-w-sm text-xs text-slate-400">
+                  {pestanaContratos === 'historial'
+                    ? 'Acá aparecen los contratos vencidos, finalizados o rescindidos.'
+                    : 'Los contratos activos con vigencia en curso se listan en esta pestaña.'}
+                </p>
+              </div>
             ) : (
               <>
                 <p className="mb-3 text-sm text-slate-400">
@@ -1232,7 +1280,24 @@ export default function ContratosPage() {
                 </p>
 
                 {contratosFiltrados.length === 0 ? (
-                  <p>No se encontraron contratos con los filtros aplicados.</p>
+                  <div className="flex flex-col items-center gap-1.5 rounded-2xl border border-slate-800/80 bg-slate-900/50 p-8 text-center">
+                    <span className="rounded-full border border-slate-700/60 bg-slate-800/40 p-3 text-slate-400">
+                      <Search size={20} aria-hidden="true" />
+                    </span>
+                    <p className="text-sm font-medium text-slate-200">Sin resultados</p>
+                    <p className="max-w-sm text-xs text-slate-400">
+                      {busquedaContrato.trim()
+                        ? `Ningún contrato coincide con «${busquedaContrato.trim()}» en esta pestaña.`
+                        : 'No hay contratos que coincidan con los filtros aplicados.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={limpiarFiltrosContratos}
+                      className="mt-1 inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/60 px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-800/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/50 motion-safe:active:scale-[0.98]"
+                    >
+                      <X size={14} aria-hidden="true" /> Limpiar filtros
+                    </button>
+                  </div>
                 ) : (
                   <>
                     <div className="hidden w-full overflow-x-auto rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md md:block">
@@ -1281,7 +1346,7 @@ export default function ContratosPage() {
                             <span className="mt-1 inline-block">{insigniaDeposito(contrato)}</span>
                             {requiereLiquidacionDeposito(contrato) && (
                               <span className="mt-1 block">
-                                <BadgeEstado tono="ambar" texto="⚠️ Depósito pendiente" pulsante />
+                                <BadgeEstado tono="ambar" texto="Depósito pendiente" pulsante />
                                 <span className="mt-1 block">
                                   <button
                                     type="button"
@@ -1313,7 +1378,7 @@ export default function ContratosPage() {
                   {contratosFiltrados.map((contrato) => (
                     <div key={contrato.id} className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-4 shadow-lg">
                       <div className="flex items-start justify-between gap-2">
-                        <div>
+                        <div className="min-w-0">
                           <p className="font-bold text-slate-100">Contrato #{contrato.id}</p>
                           <p className="text-sm font-semibold text-slate-200">{direccionPropiedad(contrato)}</p>
                           <p className="text-xs text-slate-400">
@@ -1325,8 +1390,8 @@ export default function ContratosPage() {
                           {lineaHistorial(contrato)}
                         </div>
                       </div>
-                      <div className="mt-2 flex items-center justify-between gap-2">
-                        <div>
+                      <div className="mt-2 flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
                           <p className="text-xs text-slate-400">
                             {formatearFecha(contrato.fecha_inicio)} al {formatearFecha(contrato.fecha_fin)}
                           </p>
@@ -1341,14 +1406,14 @@ export default function ContratosPage() {
                             {insigniaDeposito(contrato)}
                             {requiereLiquidacionDeposito(contrato) && (
                               <>
-                                <BadgeEstado tono="ambar" texto="⚠️ Depósito pendiente" pulsante />
+                                <BadgeEstado tono="ambar" texto="Depósito pendiente" pulsante />
                                 <button
                                   type="button"
                                   onClick={() => abrirLiquidacionDeposito(contrato)}
                                   aria-label={`Liquidar depósito del contrato ${contrato.id}`}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-800/60 bg-amber-950/40 px-2 py-1 text-xs font-medium text-amber-300 transition-all hover:bg-amber-900/40"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-800/60 bg-amber-950/40 px-2 py-1 text-xs font-medium text-amber-300 transition-colors hover:bg-amber-900/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50 motion-safe:active:scale-[0.97]"
                                 >
-                                  <Scale size={14} /> Liquidar
+                                  <Scale size={14} aria-hidden="true" /> Liquidar
                                 </button>
                               </>
                             )}
@@ -1436,7 +1501,7 @@ export default function ContratosPage() {
                   aria-invalid={!!erroresRenovacion.porcentaje_mora_diaria}
                   className={claseCampoContrato(!!erroresRenovacion.porcentaje_mora_diaria)}
                 />
-                <span className="mt-1 block text-xs font-normal text-slate-500">
+                <span className="mt-1 block text-xs font-normal text-slate-400">
                   Tasa <strong className="font-semibold text-slate-400">diaria</strong> (no mensual): punitorio por cada día de atraso{equivalenciaMensualMora(formRenovacion.porcentaje_mora_diaria) ? ` (≈ ${equivalenciaMensualMora(formRenovacion.porcentaje_mora_diaria)} % en 30 días)` : ''}.
                 </span>
                 {erroresRenovacion.porcentaje_mora_diaria && <p className="mt-1 text-xs text-rose-400">{erroresRenovacion.porcentaje_mora_diaria}</p>}
@@ -1533,7 +1598,7 @@ export default function ContratosPage() {
               {nombreInquilino(adjuntoContrato)} · {direccionPropiedad(adjuntoContrato)}
             </p>
             {adjuntoContrato.archivo_adjunto && (
-              <p className="m-0 text-xs text-slate-500">
+              <p className="m-0 text-xs text-slate-400">
                 Ya posee un documento digitalizado: al guardar, el archivo anterior se reemplaza.
               </p>
             )}
@@ -1592,7 +1657,7 @@ export default function ContratosPage() {
               {nombreInquilino(liquidacionDeposito.contrato)} · {direccionPropiedad(liquidacionDeposito.contrato)}
               {' '}· En custodia: <span className="font-semibold text-amber-300">{formatCurrency(liquidacionDeposito.contrato.deposito_monto)}</span>
             </p>
-            <p className="m-0 text-xs text-slate-500">
+            <p className="m-0 text-xs text-slate-400">
               Inspeccioná la propiedad antes de cerrar: el reintegro total devuelve la garantía y la retención la descuenta por daños o deudas. La acción es terminal.
             </p>
             {errorLiquidacion && (
@@ -1671,7 +1736,7 @@ export default function ContratosPage() {
                       </span>
                     ))}
                     {(simulacionAjuste.periodo_evaluado?.tasas_mensuales ?? []).length === 0 && (
-                      <span className="text-xs text-slate-500">
+                      <span className="text-xs text-slate-400">
                         {(simulacionAjuste.meses_faltantes ?? []).map(formatearPeriodoIndice).join(', ') || 'Sin datos oficiales'}
                       </span>
                     )}
@@ -1689,7 +1754,7 @@ export default function ContratosPage() {
                       <span className="text-xs text-slate-400">Canon locativo</span>
                       <span className="text-sm font-bold tabular-nums text-slate-100">
                         {formatCurrency(simulacionAjuste.monto_anterior)}
-                        <span className="mx-1.5 text-slate-500">→</span>
+                        <span className="mx-1.5 text-slate-400">→</span>
                         <span className="text-emerald-400">{formatCurrency(simulacionAjuste.monto_nuevo)}</span>
                       </span>
                     </div>

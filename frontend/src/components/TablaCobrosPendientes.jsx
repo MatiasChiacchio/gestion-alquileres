@@ -2,7 +2,9 @@ import { HandCoins, Mail } from 'lucide-react';
 import { conceptoLegible, desgloseExpensasCobro, esDeposito, formatearDireccionCobro, formatearFecha } from '../utils/pagos.js';
 import { formatCurrency } from '../utils/formatters.js';
 
-const CLASE_BASE_BADGE = 'inline-block whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium tabular-nums';
+// Badge `shrink-0`: en la tarjeta mobile el texto largo del inquilino cede
+// espacio (`min-w-0`) antes que la píldora de estado, que nunca se parte.
+const CLASE_BASE_BADGE = 'inline-block shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium tabular-nums';
 const CLASE_BADGE_AL_DIA = `${CLASE_BASE_BADGE} border-emerald-800/60 bg-emerald-950/60 text-emerald-400`;
 const CLASE_BADGE_PROXIMO = `${CLASE_BASE_BADGE} border-amber-800/60 bg-amber-950/60 text-amber-400`;
 const CLASE_BADGE_MORA = `${CLASE_BASE_BADGE} border-rose-800/60 bg-rose-950/60 text-rose-400`;
@@ -92,7 +94,7 @@ const celdaSaldoDesglosado = (item) => {
         {etiquetaCanon}: {formatCurrency(desglose.canon)} · Expensas: {formatCurrency(desglose.expensas)}
       </span>
       {desglose.esProporcional && desglose.diasOcupados && desglose.diasMes && (
-        <span className="block text-xs font-normal text-slate-500">
+        <span className="block text-xs font-normal text-slate-400">
           Proporcional {desglose.diasOcupados}/{desglose.diasMes} días
         </span>
       )}
@@ -112,10 +114,12 @@ export default function TablaCobrosPendientes({
 }) {
   // Botones directos de la fila: "Cobrar" como CTA primario y
   // "Recordar" como secundario (sin kebab menu para una sola acción).
+  // Ambos con feedback de presión sutil y anillo de foco accesible.
   const botonRecordatorio = (item) => {
     // Filas incompletas o garantía sin vencimiento mensual: sin recordatorio.
     if (!item || esDeposito(item)) return null;
     const email = (item?.inquilino_email || '').trim();
+    const nombre = item?.inquilino_nombre || 'el inquilino';
     const enviando = enviandoRecordatorioId === item?.contrato_id;
     return (
       <button
@@ -123,10 +127,10 @@ export default function TablaCobrosPendientes({
         onClick={(e) => { e.stopPropagation(); onRecordatorio?.(item); }}
         disabled={!email || enviando}
         title={email ? `Enviar recordatorio a ${email}` : 'Inquilino sin email registrado'}
-        aria-label={email ? `Enviar recordatorio a ${item.inquilino_nombre}` : 'Inquilino sin email registrado'}
-        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-1.5 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80 disabled:cursor-not-allowed disabled:opacity-40"
+        aria-label={email ? `Enviar recordatorio a ${nombre}` : 'Inquilino sin email registrado'}
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-1.5 text-sm font-medium text-slate-300 transition-all duration-150 hover:bg-slate-800/80 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/50 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 disabled:cursor-not-allowed disabled:opacity-40 motion-safe:active:scale-[0.97]"
       >
-        <Mail size={16} />
+        <Mail size={16} aria-hidden="true" />
         {enviando ? 'Enviando...' : 'Recordar'}
       </button>
     );
@@ -136,13 +140,13 @@ export default function TablaCobrosPendientes({
     <button
       type="button"
       onClick={(e) => { e.stopPropagation(); onCobrar?.(item); }}
-      disabled={cobrandoContratoId === item.contrato_id}
-      title={`Cobrar a ${item.inquilino_nombre}`}
-      aria-label={`Cobrar a ${item.inquilino_nombre}`}
-      className={`inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50 ${claseExtra}`}
+      disabled={cobrandoContratoId === item?.contrato_id}
+      title={`Cobrar a ${item?.inquilino_nombre || 'el inquilino'}`}
+      aria-label={`Cobrar a ${item?.inquilino_nombre || 'el inquilino'}`}
+      className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all duration-150 hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 disabled:cursor-wait disabled:opacity-50 motion-safe:active:scale-[0.97] ${claseExtra}`}
     >
-      <HandCoins size={16} />
-      {cobrandoContratoId === item.contrato_id ? 'Abriendo...' : 'Cobrar'}
+      <HandCoins size={16} aria-hidden="true" />
+      {cobrandoContratoId === item?.contrato_id ? 'Abriendo...' : 'Cobrar'}
     </button>
   );
 
@@ -173,18 +177,18 @@ export default function TablaCobrosPendientes({
               {filasSeguras.map((item, indice) => (
                 <tr key={claveCobroPendiente(item, indice)} className="border-b border-slate-800/70 last:border-b-0 transition-colors hover:bg-slate-800/30">
                   <td className="px-4 py-3">
-                    <p className="font-semibold text-slate-100">{item.inquilino_nombre}</p>
+                    <p className="font-semibold text-slate-100">{item.inquilino_nombre || 'Inquilino sin nombre'}</p>
                     <p className="text-xs text-slate-400">{item.inquilino_telefono ?? 'Sin teléfono'}</p>
                   </td>
                   <td className="px-4 py-3 text-slate-300">{formatearDireccionCobro(item)}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-center">{badgeConceptoCobro(item)}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-center text-slate-300">
                     {esDeposito(item) ? (
-                      <p className="text-xs text-slate-500">Sin vencimiento</p>
+                      <p className="text-xs text-slate-400">Sin vencimiento</p>
                     ) : (
                       <>
                         <p className="font-medium">{formatearFecha(item.fecha_vencimiento)}</p>
-                        <p className="text-xs text-slate-400">Día {item.dia_pago} pactado</p>
+                        <p className="text-xs text-slate-400">Día {item.dia_pago ?? 10} pactado</p>
                       </>
                     )}
                   </td>
@@ -205,8 +209,8 @@ export default function TablaCobrosPendientes({
         {filasSeguras.map((item, indice) => (
           <div key={claveCobroPendiente(item, indice)} className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-4 shadow-lg">
             <div className="flex items-start justify-between gap-2">
-              <div>
-                <p className="font-bold text-slate-100">{item.inquilino_nombre}</p>
+              <div className="min-w-0">
+                <p className="font-bold text-slate-100">{item.inquilino_nombre || 'Inquilino sin nombre'}</p>
                 <p className="text-xs text-slate-400">
                   {formatearDireccionCobro(item)}
                   {esDeposito(item)
