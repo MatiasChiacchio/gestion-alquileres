@@ -11,7 +11,7 @@ from app import db
 from app.extensions import security_logger
 from app.models.usuario import Usuario
 
-MINUTOS_VIGENCIA_SESION = 15
+MINUTOS_VIGENCIA_SESION = 480
 MINUTOS_VIGENCIA_RECUPERACION = 15
 PROPOSITO_RECUPERACION = "recuperacion-clave"
 PROPOSITO_RECIBO = "recibo-pago"
@@ -22,11 +22,12 @@ PATRON_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 def generar_token(usuario: Usuario) -> str:
-    """Genera un JWT de sesión firmado con SECRET_KEY vigente por 15 minutos.
+    """Genera un JWT de sesión firmado con SECRET_KEY vigente por 8 horas.
 
     Lee la vigencia de ``JWT_ACCESS_TOKEN_EXPIRES`` (timedelta, por defecto
-    15 minutos según la política de cierre por inactividad); ante valores
-    inválidos o sin contexto de app, usa MINUTOS_VIGENCIA_SESION.
+    8 horas para operativa continua); ante valores inválidos o sin contexto
+    de app, usa MINUTOS_VIGENCIA_SESION. Se usa tanto en el login como en la
+    renovación silenciosa (sesión deslizante) de una sesión vigente.
     """
     expiracion = _obtener_expiracion_sesion()
     datos = {

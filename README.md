@@ -43,7 +43,7 @@ El tenant del sistema es la **Cuenta** (`cuentas.id`). Todas las entidades de ne
 
 | Pieza | Comportamiento |
 |-------|----------------|
-| **JWT de sesión** | Al hacer login (`POST /api/auth/login`) el token HS256 embebe `sub`, `cuenta_id`, `token_version`, `rol` y expiración de 15 minutos (`JWT_EXPIRATION_MINUTES`). Sin `cuenta_id` no hay acceso a datos. |
+| **JWT de sesión** | Al hacer login (`POST /api/auth/login`) el token HS256 embebe `sub`, `cuenta_id`, `token_version`, `rol` y una expiración de 8 horas para operativa continua (`JWT_EXPIRATION_MINUTES`, 480 por defecto). `POST /api/auth/refresh` renueva el token de una sesión vigente (sesión deslizante) sin revocar el anterior. Sin `cuenta_id` no hay acceso a datos. |
 | **Resolución fail-closed** | `jwt_required` expone `g.cuenta_id` desde el payload (con fallback a la cuenta persistida del usuario para tokens legacy). Cada servicio exige `cuenta_id`: si es `None` retorna vacío o `404`; nunca lista, lee, crea ni borra fuera de la cuenta. No existe fallback entre cuentas. |
 | **Acceso cruzado** | Leer o mutar un recurso de otra cuenta responde `404` (no `403`), para no revelar existencia. El aislamiento está cubierto por pruebas (`test_aislamiento_failclosed`, `test_propietario_aislamiento`). |
 | **Cuentas vs. usuarios** | Una cuenta agrupa una organización cliente (ej. una inmobiliaria). Sus usuarios (`ADMIN`, `OPERADOR`) pertenecen estrictamente a esa cuenta. El onboarding crea cuenta limpia + `ADMIN` inicial en una sola transacción (sin cuentas huérfanas). |
@@ -166,7 +166,7 @@ flask eliminar-cuenta --id 7 --force
 
 - Login: `POST /api/auth/login` acepta `username | email | identificador` + `password | clave`. Responde `{token, usuario}` o `401`/`403` con mensajes sanitizados. Intentos fallidos se registran en `backend/logs/security.log`.
 - Cada consulta protegida valida firma HS256, expiración y `token_version` contra la BD: cambiar la clave o deshabilitar el usuario invalida los JWT en vuelo. Cuenta deshabilitada responde `403`.
-- Expiración coordinada en dos capas: JWT de 15 minutos (`JWT_EXPIRATION_MINUTES`, 15 por defecto) y hook `useAutoLogout` (900.000 ms) que redirige a `/login?motivo=inactividad`.
+- Expiración en dos capas: JWT de 8 horas (`JWT_EXPIRATION_MINUTES`, 480 por defecto) para no expulsar al usuario activo a mitad de jornada, y hook `useAutoLogout` (900.000 ms) que cierra por inactividad y redirige a `/login?motivo=inactividad`. El hook `useTokenRefresh` renueva el JWT a mitad de vida (sesión deslizante) mientras hay sesión activa, y el interceptor Axios solo limpia la sesión ante un `401` real (nunca ante errores de red ni en rutas públicas/login).
 - Logout idempotente: `POST /api/auth/logout` incrementa `token_version` si hay Bearer válido y siempre responde `200`, para que el cliente limpie el estado local sin errores de consola (nunca `401` aquí).
 - Recuperación: `POST /api/auth/forgot-password` (límite `3 por hora`, siempre `200` con mensaje genérico) y `POST /api/auth/reset-password` con token dedicado. El enlace se arma con `FRONTEND_URL`.
 - Defensa en profundidad: cabeceras `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`; errores JSON sin trazas; `html.escape` en plantillas de correo; tope de cuerpo 10 MB con validación de firma binaria en adjuntos; `rate limiting` con pre-flight `OPTIONS` exento.
@@ -260,7 +260,7 @@ Las pruebas corren aisladas contra SQLite en memoria (`conftest.py` fija `DATABA
 |----------|-----|---------|
 | `DATABASE_URL` | Conexión SQLAlchemy (TiDB en producción, MariaDB en local) | `mysql+pymysql://usuario:clave@host:4000/gestion_alquileres_db` |
 | `SECRET_KEY` | Firma de JWT de sesión, recuperación y recibos; mínimo 32 caracteres, obligatoria en producción | Salida del generador `secrets` de la sección 5.2 |
-| `JWT_EXPIRATION_MINUTES` | Vigencia del JWT / cierre por inactividad | `15` (defecto) |
+| `JWT_EXPIRATION_MINUTES` | Vigencia del JWT de sesión (operativa continua) | `480` (8 h, defecto) |
 | `CORS_ORIGINS` | Orígenes extra separados por comas, sin comodines (local + Vercel ya incluidos por defecto) | `https://rentasimple.vercel.app` |
 | `FRONTEND_URL` | URL pública del frontend (arma el enlace de recuperación) | `http://localhost:5173` en local |
 | `RESEND_API_KEY` | Envío por API HTTP de Resend (SMTP bloqueado en Render) | `re_...` |

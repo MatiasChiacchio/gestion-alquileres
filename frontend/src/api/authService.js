@@ -27,6 +27,18 @@ export const obtenerUsuarioActual = async () => {
   return respuesta.data?.data ?? respuesta.data?.usuario ?? null;
 };
 
+// POST /auth/refresh -> renueva el JWT de una sesión vigente (sesión
+// deslizante). Requiere un Bearer aún válido; guarda el token nuevo.
+export const renovarToken = async () => {
+  const respuesta = await api.post('/auth/refresh');
+  const cuerpo = respuesta.data?.data ?? respuesta.data ?? {};
+  const { token, usuario } = cuerpo;
+  if (!token) throw new Error('Respuesta de renovación inválida.');
+  guardarToken(token);
+  if (usuario) guardarUsuario(usuario);
+  return { token, usuario };
+};
+
 // POST /auth/forgot-password -> mensaje genérico (anti-enumeración)
 export const solicitarRecuperacion = async (email) => {
   const respuesta = await api.post('/auth/forgot-password', { email });

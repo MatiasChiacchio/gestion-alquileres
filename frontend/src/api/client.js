@@ -17,13 +17,33 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// Ante un 401 (token ausente/expirado/inválido): limpia y manda al login
-// con el motivo para mostrar el aviso ("sesion-expirada"). Se excluye la
-// propia página de login para no interrumpir el mensaje de credenciales.
+// Rutas públicas (login/recuperación) donde un 401 responde al propio
+// formulario y no debe considerarse una sesión vencida. El resto de las
+// rutas (incluido /auth/refresh) sí cierran la sesión ante un 401 real.
+const RUTAS_SIN_LOGOUT_FORZADO = [
+  '/auth/login',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+];
+
+const esRutaSinLogoutForzado = (url = '') =>
+  RUTAS_SIN_LOGOUT_FORZADO.some((ruta) => String(url).includes(ruta));
+
+// Ante un 401 real del backend (token ausente/expirado/inválido o revocado):
+// limpia y manda al login con el motivo para mostrar el aviso
+// ("sesion-expirada"). Solo actúa con respuesta del servidor (un error de
+// red/timeout, sin `response`, no expulsa), excluye las rutas públicas y
+// evita re-disparar el redirect si ya estamos en /login.
 api.interceptors.response.use(
   (respuesta) => respuesta,
   (error) => {
-    if (error?.response?.status === 401 && window.location.pathname !== '/login') {
+    const estado = error?.response?.status;
+    const urlPeticion = error?.config?.url ?? '';
+    if (
+      estado === 401 &&
+      !esRutaSinLogoutForzado(urlPeticion) &&
+      window.location.pathname !== '/login'
+    ) {
       limpiarSesion();
       window.location.href = '/login?motivo=sesion-expirada';
     }

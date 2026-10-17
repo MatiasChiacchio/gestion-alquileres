@@ -5,7 +5,7 @@ import {
   obtenerToken,
   obtenerUsuarioGuardado,
 } from '../api/authStorage';
-import { login as loginServicio, logout as logoutServicio, obtenerUsuarioActual } from '../api/authService';
+import { login as loginServicio, logout as logoutServicio, obtenerUsuarioActual, renovarToken } from '../api/authService';
 
 const AuthContext = createContext({
   usuario: null,
@@ -16,6 +16,7 @@ const AuthContext = createContext({
   cargando: true,
   login: async () => {},
   logout: () => {},
+  renovarSesion: async () => {},
 });
 
 export function AuthProvider({ children }) {
@@ -69,6 +70,15 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  // Renovación silenciosa (sesión deslizante): reemplaza el token vigente
+  // por uno nuevo con expiración extendida, sin cerrar la sesión.
+  const renovarSesion = useCallback(async () => {
+    const { token: nuevoToken, usuario: nuevoUsuario } = await renovarToken();
+    setToken(nuevoToken);
+    if (nuevoUsuario) setUsuario(nuevoUsuario);
+    return nuevoToken;
+  }, []);
+
   const valor = useMemo(
     () => ({
       usuario,
@@ -79,8 +89,9 @@ export function AuthProvider({ children }) {
       cargando,
       login,
       logout,
+      renovarSesion,
     }),
-    [usuario, token, cargando, login, logout],
+    [usuario, token, cargando, login, logout, renovarSesion],
   );
 
   return <AuthContext.Provider value={valor}>{children}</AuthContext.Provider>;

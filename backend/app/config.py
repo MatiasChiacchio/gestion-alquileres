@@ -13,6 +13,12 @@ load_dotenv(dotenv_path=env_file)
 _secret = os.getenv("SECRET_KEY", "").strip()
 _is_prod = os.getenv("FLASK_ENV") == "production"
 
+# Vigencia por defecto del JWT de sesión: 8 horas, para una jornada de
+# trabajo continua sin expulsar al usuario activo. El cierre por
+# inactividad lo aplica el frontend (hook useAutoLogout) y el logout
+# revoca el token en el servidor. Sobreescribible vía JWT_EXPIRATION_MINUTES.
+MINUTOS_VIGENCIA_SESION_DEFECTO = 480
+
 if not _secret or len(_secret) < 32:
     if _is_prod:
         raise RuntimeError("SECRET_KEY no configurada o insegura. Debe contener al menos 32 caracteres.")
@@ -54,13 +60,19 @@ class Config:
         )
     )
 
-    # Sesión JWT: expira por inactividad a los 15 minutos (política de
-    # cierre automático). Acorde al hook useAutoLogout del frontend
-    # (900.000 ms). Sobreescribible vía JWT_EXPIRATION_MINUTES.
+    # Sesión JWT: vigencia de operativa continua (8 h por defecto), no un
+    # cierre por reloj. El cierre por inactividad lo aplica el hook
+    # useAutoLogout del frontend y el logout revoca el token en el servidor.
+    # Sobreescribible vía JWT_EXPIRATION_MINUTES.
     try:
-        _minutos_jwt = int(os.getenv("JWT_EXPIRATION_MINUTES", "15") or 15)
+        _minutos_jwt = int(
+            os.getenv("JWT_EXPIRATION_MINUTES", str(MINUTOS_VIGENCIA_SESION_DEFECTO))
+            or MINUTOS_VIGENCIA_SESION_DEFECTO
+        )
     except (TypeError, ValueError):
-        _minutos_jwt = 15
+        _minutos_jwt = MINUTOS_VIGENCIA_SESION_DEFECTO
+    if _minutos_jwt <= 0:
+        _minutos_jwt = MINUTOS_VIGENCIA_SESION_DEFECTO
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(minutes=_minutos_jwt)
 
     # Tope global de cuerpo para adjuntos (defensa en profundidad junto

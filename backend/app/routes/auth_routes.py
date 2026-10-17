@@ -70,6 +70,21 @@ def obtener_usuario_actual():
         return jsonify({"error": str(exc)}), 401
 
 
+@auth_bp.route("/refresh", methods=["POST"])
+@jwt_required
+def renovar_sesion():
+    """Renueva el JWT de una sesión vigente (sesión deslizante).
+
+    Requiere un Bearer aún válido y devuelve un token nuevo con la misma
+    versión de credenciales y la expiración extendida. No incrementa
+    ``token_version`` (no revoca el token en vuelo), por lo que las
+    peticiones concurrentes no fallan mientras se renueva.
+    """
+    usuario = g.usuario_actual
+    token = auth_service.generar_token(usuario)
+    return jsonify({"token": token, "usuario": usuario.to_dict()}), 200
+
+
 @auth_bp.route("/logout", methods=["POST"])
 def cerrar_sesion():
     """Cierre idempotente: revoca si hay sesión válida; responde 200 siempre.

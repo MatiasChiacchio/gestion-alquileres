@@ -5,6 +5,7 @@ import ProtectedRoute from './components/ProtectedRoute';
 import RoleRoute from './components/RoleRoute';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { useAutoLogout } from './hooks/useAutoLogout.js';
+import { useTokenRefresh } from './hooks/useTokenRefresh.js';
 
 const ContratosPage = lazy(() => import('./pages/ContratosPage'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
@@ -31,11 +32,12 @@ function CargadorRuta() {
   );
 }
 
-// Vigilancia global de inactividad: solo corre con sesión activa. Al
-// cumplirse los 15 minutos limpia credenciales y redirige a /login con
-// el motivo para mostrar el aviso correspondiente.
+// Vigilancia global de sesión: solo corre con sesión activa.
+// - useAutoLogout cierra tras 15 min de inactividad y redirige a /login.
+// - useTokenRefresh renueva el JWT a mitad de vida para que un usuario
+//   activo no sea expulsado por la expiración del token.
 function VigilanteInactividad() {
-  const { isAuthenticated, logout } = useAuth();
+  const { isAuthenticated, logout, renovarSesion } = useAuth();
   const navigate = useNavigate();
 
   const alExpirar = useCallback(() => {
@@ -44,6 +46,7 @@ function VigilanteInactividad() {
   }, [logout, navigate]);
 
   useAutoLogout({ habilitado: isAuthenticated, alExpirar });
+  useTokenRefresh({ habilitado: isAuthenticated, alRenovar: renovarSesion });
   return null;
 }
 
