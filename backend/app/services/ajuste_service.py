@@ -72,6 +72,16 @@ TIMEOUT_SEGUNDOS = 10
 # pesada y solo el tramo reciente alimenta los ajustes trimestrales.
 LIMITE_MESES_DEFECTO = 12
 LIMITE_MESES_MAXIMO = 120
+# La API devuelve, sin `limit`, solo las PRIMERAS 100 observaciones
+# (2016-12 en adelante), de modo que el tramo reciente —y por lo tanto los
+# meses del año en curso— nunca se sincronizaba. El máximo que acepta la
+# API es 1000; con eso se obtiene la serie completa y el recorte al tramo
+# reciente se hace del lado cliente.
+LIMITE_OBSERVACIONES_API = 1000
+# El IPC se publica con rezago (≈1-2 meses). Al pedir la ventana con
+# `start_date` se agrega ese margen para que el recorte al tramo reciente
+# siga devolviendo la cantidad de variaciones pedida.
+MESES_MARGEN_PUBLICACION = 2
 
 
 class ErrorSincronizacion(ValueError):
@@ -244,20 +254,37 @@ def sincronizar_ipc_datos_argentina(
     La serie trae niveles mensuales; la variación de cada mes se deriva como
     (nivel_t / nivel_{t-1} - 1) x 100 y se registra como `valor_mensual`.
     `serie_id` en None usa `serie_ipc_configurada()` (entorno SERIE_IPC_ID
-    o el ID oficial vigente). Con `limite_meses` (defecto 12) solo se
-    persiste el tramo reciente: se recorta del lado cliente porque la API
-    pública no acepta parámetros de paginado (`limit` responde 400). `None`
-    sincroniza la serie completa. Best effort de red: timeouts y fallos de
-    conexión propagan ErrorSincronizacion (504/502) sin tocar lo ya
-    persistido; jamás deja escapar excepciones crudas del driver HTTP.
-    Si la fuente falla de forma sostenida, usar `cargar_ipc_semilla()`.
+    o el ID oficial vigente). Se pide `limit=1000` (máximo de la API) porque
+    sin ese parámetro la API solo devuelve las primeras 100 observaciones y
+    el tramo reciente nunca llegaba; además, con `limite_meses` se acota la
+    consulta con `start_date` a la ventana reciente (+ margen de publicación),
+    que es la única que alimenta el ajuste. El recorte final se hace del lado
+    cliente. `None` sincroniza la serie completa (sin `start_date`). Best
+    effort de red: timeouts y fallos de conexión propagan ErrorSincronizacion
+    (504/502) sin tocar lo ya persistido; jamás deja escapar excepciones
+    crudas del driver HTTP. Si la fuente falla de forma sostenida, usar
+    `cargar_ipc_semilla()`.
     """
     serie = (serie_id or "").strip() if serie_id else serie_ipc_configurada()
     limite = _validar_limite_meses(limite_meses)
+    parametros = {
+        "ids": serie,
+        "format": "json",
+        "limit": LIMITE_OBSERVACIONES_API,
+    }
+    if limite is not None:
+        # La historia lejana de la serie trae huecos; el ajuste solo depende
+        # del tramo reciente, así que se acota la consulta con `start_date`
+        # (más eficiente y con datos vigentes completos).
+        desde = _sumar_meses(
+            _primer_dia_mes(date.today()),
+            -(limite + MESES_MARGEN_PUBLICACION),
+        )
+        parametros["start_date"] = desde.isoformat()
     try:
         respuesta = requests.get(
             URL_SERIES_TIEMPO,
-            params={"ids": serie, "format": "json"},
+            params=parametros,
             timeout=TIMEOUT_SEGUNDOS,
         )
         respuesta.raise_for_status()

@@ -117,6 +117,9 @@ flask procesar-vencimientos-contratos --dias 30
 # Respaldo IPC local (idempotente, pisa los mismos meses sin duplicar)
 flask cargar-ipc-semilla
 
+# Sincronización manual de índices IPC contra la base conectada (idempotente)
+.\venv\Scripts\python.exe scripts\sync_indices_manual.py --limite-meses 24
+
 # Baja de tenant (destructiva, pide confirmación)
 flask eliminar-cuenta --id 7
 flask eliminar-cuenta --id 7 --force
@@ -134,7 +137,7 @@ flask eliminar-cuenta --id 7 --force
 - **Renovación / prórroga:** `POST /api/contratos/<id>/renovar` finaliza el anterior y crea el nuevo en una transacción, preservando `cuenta_id`.
 - **Ajuste trimestral por IPC (solo canon):** fórmula compuesta en `Decimal`, sin flotantes:
   `MontoNuevo = MontoBase × (1+i1) × (1+i2) × (1+i3)`. Las expensas no se tocan.
-  - Fuente oficial: serie mensual del IPC Nacional (INDEC, base dic 2016) vía `https://apis.datos.gob.ar/series/api/series/` (ID vigente `145.3_INGNACNAL_DICI_M_15`, sobreescribible con `SERIE_IPC_ID`). Sincronización con `POST /api/indices/sincronizar` (últimos 12 meses por defecto, máximo 120).
+  - Fuente oficial: serie mensual del IPC Nacional (INDEC, base dic 2016) vía `https://apis.datos.gob.ar/series/api/series/` (ID vigente `145.3_INGNACNAL_DICI_M_15`, sobreescribible con `SERIE_IPC_ID`). Sincronización con `POST /api/indices/sincronizar` (últimos 12 meses por defecto, máximo 120). La consulta envía `limit=1000` (máximo de la API) y acota con `start_date` la ventana reciente: sin `limit` la API solo devuelve las primeras 100 observaciones (2016-12 en adelante) y el año en curso nunca se sincronizaba.
   - Respaldo sin red: `flask cargar-ipc-semilla` precarga las últimas variaciones verificadas; los ajustes siguen calculándose aunque el servidor estatal caiga.
   - Simulación de solo lectura: `GET /api/contratos/<id>/simular-ajuste` (acepta `?fecha=YYYY-MM-DD`; responde `pendiente_datos` con HTTP 200 si faltan índices, no es error).
   - Aplicación confirmada: `POST /api/contratos/<id>/aplicar-ajuste` actualiza canon y fecha de último ajuste; `422` si el trimestre no se cumplió, faltan índices o el monto no coincide.
@@ -389,6 +392,20 @@ $env:DATABASE_URL = "sqlite:///mig-scratch.db"; $env:RENTASIMPLE_SKIP_BOOTSTRAP 
 ```
 
 Regla: jamás `upgrade` en producción sin dump previo (§9.3) ni sin probar la revisión en staging.
+
+### 9.6. Sincronización mensual de índices IPC (GitHub Actions)
+
+El workflow `.github/workflows/sync_indices.yml` mantiene al día la serie global de índices IPC (`indices_economicos`) que alimenta el ajuste trimestral por IPC:
+
+| Concepto | Detalle |
+|----------|---------|
+| Disparo | `cron: '0 18 15 * *'` (día 15, 18:00 UTC, tras la publicación mensual del INDEC) + ejecución manual (`workflow_dispatch` con `limite_meses`, `anio` y `usar_semilla`) |
+| Comando | `python scripts/sync_indices_manual.py --limite-meses <N>` con `RENTASIMPLE_SKIP_BOOTSTRAP=1` (no modifica el esquema) |
+| Idempotencia | `registrar_indice` hace upsert por `(tipo, período)`: re-ejecutarlo corrige datos provisorios sin duplicar filas |
+| Credenciales | `DATABASE_URL` (tiene prioridad) o los secrets `TIDB_HOST`, `TIDB_PORT`, `TIDB_USER`, `TIDB_PASSWORD`, `TIDB_NAME` |
+| CA TLS | El certificado ISRG Root X1 no se versiona (`.gitignore` excluye `*.pem`); el workflow lo descarga en `backend/certs/` y el script lo usa para verificar |
+
+Si la fuente externa no responde, el job termina con salida 1 salvo que se dispare con `usar_semilla`; el respaldo local (`IPC_SEMILLA`, ver §3.3) queda disponible para no bloquear los ajustes.
 
 ---
 

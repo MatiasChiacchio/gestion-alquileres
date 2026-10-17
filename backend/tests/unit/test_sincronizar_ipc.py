@@ -93,10 +93,14 @@ def test_exito_recorta_a_ultimos_12_meses(llamada_falsa, db_session):
     assert resultado["hasta"] == "2026-03-01"
     _, kwargs = llamada_falsa.call_args
     assert kwargs["timeout"] == ajuste_service.TIMEOUT_SEGUNDOS <= 15
-    assert kwargs["params"] == {
-        "ids": ajuste_service.SERIE_IPC_DATOS_ARGENTINA,
-        "format": "json",
-    }
+    # `limit` explícito: sin él la API solo devuelve las primeras 100
+    # observaciones (2016-12 en adelante) y el tramo reciente no llega.
+    # `start_date` acota la consulta a la ventana reciente pedida.
+    assert kwargs["params"]["ids"] == ajuste_service.SERIE_IPC_DATOS_ARGENTINA
+    assert kwargs["params"]["format"] == "json"
+    assert kwargs["params"]["limit"] == ajuste_service.LIMITE_OBSERVACIONES_API
+    assert kwargs["params"]["limit"] > 100
+    assert kwargs["params"]["start_date"].endswith("-01")
     indices = ajuste_service.listar_indices()
     assert len(indices) == 12
     # Niveles 100, 102, 104...: la variación de 2025-04 es 106/104 - 1.
@@ -116,6 +120,31 @@ def test_serie_completa_con_limite_none(llamada_falsa, db_session):
 
     assert resultado["sincronizados"] == 14
     assert resultado["limite_meses"] is None
+    db.session.expunge_all()
+
+
+@mock.patch("app.services.ajuste_service.requests.get")
+def test_tramo_reciente_incluye_el_ano_en_curso(llamada_falsa, db_session):
+    """Con la serie completa recortada, el recorte llega a los meses de 2026.
+
+    Regresión del bug de paginado: sin `limit`, la API devolvía solo las
+    primeras 100 observaciones (2016-12 → 2025-03) y el año en curso
+    quedaba sin índices, rompiendo el ajuste trimestral por IPC.
+    """
+    _cuenta(db_session)
+    db_session.commit()
+    # 25 niveles terminando en 2026-08-01: 12 variaciones hacia atrás.
+    llamada_falsa.return_value = _RespuestaFalsa(
+        _observaciones(25, inicio=(2024, 8))
+    )
+
+    resultado = ajuste_service.sincronizar_ipc_datos_argentina()
+
+    assert resultado["sincronizados"] == 12
+    assert resultado["hasta"] == "2026-08-01"
+    periodos = {indice.periodo.isoformat() for indice in ajuste_service.listar_indices()}
+    assert "2026-01-01" in periodos
+    assert "2026-03-01" in periodos
     db.session.expunge_all()
 
 
