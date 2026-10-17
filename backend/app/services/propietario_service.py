@@ -24,6 +24,18 @@ from app.models.propietario import Propietario
 _PATRON_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
+def _direccion_completa(propiedad) -> str | None:
+    """Dirección con unidad (piso/dpto/torre) para el resumen del propietario."""
+    if propiedad is None:
+        return None
+    try:
+        from app.services import propiedad_service
+
+        return propiedad_service.direccion_completa(propiedad)
+    except Exception:
+        return getattr(propiedad, "direccion", None)
+
+
 def _validar_texto_obligatorio(valor, nombre_campo: str, maximo: int) -> str:
     """Valida un campo de texto obligatorio y lo retorna normalizado."""
     if not isinstance(valor, str) or not valor.strip():
@@ -355,7 +367,7 @@ def obtener_resumen_mensual_propietario(propietario_id: int, mes, anio,
             "propiedad_id": propiedad.id if propiedad is not None else (
                 contrato.propiedad_id if contrato is not None else None),
             "propiedad_direccion": (
-                propiedad.direccion if propiedad is not None else None),
+                _direccion_completa(propiedad) if propiedad is not None else None),
             "contrato_id": pago.contrato_id,
             "inquilino_id": contrato.inquilino_id if contrato is not None else None,
             "inquilino_nombre": (
@@ -392,7 +404,7 @@ def obtener_resumen_mensual_propietario(propietario_id: int, mes, anio,
         pendientes.append({
             "contrato_id": contrato.id,
             "propiedad_id": contrato.propiedad_id,
-            "propiedad_direccion": propiedad.direccion if propiedad is not None else None,
+            "propiedad_direccion": _direccion_completa(propiedad),
             "inquilino_nombre": (
                 f"{inquilino.nombre} {inquilino.apellido}".strip()
                 if inquilino is not None else None),

@@ -80,8 +80,24 @@ class Propiedad(db.Model):
             "piso": self.piso,
             "numero_depto": self.numero_depto,
             "torre": self.torre,
+            # Dirección con la unidad (piso/dpto/torre) para que cada unidad
+            # de un mismo domicilio base sea unívoca en cobros y listados.
+            "direccion_completa": self._direccion_completa(),
             "expensas": expensas,
             # Costo total mensual estimado (alquiler + expensas) para renderizado.
             "costo_total_mensual": costo_total,
             "fecha_creacion": self.fecha_creacion.isoformat() if self.fecha_creacion else None,
         }
+
+    def _direccion_completa(self) -> str:
+        """Delegado a `propiedad_service.direccion_completa` (import diferido).
+
+        Ante cualquier inconsistencia retorna la dirección base para no
+        romper la serialización del listado.
+        """
+        try:
+            from app.services import propiedad_service
+
+            return propiedad_service.direccion_completa(self)
+        except Exception:
+            return self.direccion or "—"

@@ -176,6 +176,26 @@ export const desgloseExpensasCobro = (item) => {
   };
 };
 
+// Dirección de un cobro pendiente con la unidad (piso/dpto/torre) para
+// distinguir departamentos de un mismo domicilio base (ej. "Moreno 1090").
+// Usa `propiedad_direccion` del backend y, solo si faltan, anexa los campos
+// de unidad (normaliza para no duplicar lo ya incluido en la dirección).
+export const formatearDireccionCobro = (item) => {
+  const base = String(item?.propiedad_direccion ?? '').trim() || 'Propiedad sin dirección';
+  const piso = String(item?.propiedad_piso ?? '').trim();
+  const depto = String(item?.propiedad_numero_depto ?? '').trim();
+  const torre = String(item?.propiedad_torre ?? '').trim();
+  const normalizar = (texto) => String(texto ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const baseNormalizada = normalizar(base);
+  const yaIncluye = (etiqueta, valor) =>
+    Boolean(valor) && baseNormalizada.includes(normalizar(`${etiqueta}${valor}`));
+  const partes = [];
+  if (piso && !yaIncluye('piso', piso)) partes.push(`Piso ${piso}`);
+  if (depto && !yaIncluye('dpto', depto)) partes.push(`Dpto. ${depto}`);
+  if (torre && !yaIncluye('torre', torre)) partes.push(`Torre ${torre}`);
+  return partes.length > 0 ? `${base} — ${partes.join(', ')}` : base;
+};
+
 // Expensas vigentes de un contrato vía su propiedad (mapa propiedadPorId)
 // o vía los campos calculados del contrato (`expensas_mensuales`).
 export const expensasDeContrato = (contrato, propiedadPorId = {}) => {

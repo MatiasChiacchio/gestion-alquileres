@@ -16,6 +16,21 @@ DIAS_AVISO_PAGO = 5
 DIAS_AMARILLO_CONTRATO = 30
 
 
+def _direccion_propiedad(contrato) -> str:
+    """Dirección de la propiedad del contrato con su unidad (piso/dpto/torre)."""
+    propiedad = getattr(contrato, "propiedad", None)
+    if propiedad is None:
+        return f"Propiedad {getattr(contrato, 'propiedad_id', '')}".strip()
+    try:
+        from app.services import propiedad_service
+
+        return propiedad_service.direccion_completa(propiedad) or (
+            getattr(propiedad, "direccion", None) or f"Propiedad {contrato.propiedad_id}"
+        )
+    except Exception:
+        return getattr(propiedad, "direccion", None) or f"Propiedad {contrato.propiedad_id}"
+
+
 def obtener_alertas(cuenta_id: int | None = None) -> dict:
     """Contratos activos por vencer/vencidos, saldos del período y depósitos.
 
@@ -68,9 +83,12 @@ def obtener_alertas(cuenta_id: int | None = None) -> dict:
         pagos.append({
             "contrato_id": contrato.id,
             "propiedad_id": contrato.propiedad_id,
+            "propiedad_direccion": _direccion_propiedad(contrato),
             "inquilino_id": contrato.inquilino_id,
             "periodo": periodo_actual,
             "fecha_vencimiento": mora["fecha_vencimiento"].isoformat(),
+            "mora_desde": mora["mora_desde"].isoformat(),
+            "exento_mora_retroactiva": bool(mora["exento_mora_retroactiva"]),
             "saldo_pendiente": float(saldo),
             "dias_atraso": mora["dias_retraso"],
             "interes_estimado": float(interes),
@@ -110,7 +128,7 @@ def obtener_alertas(cuenta_id: int | None = None) -> dict:
                 else f"ID {contrato.inquilino_id}"
             ),
             "propiedad_direccion": (
-                propiedad.direccion
+                _direccion_propiedad(contrato)
                 if propiedad is not None
                 else f"ID {contrato.propiedad_id}"
             ),

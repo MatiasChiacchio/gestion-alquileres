@@ -66,6 +66,45 @@ def es_departamento(tipo) -> bool:
     return isinstance(tipo, str) and tipo.strip().lower() == "departamento"
 
 
+def _texto(valor) -> str:
+    """Texto plano sin espacios laterales (None/ausente → cadena vacía)."""
+    if valor is None:
+        return ""
+    return str(valor).strip()
+
+
+def direccion_completa(propiedad, incluir_ubicacion: bool = False) -> str:
+    """Dirección legible con la unidad (piso / dpto. / torre) de la propiedad.
+
+    Permite distinguir cada unidad de un mismo edificio (ej. "Moreno 1090"):
+    los inmuebles de un mismo domicilio base se vuelven unívocos al anexar
+    piso, número de departamento y torre cuando existen. Con
+    ``incluir_ubicacion`` agrega localidad y provincia.
+
+    Es una función de solo lectura y tolerante a filas históricas sin
+    datos de unidad: en ese caso retorna únicamente la dirección base.
+    """
+    if propiedad is None:
+        return ""
+    base = _texto(getattr(propiedad, "direccion", None)) or "—"
+    piso = _texto(getattr(propiedad, "piso", None))
+    numero = _texto(getattr(propiedad, "numero_depto", None))
+    torre = _texto(getattr(propiedad, "torre", None))
+    partes = []
+    if piso:
+        partes.append(f"Piso {piso}")
+    if numero:
+        partes.append(f"Dpto. {numero}")
+    if torre:
+        partes.append(f"Torre {torre}")
+    nucleo = f"{base} — {', '.join(partes)}" if partes else base
+    if not incluir_ubicacion:
+        return nucleo
+    localidad = _texto(getattr(propiedad, "localidad", None))
+    provincia = _texto(getattr(propiedad, "provincia", None))
+    return ", ".join(parte for parte in (nucleo, localidad, provincia) if parte)
+
+
 def _exigir_datos_departamento(tipo, piso, numero_depto) -> None:
     """Exige piso y número de unidad cuando la propiedad es un departamento."""
     if es_departamento(tipo):

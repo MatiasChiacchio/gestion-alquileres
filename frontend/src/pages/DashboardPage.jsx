@@ -6,7 +6,7 @@ import { getContratos, getDepositosPendientes } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { getCobrosPendientes, getPagos } from '../api/pagoService';
 import { getPropiedades } from '../api/propiedadService';
-import { periodoLegible } from '../utils/pagos.js';
+import { formatearDireccionCobro, periodoLegible } from '../utils/pagos.js';
 import { formatCurrency } from '../utils/formatters.js';
 import ContadorAnimado from '../components/ui/ContadorAnimado.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -566,7 +566,7 @@ export default function DashboardPage() {
                 <tbody className="divide-y divide-slate-800/60">
                   {proximosCobros.map((cobro) => (
                     <tr key={cobro.contrato_id} className="transition-colors hover:bg-slate-800/40">
-                      <td className="px-5 py-2 font-semibold text-slate-100">{cobro.propiedad_direccion}</td>
+                      <td className="px-5 py-2 font-semibold text-slate-100">{formatearDireccionCobro(cobro)}</td>
                       <td className="px-3 py-2 text-slate-200">{cobro.inquilino_nombre}</td>
                       <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-300">
                         {formatearFecha(cobro.fecha_vencimiento)}

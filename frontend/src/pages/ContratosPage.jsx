@@ -14,6 +14,11 @@ import { formatearDireccionCompleta } from '../utils/propiedades.js';
 import { expensasDeContrato, fechaHoy } from '../utils/pagos.js';
 import { formatCurrency } from '../utils/formatters.js';
 
+// Tasa diaria de mora sugerida para altas nuevas (0,1 % por día de atraso).
+// Equivale a ~3 % en 30 días; evita cargar por error una tasa mensual como
+// si fuera diaria (ej. 5 %), que dispara recargos desproporcionados.
+const MORA_DIARIA_POR_DEFECTO = '0.1';
+
 const valoresIniciales = {
   propiedad_id: '',
   inquilino_id: '',
@@ -21,7 +26,7 @@ const valoresIniciales = {
   fecha_fin: '',
   monto_mensual: '',
   dia_pago: '10',
-  porcentaje_mora_diaria: '0',
+  porcentaje_mora_diaria: MORA_DIARIA_POR_DEFECTO,
   requiere_deposito: true,
   deposito_monto: '',
 };
@@ -37,6 +42,14 @@ const filtrarMontoPositivo = (valor) => {
 
 // El % de mora admite decimales (0,1 o 0.1); se normaliza la coma a punto.
 const filtrarPorcentaje = (valor) => filtrarMontoPositivo(String(valor ?? '').replace(',', '.'));
+
+// Equivalencia orientativa en 30 días de una tasa diaria: despeja la
+// confusión diaria vs. mensual en el formulario. Cadena vacía si no aplica.
+const equivalenciaMensualMora = (valor) => {
+  const tasa = Number(String(valor ?? '').replace(',', '.').trim());
+  if (!Number.isFinite(tasa) || tasa <= 0) return '';
+  return String(Number((tasa * 30).toFixed(2)));
+};
 
 const filtrarDiaPago = (valor) => String(valor ?? '').replace(/\D/g, '').slice(0, 2);
 
@@ -139,7 +152,7 @@ export default function ContratosPage() {
     fecha_fin: '',
     monto_mensual: '',
     dia_pago: '10',
-    porcentaje_mora_diaria: '0',
+    porcentaje_mora_diaria: MORA_DIARIA_POR_DEFECTO,
   });
   const [guardandoRenovacion, setGuardandoRenovacion] = useState(false);
   const [errorRenovacion, setErrorRenovacion] = useState(null);
@@ -1087,12 +1100,13 @@ export default function ContratosPage() {
                 inputMode="decimal"
                 value={formulario.porcentaje_mora_diaria}
                 onChange={actualizarCampo('porcentaje_mora_diaria')}
-                placeholder="0"
+                placeholder="0.1"
                 aria-invalid={!!errores.porcentaje_mora_diaria}
                 className={claseCampoContrato(!!errores.porcentaje_mora_diaria)}
               />
               <span className="mt-1 block text-xs font-normal text-slate-500">
-                Se aplica por cada día de atraso sobre el saldo. Admite decimales (ej. 0,1 = 0,1 % diario).
+                Tasa <strong className="font-semibold text-slate-400">diaria</strong> (no mensual): se aplica por cada día de atraso sobre el saldo.
+                Admite decimales (ej. 0,1 = 0,1 % diario{equivalenciaMensualMora(formulario.porcentaje_mora_diaria) ? `, ≈ ${equivalenciaMensualMora(formulario.porcentaje_mora_diaria)} % en 30 días` : ''}).
               </span>
               {errores.porcentaje_mora_diaria && <p className="mt-1 text-xs text-rose-400">{errores.porcentaje_mora_diaria}</p>}
             </label>
@@ -1423,7 +1437,7 @@ export default function ContratosPage() {
                   className={claseCampoContrato(!!erroresRenovacion.porcentaje_mora_diaria)}
                 />
                 <span className="mt-1 block text-xs font-normal text-slate-500">
-                  Punitorio por día de atraso; admite decimales (ej. 0,05 = 0,05 % diario).
+                  Tasa <strong className="font-semibold text-slate-400">diaria</strong> (no mensual): punitorio por cada día de atraso{equivalenciaMensualMora(formRenovacion.porcentaje_mora_diaria) ? ` (≈ ${equivalenciaMensualMora(formRenovacion.porcentaje_mora_diaria)} % en 30 días)` : ''}.
                 </span>
                 {erroresRenovacion.porcentaje_mora_diaria && <p className="mt-1 text-xs text-rose-400">{erroresRenovacion.porcentaje_mora_diaria}</p>}
               </label>

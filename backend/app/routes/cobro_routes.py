@@ -19,12 +19,15 @@ def listar_pendientes():
 
     Sin parámetros retorna el mes corriente. Cada fila trae contrato_id,
     concepto ("ALQUILER" o "DEPOSITO"), inquilino (nombre/teléfono),
-    propiedad (dirección), dia_pago, canon_base (total pactado: canon +
-    expensas, proporcional si es alta), saldo_pendiente,
-    dias_retraso e interes_mora_estimado. Las filas ALQUILER agregan el
-    desglose `monto_canon`, `monto_expensas` y `monto_total_sugerido`
-    (saldo + mora) más `es_proporcional`/`dias_ocupados`. Las filas
-    DEPOSITO no traen período ni vencimiento (la garantía no devenga).
+    propiedad (dirección con unidad: piso/dpto/torre) y sus campos
+    `propiedad_piso`/`propiedad_numero_depto`/`propiedad_torre`, dia_pago,
+    canon_base (total pactado: canon + expensas, proporcional si es alta),
+    saldo_pendiente, dias_retraso e interes_mora_estimado. Las filas
+    ALQUILER agregan el desglose `monto_canon`, `monto_expensas` y
+    `monto_total_sugerido` (saldo + mora) más `es_proporcional`/
+    `dias_ocupados` y `mora_desde`/`exento_mora_retroactiva` (onboarding:
+    contratos cargados después del vencimiento no devengan mora previa al
+    alta). Las filas DEPOSITO no traen período ni vencimiento.
     """
     periodo = request.args.get("periodo") or None
     if periodo is None:

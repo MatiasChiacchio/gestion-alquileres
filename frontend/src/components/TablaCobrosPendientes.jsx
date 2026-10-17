@@ -1,11 +1,13 @@
 import { HandCoins, Mail } from 'lucide-react';
-import { conceptoLegible, desgloseExpensasCobro, esDeposito, formatearFecha } from '../utils/pagos.js';
+import { conceptoLegible, desgloseExpensasCobro, esDeposito, formatearDireccionCobro, formatearFecha } from '../utils/pagos.js';
 import { formatCurrency } from '../utils/formatters.js';
 
 const CLASE_BASE_BADGE = 'inline-block whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium tabular-nums';
 const CLASE_BADGE_AL_DIA = `${CLASE_BASE_BADGE} border-emerald-800/60 bg-emerald-950/60 text-emerald-400`;
 const CLASE_BADGE_PROXIMO = `${CLASE_BASE_BADGE} border-amber-800/60 bg-amber-950/60 text-amber-400`;
 const CLASE_BADGE_MORA = `${CLASE_BASE_BADGE} border-rose-800/60 bg-rose-950/60 text-rose-400`;
+// Alta en curso: canon impago del mes de carga, sin mora retroactiva.
+const CLASE_BADGE_ALTA = `${CLASE_BASE_BADGE} border-sky-800/60 bg-sky-950/60 text-sky-300`;
 // Concepto del cobro: violeta para la garantía, gris para el canon mensual.
 const CLASE_BADGE_CONCEPTO_DEPOSITO = `${CLASE_BASE_BADGE} border-violet-800/60 bg-violet-950/60 text-violet-300`;
 const CLASE_BADGE_CONCEPTO_ALQUILER = `${CLASE_BASE_BADGE} border-slate-700 bg-slate-800/80 text-slate-300`;
@@ -37,6 +39,8 @@ const diasHastaVencimiento = (fechaVencimiento) => {
 
 // Badge operativo: la garantía no tiene vencimiento ni mora (badge propio);
 // el canon conserva verde al día, amarillo próximo (≤2 días), rojo en mora.
+// Los contratos cargados en el mes (onboarding) no devengan mora previa al
+// alta: se distinguen para que el operador no los lea como morosos.
 const badgeMoraCobro = (item) => {
   if (!item) return null;
   if (esDeposito(item)) {
@@ -52,6 +56,16 @@ const badgeMoraCobro = (item) => {
     return (
       <span className={CLASE_BADGE_MORA}>
         En mora · {diasRetraso} d · +{formatCurrency(interes)}
+      </span>
+    );
+  }
+  if (item.exento_mora_retroactiva) {
+    return (
+      <span
+        className={CLASE_BADGE_ALTA}
+        title="Contrato cargado este mes: no se cobra mora por días previos al alta. Si el mes ya fue cobrado fuera del sistema, registralo con Cobrar (sin recargo)."
+      >
+        Alta en curso · mora desde {formatearFecha(item.mora_desde)}
       </span>
     );
   }
@@ -162,7 +176,7 @@ export default function TablaCobrosPendientes({
                     <p className="font-semibold text-slate-100">{item.inquilino_nombre}</p>
                     <p className="text-xs text-slate-400">{item.inquilino_telefono ?? 'Sin teléfono'}</p>
                   </td>
-                  <td className="px-4 py-3 text-slate-300">{item.propiedad_direccion}</td>
+                  <td className="px-4 py-3 text-slate-300">{formatearDireccionCobro(item)}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-center">{badgeConceptoCobro(item)}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-center text-slate-300">
                     {esDeposito(item) ? (
@@ -194,7 +208,7 @@ export default function TablaCobrosPendientes({
               <div>
                 <p className="font-bold text-slate-100">{item.inquilino_nombre}</p>
                 <p className="text-xs text-slate-400">
-                  {item.propiedad_direccion}
+                  {formatearDireccionCobro(item)}
                   {esDeposito(item)
                     ? ' · Depósito en garantía'
                     : ` · Vence ${formatearFecha(item.fecha_vencimiento)} (día ${item.dia_pago})`}

@@ -801,6 +801,13 @@ export default function PagosPage() {
                           ({saldoVisible.dias_retraso} {Number(saldoVisible.dias_retraso) === 1 ? 'día' : 'días'} · {saldoVisible.porcentaje_mora_diaria ?? 0}% diario)
                         </span>
                       </span>
+                    ) : saldoVisible.exento_mora_retroactiva ? (
+                      <span className="font-medium text-emerald-400">
+                        Sin mora{' '}
+                        <span className="text-xs font-normal text-slate-400">
+                          (contrato cargado este mes: corre desde el {formatearFecha(saldoVisible.mora_desde)})
+                        </span>
+                      </span>
                     ) : (
                       <span className="font-medium text-emerald-400">Sin mora</span>
                     )}

@@ -266,6 +266,40 @@ def _fecha_inicio_contrato(contrato) -> date | None:
     return None
 
 
+def _fecha_creacion_contrato(contrato) -> date | None:
+    """Fecha (día) en que el contrato se registró en el sistema.
+
+    Es la referencia del onboarding: permite no devengar mora por días
+    previos a la carga del contrato. Normaliza datetime/date/str y retorna
+    None cuando no hay un valor interpretable.
+    """
+    creado = getattr(contrato, "fecha_creacion", None)
+    if creado is None:
+        return None
+    if isinstance(creado, datetime):
+        return creado.date()
+    if isinstance(creado, date):
+        return creado
+    if isinstance(creado, str):
+        try:
+            return datetime.strptime(creado.strip()[:10], "%Y-%m-%d").date()
+        except ValueError:
+            return None
+    return None
+
+
+def _direccion_propiedad(propiedad, propiedad_id) -> str:
+    """Dirección legible con unidad (piso/dpto/torre) o fallback por id."""
+    if propiedad is None:
+        return f"Propiedad {propiedad_id}"
+    try:
+        from app.services import propiedad_service
+
+        return propiedad_service.direccion_completa(propiedad) or f"Propiedad {propiedad_id}"
+    except Exception:
+        return getattr(propiedad, "direccion", None) or f"Propiedad {propiedad_id}"
+
+
 def _dia_pago_normalizado(contrato) -> int:
     """Día de pago pactado como entero >= 1 (fallback 10)."""
     try:
@@ -423,6 +457,13 @@ def calcular_mora(contrato: Contrato, periodo: str, fecha_liquidacion: date) -> 
     gracia da 0 días; liquidar después computa exactamente los días de
     exceso. El vencimiento regular con día de corte pactado rige desde
     el primer mes completo posterior.
+
+    Onboarding / migración: si el contrato se registró en el sistema
+    (``fecha_creacion``) durante el mismo período evaluado y **después**
+    del vencimiento pactado, la mora no se devenga por los días previos
+    al alta (``mora_desde`` = fecha de carga). Así un contrato cargado
+    fuera de término no nace con días de mora retroactivos ni recargos
+    masivos: comienza a devengar de forma normal desde el alta.
     """
     inicio = _fecha_inicio_contrato(contrato)
     if _es_mes_alta_con_gracia(contrato, periodo, inicio):
@@ -433,12 +474,27 @@ def calcular_mora(contrato: Contrato, periodo: str, fecha_liquidacion: date) -> 
         )
         if inicio is not None and vencimiento < inicio:
             vencimiento = inicio
-    dias_retraso = max(0, (fecha_liquidacion - vencimiento).days)
+    creado = _fecha_creacion_contrato(contrato)
+    mora_desde = vencimiento
+    exento_alta = False
+    if (
+        creado is not None
+        and periodo == creado.strftime("%Y-%m")
+        and creado > vencimiento
+        and fecha_liquidacion >= creado
+    ):
+        mora_desde = creado
+        exento_alta = True
+    dias_retraso = max(0, (fecha_liquidacion - mora_desde).days)
     tasa = Decimal(str(getattr(contrato, "porcentaje_mora_diaria", 0) or 0))
     return {
         "fecha_vencimiento": vencimiento,
+        "mora_desde": mora_desde,
         "dias_retraso": dias_retraso,
         "tasa_mora_diaria": tasa,
+        # True cuando la mora arrancó en el alta por onboarding (nunca por
+        # días previos a la carga del contrato).
+        "exento_mora_retroactiva": exento_alta,
     }
 
 
@@ -597,6 +653,8 @@ def obtener_estado_saldo(
         "dia_pago": int(contrato.dia_pago or 10),
         "porcentaje_mora_diaria": float(contrato.porcentaje_mora_diaria or 0),
         "fecha_vencimiento": mora["fecha_vencimiento"].isoformat(),
+        "mora_desde": mora["mora_desde"].isoformat(),
+        "exento_mora_retroactiva": bool(mora["exento_mora_retroactiva"]),
         "dias_retraso": mora["dias_retraso"],
         "interes_estimado": float(interes_estimado),
         "total_estimado": float(saldo_restante + interes_estimado),
@@ -669,9 +727,15 @@ def listar_cobros_pendientes(periodo: str | None = None, cuenta_id: int | None =
             "inquilino_telefono": inquilino.telefono if inquilino is not None else None,
             "inquilino_email": (inquilino.email or "").strip() if inquilino is not None else "",
             "propiedad_id": contrato.propiedad_id,
-            "propiedad_direccion": propiedad.direccion
-            if propiedad is not None
-            else f"Propiedad {contrato.propiedad_id}",
+            # Dirección con la unidad (piso/dpto/torre): cada unidad de un
+            # mismo domicilio base (ej. "Moreno 1090") queda identificable.
+            "propiedad_direccion": _direccion_propiedad(propiedad, contrato.propiedad_id),
+            "propiedad_piso": getattr(propiedad, "piso", None) if propiedad is not None else None,
+            "propiedad_numero_depto": (
+                getattr(propiedad, "numero_depto", None) if propiedad is not None else None
+            ),
+            "propiedad_torre": getattr(propiedad, "torre", None) if propiedad is not None else None,
+            "propiedad_tipo": getattr(propiedad, "tipo", None) if propiedad is not None else None,
         }
         # 1) Total mensual del período: canon + expensas (con mora a hoy).
         canon_base = _canon_pactado_periodo(contrato, periodo_normalizado)
@@ -690,6 +754,8 @@ def listar_cobros_pendientes(periodo: str | None = None, cuenta_id: int | None =
                     "periodo": periodo_normalizado,
                     "dia_pago": int(contrato.dia_pago or 10),
                     "fecha_vencimiento": mora["fecha_vencimiento"].isoformat(),
+                    "mora_desde": mora["mora_desde"].isoformat(),
+                    "exento_mora_retroactiva": bool(mora["exento_mora_retroactiva"]),
                     "canon_base": float(canon_base),
                     "total_abonado_base": float(pagos_base),
                     "saldo_pendiente": float(saldo_pendiente),
@@ -1242,7 +1308,7 @@ def obtener_depositos_pendientes_liquidacion(
             "cuenta_id": contrato.cuenta_id,
             "estado_contrato": contrato.estado,
             "propiedad_id": contrato.propiedad_id,
-            "propiedad": (propiedad.direccion if propiedad is not None else None),
+            "propiedad": _direccion_propiedad(propiedad, contrato.propiedad_id),
             "inquilino_id": contrato.inquilino_id,
             "inquilino": (
                 f"{inquilino.nombre} {inquilino.apellido}".strip()
