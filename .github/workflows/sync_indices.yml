@@ -1,0 +1,128 @@
+# ============================================================
+# Sincronización mensual de índices IPC (INDEC) -> TiDB Serverless
+# ============================================================
+# La serie del IPC es global (tabla indices_economicos) y alimenta el ajuste
+# trimestral por IPC de cada contrato. Este workflow la mantiene al día:
+#   - Programado: día 15 de cada mes a las 18:00 UTC (tras la publicación
+#     mensual del INDEC, que suele salir en la primera quincena).
+#   - Manual: workflow_dispatch, con ventana y año configurables.
+#
+# Root cause que motivó el job: la API de Datos Argentina devuelve por
+# defecto solo las primeras 100 observaciones (2016-12 en adelante); sin
+# `limit`/`start_date` el tramo reciente (y el año en curso) nunca llegaba a
+# la base, y el modal de ajuste reportaba "no se publicaron los índices".
+#
+# Credenciales: nunca se versionan. Se leen de los secrets del repositorio
+# (Settings > Secrets and variables > Actions):
+#   TIDB_HOST, TIDB_PORT, TIDB_USER, TIDB_PASSWORD, TIDB_NAME
+#   (y opcionalmente DATABASE_URL, que tiene prioridad si está definida).
+#
+# El script (backend/scripts/sync_indices_manual.py) corre con
+# RENTASIMPLE_SKIP_BOOTSTRAP=1: no toca el esquema, solo hace upsert de
+# índices (idempotente por tipo + período).
+# ============================================================
+name: Sincronizar índices IPC
+
+on:
+  schedule:
+    # Día 15 de cada mes, 18:00 UTC.
+    - cron: '0 18 15 * *'
+  workflow_dispatch:
+    inputs:
+      limite_meses:
+        description: 'Meses a sincronizar (1..120)'
+        required: false
+        default: '24'
+      anio:
+        description: 'Año a resumir en la verificación final (vacío = año actual)'
+        required: false
+        default: ''
+      usar_semilla:
+        description: 'Cargar el respaldo local (IPC_SEMILLA) si la fuente externa falla'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-indices
+  cancel-in-progress: false
+
+jobs:
+  sincronizar:
+    name: IPC -> TiDB
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    env:
+      RENTASIMPLE_SKIP_BOOTSTRAP: '1'
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      TIDB_HOST: ${{ secrets.TIDB_HOST }}
+      TIDB_PORT: ${{ secrets.TIDB_PORT }}
+      TIDB_USER: ${{ secrets.TIDB_USER }}
+      TIDB_PASSWORD: ${{ secrets.TIDB_PASSWORD }}
+      TIDB_NAME: ${{ secrets.TIDB_NAME }}
+      # Serie IPC vigente (opcional): permite cambiarla sin redeploy.
+      SERIE_IPC_ID: ${{ vars.SERIE_IPC_ID }}
+
+    steps:
+      - name: Descargar el repositorio
+        uses: actions/checkout@v4
+
+      - name: Preparar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Instalar dependencias del backend
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -r backend/requirements.txt
+
+      - name: Preparar CA de TiDB (ISRG Root X1)
+        run: |
+          set -euo pipefail
+          # TiDB Cloud exige TLS. El CA no se versiona (.gitignore excluye
+          # *.pem); se descarga acá y el script lo usa para verificar.
+          mkdir -p backend/certs
+          curl -fsSL https://letsencrypt.org/certs/isrgrootx1.pem \
+            -o backend/certs/isrgrootx1.pem
+          test -s backend/certs/isrgrootx1.pem
+
+      - name: Validar credenciales
+        run: |
+          set -euo pipefail
+          if [ -n "${DATABASE_URL}" ]; then
+            echo "Usando DATABASE_URL de los secrets."
+          elif [ -n "${TIDB_HOST}" ] && [ -n "${TIDB_USER}" ] && [ -n "${TIDB_NAME}" ]; then
+            echo "DATABASE_URL ausente: se compondrá desde los secrets TIDB_*."
+          else
+            echo "::error::Configurá DATABASE_URL o los secrets TIDB_HOST/TIDB_USER/TIDB_NAME (y TIDB_PASSWORD)."
+            exit 1
+          fi
+
+      - name: Sincronizar índices IPC
+        working-directory: backend
+        env:
+          LIMITE_MESES: ${{ github.event.inputs.limite_meses || '24' }}
+          ANIO: ${{ github.event.inputs.anio }}
+        run: |
+          set -euo pipefail
+          args=(--limite-meses "${LIMITE_MESES}")
+          if [ -n "${ANIO}" ]; then
+            args+=(--anio "${ANIO}")
+          fi
+          if [ "${{ github.event.inputs.usar_semilla }}" = "true" ]; then
+            args+=(--semilla)
+          fi
+          echo "### Sincronización de índices IPC" >> "$GITHUB_STEP_SUMMARY"
+          python scripts/sync_indices_manual.py "${args[@]}" 2>&1 | tee salida_sync.txt
+          {
+            echo '```'
+            cat salida_sync.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
