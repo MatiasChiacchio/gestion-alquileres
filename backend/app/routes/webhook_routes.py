@@ -70,7 +70,9 @@ def notificacion_mercadopago():
     if cuenta is None:
         return jsonify({"error": "Falta la cuenta del cobro (?cuenta_id=)."}), 400
 
-    # Firma HMAC fase permisiva: se loguea y se continúa (Sandbox/túneles).
+    # Firma HMAC fail-closed: sin secreto configurado o sin firma válida se
+    # rechaza (403). El modo permisivo solo se habilita de forma explícita
+    # para desarrollo local (MP_WEBHOOK_PERMISIVO).
     valida = conciliacion_service.verificar_firma_webhook(
         crudo,
         request.headers.get("x-signature"),

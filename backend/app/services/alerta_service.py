@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from app.models.contrato import Contrato
 from app.services.pago_service import (
+    _canon_pactado_periodo,
     _interes_mora,
     _total_abonado_periodo,
     _total_deposito_cobrado,
@@ -18,14 +19,16 @@ DIAS_AMARILLO_CONTRATO = 30
 def obtener_alertas(cuenta_id: int | None = None) -> dict:
     """Contratos activos por vencer/vencidos, saldos del período y depósitos.
 
-    Con cuenta_id solo considera contratos de esa cuenta (multi-tenant).
+    Multi-tenant fail-closed: exige cuenta de sesión resuelta. Sin
+    ``cuenta_id`` lanza ValueError (nunca devuelve datos de todos los
+    tenants).
     """
+    if cuenta_id is None:
+        raise ValueError("Cuenta de sesión no resuelta.")
     hoy = date.today()
     periodo_actual = hoy.strftime("%Y-%m")
 
-    consulta_base = Contrato.query.filter_by(estado="activo")
-    if cuenta_id is not None:
-        consulta_base = consulta_base.filter_by(cuenta_id=int(cuenta_id))
+    consulta_base = Contrato.query.filter_by(estado="activo", cuenta_id=int(cuenta_id))
 
     contratos = []
     for contrato in (
@@ -50,11 +53,9 @@ def obtener_alertas(cuenta_id: int | None = None) -> dict:
         })
 
     pagos = []
-    consulta_pagos = Contrato.query.filter_by(estado="activo")
-    if cuenta_id is not None:
-        consulta_pagos = consulta_pagos.filter_by(cuenta_id=int(cuenta_id))
+    consulta_pagos = Contrato.query.filter_by(estado="activo", cuenta_id=int(cuenta_id))
     for contrato in consulta_pagos.all():
-        canon = Decimal(str(contrato.monto_mensual))
+        canon = _canon_pactado_periodo(contrato, periodo_actual)
         abonado = _total_abonado_periodo(contrato.id, periodo_actual)
         saldo = canon - abonado
         if saldo <= Decimal("0.00"):
@@ -83,9 +84,7 @@ def obtener_alertas(cuenta_id: int | None = None) -> dict:
     # monto pactado mayor a cero y saldo remanente (cobrado parcial o nulo).
     # Los estados terminales (DEVUELTO/RETENIDO) ya salieron de custodia.
     depositos_pendientes = []
-    consulta_depositos = Contrato.query.filter_by(estado="activo")
-    if cuenta_id is not None:
-        consulta_depositos = consulta_depositos.filter_by(cuenta_id=int(cuenta_id))
+    consulta_depositos = Contrato.query.filter_by(estado="activo", cuenta_id=int(cuenta_id))
     for contrato in consulta_depositos.order_by(Contrato.fecha_inicio.asc()).all():
         if getattr(contrato, "deposito_estado", None) in ("DEVUELTO", "RETENIDO"):
             continue

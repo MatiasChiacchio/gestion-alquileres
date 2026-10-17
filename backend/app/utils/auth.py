@@ -1,10 +1,13 @@
 """Decoradores de autenticación JWT y autorización por roles (RBAC)."""
+import logging
 from functools import wraps
 
 import jwt
 from flask import current_app, g, jsonify, request
 
 from app.models.usuario import Usuario
+
+logger = logging.getLogger(__name__)
 
 
 def _cargar_usuario_actual(usuario_id) -> Usuario | None:
@@ -71,12 +74,16 @@ def jwt_required(vista):
 
 
 def _extraer_cuenta_sesion(usuario: Usuario):
-    """Resuelve el tenant de la sesión: payload JWT o cuenta del usuario.
+    """Resuelve el tenant de la sesión validando contra la cuenta persistida.
 
-    Lee el Bearer actual para extraer ``cuenta_id`` del payload (fuente
-    primaria multi-tenant); ante tokens legacy sin cuenta o errores de
-    decodificación, usa la cuenta persistida del usuario.
+    Lee el Bearer actual para extraer ``cuenta_id`` del payload y exige que
+    coincida con ``usuario.cuenta_id``. Ante tokens legacy sin ``cuenta_id``
+    (o errores de decodificación) usa la cuenta persistida. Si el payload y
+    la cuenta del usuario difieren (p. ej. el usuario fue reasignado de
+    tenant), retorna ``None``: el token queda obsoleto y las rutas
+    fail-closed responden 401.
     """
+    cuenta_persistida = getattr(usuario, "cuenta_id", None)
     try:
         encabezado = request.headers.get("Authorization", "")
         partes = encabezado.split()
@@ -85,11 +92,25 @@ def _extraer_cuenta_sesion(usuario: Usuario):
                 partes[1], current_app.config["SECRET_KEY"], algorithms=["HS256"]
             )
             cuenta = datos.get("cuenta_id")
-            if cuenta is not None:
-                return int(cuenta)
+            if cuenta is None:
+                return cuenta_persistida
+            if cuenta_persistida is None:
+                logger.warning(
+                    "Sesión sin cuenta persistida para el usuario %s.", usuario.id
+                )
+                return None
+            if int(cuenta) != int(cuenta_persistida):
+                logger.warning(
+                    "Token con cuenta_id=%s no coincide con la cuenta persistida=%s del usuario %s; sesión rechazada.",
+                    cuenta,
+                    cuenta_persistida,
+                    usuario.id,
+                )
+                return None
+            return int(cuenta_persistida)
     except (jwt.PyJWTError, TypeError, ValueError):
         pass
-    return getattr(usuario, "cuenta_id", None)
+    return cuenta_persistida
 
 
 def roles_required(*roles_permitidos):

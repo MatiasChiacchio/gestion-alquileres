@@ -1,14 +1,17 @@
 """Rutas REST para Índices Económicos (IPC mensual del INDEC).
 
+La serie es global (compartida por todos los tenants) y alimenta el ajuste
+del canon de cada contrato: la lectura queda abierta a cualquier usuario
+autenticado, pero la carga y la sincronización exigen rol ADMIN.
 Delega toda la persistencia a ajuste_service; prohibido usar
 db/session en esta capa. Serializa con .to_dict().
 """
 import logging
 
-from flask import Blueprint, g, jsonify, request
+from flask import Blueprint, jsonify, request
 
 from app.services import ajuste_service
-from app.utils.auth import jwt_required
+from app.utils.auth import jwt_required, roles_required
 
 logger = logging.getLogger(__name__)
 
@@ -36,13 +39,14 @@ def listar_indices():
 
 @indice_bp.route("/", methods=["POST"])
 @jwt_required
+@roles_required("ADMIN")
 def registrar_indice():
     """Carga manual del IPC mensual: {"periodo": "YYYY-MM-DD", "valor_mensual", "tipo"?, "fecha_publicacion"?}.
 
+    Solo ADMIN: la serie es global y afecta el canon de todos los tenants.
     Idempotente por (tipo, período): re-cargar un mes pisa el valor
     (corrección de dato provisorio).
     """
-    _ = g  # La serie IPC es global; el JWT solo autentica la operación.
     datos = _cuerpo_json()
     if datos is None:
         return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
@@ -60,17 +64,17 @@ def registrar_indice():
 
 @indice_bp.route("/sincronizar", methods=["POST"])
 @jwt_required
+@roles_required("ADMIN")
 def sincronizar_indices():
-    """Sincroniza el IPC desde la API pública de datos argentinos.
+    """Sincroniza el IPC desde la API pública de datos argentinos (solo ADMIN).
 
     Deriva la variación mensual desde los niveles de la serie oficial.
     Cuerpo opcional: {"serie_id"?, "limite_meses"?} con `limite_meses`
     entero 1..120 (defecto 12) o null para la serie completa. Sin
     `serie_id` se usa `SERIE_IPC_ID` del entorno o el ID oficial vigente.
-    200 ok · 400 parámetro inválido · 502 fuente caída/formato ·
-    504 timeout de la fuente · 500 inesperado. Siempre JSON.
+    200 ok · 400 parámetro inválido · 403 sin rol ADMIN · 502 fuente
+    caída/formato · 504 timeout de la fuente · 500 inesperado. Siempre JSON.
     """
-    _ = g  # La serie IPC es global; el JWT solo autentica la operación.
     datos = _cuerpo_json() or {}
     try:
         limite_meses = _parsear_limite_meses(datos.get("limite_meses", 12))

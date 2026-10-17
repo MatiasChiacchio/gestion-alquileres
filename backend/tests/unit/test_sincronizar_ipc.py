@@ -57,14 +57,14 @@ def _cuenta(db_session, nombre="Cuenta IPC Sync"):
     return cuenta
 
 
-def _usuario(db_session, cuenta, username="ipc_sync_op"):
-    """Operador activo de la cuenta con clave válida."""
+def _usuario(db_session, cuenta, username="ipc_sync_op", rol="OPERADOR"):
+    """Usuario activo de la cuenta con clave válida (rol configurable)."""
     usuario = Usuario(
         cuenta_id=cuenta.id,
         username=username,
         password_hash=generate_password_hash("clave-segura-123"),
         nombre="Operador Sync",
-        rol="OPERADOR",
+        rol=rol,
         activo=True,
         token_version=1,
     )
@@ -207,17 +207,72 @@ def test_formato_invalido_no_mata_al_worker(llamada_falsa, cuerpo, db_session):
 
 @pytest.fixture()
 def entorno_sync(app, client, db_session):
-    """Cuenta, operador y token Bearer para los tests HTTP."""
+    """Cuenta, administrador y token Bearer para los tests HTTP.
+
+    La escritura de la serie IPC es global y exige rol ADMIN.
+    """
     from app.services import auth_service
 
     cuenta = _cuenta(db_session, "Cuenta Sync HTTP")
-    token = auth_service.generar_token(_usuario(db_session, cuenta, "sync_http"))
+    token = auth_service.generar_token(
+        _usuario(db_session, cuenta, "sync_http", rol="ADMIN")
+    )
     return {"client": client, "token": token}
 
 
 def _cabecera(token):
     """Encabezado Authorization Bearer para el test client."""
     return {"Authorization": f"Bearer {token}"}
+
+
+def test_post_requiere_rol_admin(app, client, db_session):
+    """Un OPERADOR autenticado no puede mutar la serie IPC global (403)."""
+    from app.services import auth_service
+
+    cuenta = _cuenta(db_session, "Cuenta IPC Roles")
+    token = auth_service.generar_token(
+        _usuario(db_session, cuenta, "ipc_operador", rol="OPERADOR")
+    )
+    sincronizar = client.post(
+        "/api/indices/sincronizar", json={}, headers=_cabecera(token)
+    )
+    registrar = client.post(
+        "/api/indices/",
+        json={"periodo": "2026-01-01", "valor_mensual": "2.0"},
+        headers=_cabecera(token),
+    )
+    assert sincronizar.status_code == 403
+    assert registrar.status_code == 403
+
+
+def test_get_indices_permite_operador(app, client, db_session):
+    """La lectura de índices queda disponible para cualquier rol autenticado."""
+    from app.services import auth_service
+
+    cuenta = _cuenta(db_session, "Cuenta IPC Lectura")
+    token = auth_service.generar_token(
+        _usuario(db_session, cuenta, "ipc_lectura", rol="OPERADOR")
+    )
+    respuesta = client.get("/api/indices/", headers=_cabecera(token))
+    assert respuesta.status_code == 200
+    assert "data" in respuesta.get_json()
+
+
+def test_post_registrar_indice_como_admin(app, client, db_session):
+    """Un ADMIN puede cargar manualmente el IPC (201)."""
+    from app.services import auth_service
+
+    cuenta = _cuenta(db_session, "Cuenta IPC Admin")
+    token = auth_service.generar_token(
+        _usuario(db_session, cuenta, "ipc_admin", rol="ADMIN")
+    )
+    respuesta = client.post(
+        "/api/indices/",
+        json={"periodo": "2026-01-01", "valor_mensual": "2.0"},
+        headers=_cabecera(token),
+    )
+    assert respuesta.status_code == 201
+    assert respuesta.get_json()["data"]["valor_mensual"] == 2.0
 
 
 @mock.patch("app.services.ajuste_service.requests.get")

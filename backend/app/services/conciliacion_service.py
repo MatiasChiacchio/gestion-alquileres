@@ -20,20 +20,37 @@ logger = logging.getLogger(__name__)
 
 
 def verificar_firma_webhook(payload_raw: bytes, x_signature: str | None, x_request_id: str | None = None) -> bool:
-    """Verifica la firma HMAC x-signature del webhook (Fase 1: permisiva).
+    """Verifica la firma HMAC x-signature del webhook (fail-closed).
 
-    Retorna True si firma válida o si no hay secreto configurado/sin header
-    (se loguea advertencia y se continúa, apto Sandbox/túneles).
+    Retorna True solo con firma válida. Sin ``MP_WEBHOOK_SECRET`` o sin el
+    header ``x-signature`` se rechaza (False). La única excepción es el modo
+    permisivo explícito (``MP_WEBHOOK_PERMISIVO``), reservado para desarrollo
+    local/túneles: nunca debe activarse en producción.
     """
     secreto = ""
+    permisivo = False
     try:
         secreto = (current_app.config.get("MP_WEBHOOK_SECRET") or "").strip()
+        permisivo = bool(current_app.config.get("MP_WEBHOOK_PERMISIVO"))
     except RuntimeError:
         secreto = ""
+        permisivo = False
     firma = (x_signature or "").strip()
-    if not secreto or not firma:
-        logger.warning("Webhook MP sin verificación de firma (fase permisiva).")
-        return True
+    if not secreto:
+        if permisivo:
+            logger.warning(
+                "Webhook MP sin MP_WEBHOOK_SECRET (modo permisivo explícito de desarrollo)."
+            )
+            return True
+        logger.error(
+            "Webhook MP rechazado: MP_WEBHOOK_SECRET no configurado (fail-closed)."
+        )
+        return False
+    if not firma:
+        logger.warning(
+            "Webhook MP rechazado: falta el header x-signature (fail-closed)."
+        )
+        return False
     try:
         # Formato MP: "ts=...,v1=..." — se firma "id:ts:raw".
         partes = dict(p.split("=", 1) for p in firma.split(",") if "=" in p)

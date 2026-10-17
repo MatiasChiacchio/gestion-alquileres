@@ -538,20 +538,23 @@ def aplicar_ajuste_contrato(
 def contratos_con_ajuste_pendiente(cuenta_id: int | None = None, fecha_referencia=None) -> list[dict]:
     """Contratos activos que cumplieron el trimestre (para alertas).
 
-    Incluye tanto los listos para aplicar (índices completos) como los que
-    aguardan publicación oficial. Solo lectura: jamás modifica montos.
+    Multi-tenant fail-closed: exige cuenta de sesión resuelta. Sin
+    ``cuenta_id`` lanza ValueError (nunca recorre contratos de todos los
+    tenants). Incluye tanto los listos para aplicar (índices completos)
+    como los que aguardan publicación oficial. Solo lectura: jamás
+    modifica montos.
     """
     from app.models.contrato import Contrato
 
+    if cuenta_id is None:
+        raise ValueError("Cuenta de sesión no resuelta.")
     if isinstance(fecha_referencia, datetime):
         hoy = fecha_referencia.date()
     elif isinstance(fecha_referencia, date):
         hoy = fecha_referencia
     else:
         hoy = date.today()
-    consulta = Contrato.query.filter_by(estado="activo")
-    if cuenta_id is not None:
-        consulta = consulta.filter_by(cuenta_id=int(cuenta_id))
+    consulta = Contrato.query.filter_by(estado="activo", cuenta_id=int(cuenta_id))
     pendientes = []
     for contrato in consulta.order_by(Contrato.id.asc()).all():
         try:

@@ -8,6 +8,10 @@ from datetime import date
 from decimal import Decimal
 from unittest.mock import patch
 
+import hashlib
+import hmac
+import json
+
 import pytest
 from cryptography.fernet import Fernet
 from werkzeug.security import generate_password_hash
@@ -212,16 +216,101 @@ def test_ruta_webhook_idempotente_http(app, client, db_session, clave_fernet):
     cuenta = _cuenta(db_session, "Cuenta HTTP")
     contrato = _contrato(db_session, cuenta, dni="60000031")
     _vinculacion_directa(db_session, cuenta, clave_fernet)
+    secreto = "secreto-webhook-http"
+    app.config["MP_WEBHOOK_SECRET"] = secreto
     cuerpo = {"type": "payment", "data": {"id": "pay-http-1"}}
+    crudo, cabeceras = _peticion_firmada(cuerpo, secreto)
     with patch(
         "app.services.mercadopago_service.obtener_pago_mp",
         return_value={**_detalle_aprobado(cuenta, contrato), "id": "pay-http-1"},
     ):
-        primera = client.post(f"/api/webhooks/mercadopago?cuenta_id={cuenta.id}", json=cuerpo)
-        segunda = client.post(f"/api/webhooks/mercadopago?cuenta_id={cuenta.id}", json=cuerpo)
+        primera = client.post(
+            f"/api/webhooks/mercadopago?cuenta_id={cuenta.id}",
+            data=crudo,
+            content_type="application/json",
+            headers=cabeceras,
+        )
+        segunda = client.post(
+            f"/api/webhooks/mercadopago?cuenta_id={cuenta.id}",
+            data=crudo,
+            content_type="application/json",
+            headers=cabeceras,
+        )
     assert primera.status_code == 201
     assert segunda.status_code == 200
     assert segunda.get_json().get("duplicado") is True
+
+
+# --- Firma HMAC del webhook (fail-closed) ---
+
+def _peticion_firmada(cuerpo: dict, secreto: str, request_id: str = "req-1", ts: str = "1729000000"):
+    """Arma (cuerpo_bytes, headers) con x-signature válida formato MP."""
+    crudo = json.dumps(cuerpo, separators=(",", ":")).encode()
+    base = f"{request_id}:{ts}:".encode() + crudo
+    v1 = hmac.new(secreto.encode(), base, hashlib.sha256).hexdigest()
+    return crudo, {"x-signature": f"ts={ts},v1={v1}", "x-request-id": request_id}
+
+
+def test_verificar_firma_valida(app):
+    """Con secreto configurado, una firma correcta se acepta."""
+    app.config["MP_WEBHOOK_SECRET"] = "secreto-firma"
+    app.config["MP_WEBHOOK_PERMISIVO"] = False
+    crudo, cabeceras = _peticion_firmada({"a": 1}, "secreto-firma")
+    assert conciliacion_service.verificar_firma_webhook(
+        crudo, cabeceras["x-signature"], cabeceras["x-request-id"]
+    ) is True
+
+
+def test_verificar_firma_invalida_rechaza(app):
+    """Una firma que no coincide con el secreto se rechaza (False)."""
+    app.config["MP_WEBHOOK_SECRET"] = "secreto-firma"
+    assert conciliacion_service.verificar_firma_webhook(
+        b'{"a":1}', "ts=1,v1=deadbeef", "req-x"
+    ) is False
+
+
+def test_verificar_sin_secreto_es_fail_closed(app):
+    """Sin MP_WEBHOOK_SECRET la verificación rechaza aunque venga firma."""
+    app.config["MP_WEBHOOK_SECRET"] = ""
+    app.config["MP_WEBHOOK_PERMISIVO"] = False
+    assert conciliacion_service.verificar_firma_webhook(b"{}", "ts=1,v1=abc") is False
+
+
+def test_verificar_sin_header_es_fail_closed(app):
+    """Con secreto configurado pero sin header de firma se rechaza."""
+    app.config["MP_WEBHOOK_SECRET"] = "secreto-firma"
+    assert conciliacion_service.verificar_firma_webhook(b"{}", None) is False
+
+
+def test_verificar_modo_permisivo_explicito_acepta(app):
+    """El modo permisivo explícito (solo desarrollo) acepta sin secreto."""
+    app.config["MP_WEBHOOK_SECRET"] = ""
+    app.config["MP_WEBHOOK_PERMISIVO"] = True
+    assert conciliacion_service.verificar_firma_webhook(b"{}", None) is True
+
+
+def test_ruta_webhook_sin_secreto_rechaza_403(app, client, db_session, clave_fernet):
+    """Fail-closed HTTP: sin secreto configurado el webhook responde 403."""
+    cuenta = _cuenta(db_session, "Cuenta Webhook Sin Firma")
+    app.config["MP_WEBHOOK_SECRET"] = ""
+    app.config["MP_WEBHOOK_PERMISIVO"] = False
+    respuesta = client.post(
+        f"/api/webhooks/mercadopago?cuenta_id={cuenta.id}",
+        json={"type": "payment", "data": {"id": "pay-sin-firma"}},
+    )
+    assert respuesta.status_code == 403
+
+
+def test_ruta_webhook_firma_invalida_rechaza_403(app, client, db_session, clave_fernet):
+    """Con secreto configurado, una firma incorrecta responde 403."""
+    cuenta = _cuenta(db_session, "Cuenta Webhook Firma Mala")
+    app.config["MP_WEBHOOK_SECRET"] = "secreto-webhook-http"
+    respuesta = client.post(
+        f"/api/webhooks/mercadopago?cuenta_id={cuenta.id}",
+        json={"type": "payment", "data": {"id": "pay-firma-mala"}},
+        headers={"x-signature": "ts=1,v1=deadbeef", "x-request-id": "req-x"},
+    )
+    assert respuesta.status_code == 403
 
 
 def test_ruta_preferencia_exige_jwt_y_saldo(app, client, db_session, clave_fernet):

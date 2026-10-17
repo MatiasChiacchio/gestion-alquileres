@@ -88,6 +88,15 @@ class Config:
     MP_APP_ID = os.getenv("MP_APP_ID", "")
     MP_APP_SECRET = os.getenv("MP_APP_SECRET", "")
     MP_WEBHOOK_SECRET = os.getenv("MP_WEBHOOK_SECRET", "")
+    # Modo permisivo del webhook: SOLO desarrollo/testing local (túneles y
+    # Sandbox). Por defecto fail-closed: sin MP_WEBHOOK_SECRET o sin firma
+    # válida la notificación se rechaza (403). Nunca habilitar en producción.
+    MP_WEBHOOK_PERMISIVO = os.getenv("MP_WEBHOOK_PERMISIVO", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
     MP_FERNET_KEY = os.getenv("MP_FERNET_KEY", "")
     BACKEND_URL = os.getenv("BACKEND_URL", "").rstrip("/")
 
