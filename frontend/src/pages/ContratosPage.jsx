@@ -8,8 +8,11 @@ import { useAuth } from '../context/AuthContext.jsx';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import BadgeEstado from '../components/ui/BadgeEstado.jsx';
 import ActionMenu from '../components/ui/ActionMenu.jsx';
+import Paginacion from '../components/ui/Paginacion.jsx';
 import { estaProximoAVencer, estaVencido } from '../utils/vencimientos.js';
 import ModalAlerta from '../components/ModalAlerta.jsx';
+import useDebounce from '../hooks/useDebounce.js';
+import usePaginacion from '../hooks/usePaginacion.js';
 import { formatearDireccionCompleta } from '../utils/propiedades.js';
 import { expensasDeContrato, fechaHoy } from '../utils/pagos.js';
 import { formatCurrency } from '../utils/formatters.js';
@@ -159,6 +162,8 @@ export default function ContratosPage() {
   const [erroresRenovacion, setErroresRenovacion] = useState({});
   const [descartePendiente, setDescartePendiente] = useState(false);
   const [busquedaContrato, setBusquedaContrato] = useState('');
+  // Texto diferido: el filtro en memoria no se recalcula por pulsación.
+  const busquedaContratoDiferida = useDebounce(busquedaContrato, 250);
   // Pestaña de vigencia: 'vigentes' (activo, predeterminada) o
   // 'historial' (finalizado/rescindido, con borrado admin si no tiene pagos).
   // El Dashboard puede pedir el historial vía navigate('/contratos',
@@ -802,7 +807,7 @@ export default function ContratosPage() {
   }, [contratos]);
 
   const contratosFiltrados = useMemo(() => {
-    const texto = busquedaContrato.trim().toLowerCase().replace(/^#/, '');
+    const texto = busquedaContratoDiferida.trim().toLowerCase().replace(/^#/, '');
     // Sin búsqueda se devuelve la misma referencia (evita trabajo y permite
     // que los hijos memoizados no se re-rendericen al limpiar el filtro).
     if (!texto) return contratosEnPestana;
@@ -818,13 +823,16 @@ export default function ContratosPage() {
       ];
       return campos.some((campo) => String(campo ?? '').toLowerCase().includes(texto));
     });
-  }, [contratosEnPestana, inquilinoPorId, propiedadPorId, busquedaContrato]);
+  }, [contratosEnPestana, inquilinoPorId, propiedadPorId, busquedaContratoDiferida]);
+
+  const paginacionContratos = usePaginacion(contratosFiltrados, { porPagina: 10 });
 
   const filtrosContratosActivos = busquedaContrato.trim() !== '' || pestanaContratos !== 'vigentes';
 
   const limpiarFiltrosContratos = () => {
     setBusquedaContrato('');
     setPestanaContratos('vigentes');
+    paginacionContratos.resetear();
   };
 
   const clasePestanaContrato = (activa, variante) => {
@@ -1217,7 +1225,7 @@ export default function ContratosPage() {
                   type="button"
                   role="tab"
                   aria-selected={pestanaContratos === 'vigentes'}
-                  onClick={() => setPestanaContratos('vigentes')}
+                  onClick={() => { setPestanaContratos('vigentes'); paginacionContratos.resetear(); }}
                   className={clasePestanaContrato(pestanaContratos === 'vigentes', 'vigentes')}
                 >
                   <FileCheck size={16} />
@@ -1228,7 +1236,7 @@ export default function ContratosPage() {
                   type="button"
                   role="tab"
                   aria-selected={pestanaContratos === 'historial'}
-                  onClick={() => setPestanaContratos('historial')}
+                  onClick={() => { setPestanaContratos('historial'); paginacionContratos.resetear(); }}
                   className={clasePestanaContrato(pestanaContratos === 'historial', 'historial')}
                 >
                   <History size={16} />
@@ -1241,7 +1249,7 @@ export default function ContratosPage() {
                 <input
                   type="text"
                   value={busquedaContrato}
-                  onChange={(e) => setBusquedaContrato(e.target.value)}
+                  onChange={(e) => { setBusquedaContrato(e.target.value); paginacionContratos.resetear(); }}
                   placeholder="Buscar por inquilino, DNI, dirección o #contrato..."
                   aria-label="Buscar contratos"
                   className="w-full rounded-xl border border-slate-800 bg-slate-950/60 py-2 pl-10 pr-4 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50"
@@ -1286,8 +1294,8 @@ export default function ContratosPage() {
                     </span>
                     <p className="text-sm font-medium text-slate-200">Sin resultados</p>
                     <p className="max-w-sm text-xs text-slate-400">
-                      {busquedaContrato.trim()
-                        ? `Ningún contrato coincide con «${busquedaContrato.trim()}» en esta pestaña.`
+                      {busquedaContratoDiferida.trim()
+                        ? `Ningún contrato coincide con «${busquedaContratoDiferida.trim()}» en esta pestaña.`
                         : 'No hay contratos que coincidan con los filtros aplicados.'}
                     </p>
                     <button
@@ -1315,7 +1323,7 @@ export default function ContratosPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {contratosFiltrados.map((contrato) => (
+                      {paginacionContratos.itemsPagina.map((contrato) => (
                         <tr key={contrato.id} className="border-b border-slate-800/70 last:border-b-0 transition-colors hover:bg-slate-800/30">
                           <td className="whitespace-nowrap px-4 py-3 font-bold text-slate-100">#{contrato.id}</td>
                           <td className="px-4 py-3">
@@ -1375,7 +1383,7 @@ export default function ContratosPage() {
                 </div>
 
                 <div className="space-y-2 md:hidden">
-                  {contratosFiltrados.map((contrato) => (
+                  {paginacionContratos.itemsPagina.map((contrato) => (
                     <div key={contrato.id} className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-4 shadow-lg">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
@@ -1424,6 +1432,15 @@ export default function ContratosPage() {
                     </div>
                   ))}
                 </div>
+
+                <Paginacion
+                  pagina={paginacionContratos.pagina}
+                  totalPaginas={paginacionContratos.totalPaginas}
+                  onCambiar={paginacionContratos.irA}
+                  onAnterior={paginacionContratos.anterior}
+                  onSiguiente={paginacionContratos.siguiente}
+                  etiqueta="contratos"
+                />
               </>
             )}
           </>

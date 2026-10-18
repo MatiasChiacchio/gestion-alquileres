@@ -5,8 +5,12 @@ import { getPropietarios } from '../api/propietarioService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import BadgeEstado from '../components/ui/BadgeEstado.jsx';
 import ActionMenu from '../components/ui/ActionMenu.jsx';
+import SkeletonTabla from '../components/ui/SkeletonTabla.jsx';
+import Paginacion from '../components/ui/Paginacion.jsx';
 import ModalAlerta from '../components/ModalAlerta.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
+import useDebounce from '../hooks/useDebounce.js';
+import usePaginacion from '../hooks/usePaginacion.js';
 import { formatCurrency } from '../utils/formatters.js';
 import {
   LONGITUD_MAX_LOCALIDAD,
@@ -90,6 +94,8 @@ export default function PropiedadesPage() {
   const [filtroTexto, setFiltroTexto] = useState('');
   const [filtroTipo, setFiltroTipo] = useState('todos');
   const [filtroEstado, setFiltroEstado] = useState('todos');
+  // El texto se difiere para no re-filtrar en cada pulsación.
+  const filtroTextoDiferido = useDebounce(filtroTexto, 250);
   const [propietarios, setPropietarios] = useState([]);
   const propietarioPorId = useMemo(
     () => Object.fromEntries((propietarios ?? []).filter(Boolean).map((p) => [p.id, p])),
@@ -103,7 +109,7 @@ export default function PropiedadesPage() {
   };
 
   const propiedadesFiltradas = useMemo(() => {
-    const texto = filtroTexto.trim().toLowerCase();
+    const texto = filtroTextoDiferido.trim().toLowerCase();
     return propiedades.filter((propiedad) => {
       const coincideTexto =
         !texto ||
@@ -118,7 +124,9 @@ export default function PropiedadesPage() {
       const coincideEstado = filtroEstado === 'todos' || propiedad.estado === filtroEstado;
       return coincideTexto && coincideTipo && coincideEstado;
     });
-  }, [propiedades, filtroTexto, filtroTipo, filtroEstado]);
+  }, [propiedades, filtroTextoDiferido, filtroTipo, filtroEstado]);
+
+  const paginacion = usePaginacion(propiedadesFiltradas, { porPagina: 10 });
 
   const filtrosActivos = filtroTexto.trim() !== '' || filtroTipo !== 'todos' || filtroEstado !== 'todos';
 
@@ -126,6 +134,7 @@ export default function PropiedadesPage() {
     setFiltroTexto('');
     setFiltroTipo('todos');
     setFiltroEstado('todos');
+    paginacion.resetear();
   };
 
   // Estado operativo del inmueble: alquilada (verde pulsante, en curso),
@@ -582,7 +591,7 @@ export default function PropiedadesPage() {
             <input
               type="text"
               value={filtroTexto}
-              onChange={(e) => setFiltroTexto(e.target.value)}
+              onChange={(e) => { setFiltroTexto(e.target.value); paginacion.resetear(); }}
               placeholder="Buscar por provincia, localidad o dirección..."
               aria-label="Buscar propiedades por ubicación"
               className="w-full rounded-xl border border-slate-800 bg-slate-950/60 py-2 pl-10 pr-4 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50"
@@ -590,7 +599,7 @@ export default function PropiedadesPage() {
           </div>
           <select
             value={filtroTipo}
-            onChange={(e) => setFiltroTipo(e.target.value)}
+            onChange={(e) => { setFiltroTipo(e.target.value); paginacion.resetear(); }}
             aria-label="Filtrar por tipo de inmueble"
             className="rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none transition-all focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50"
           >
@@ -602,7 +611,7 @@ export default function PropiedadesPage() {
           </select>
           <select
             value={filtroEstado}
-            onChange={(e) => setFiltroEstado(e.target.value)}
+            onChange={(e) => { setFiltroEstado(e.target.value); paginacion.resetear(); }}
             aria-label="Filtrar por estado operativo"
             className="rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none transition-all focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50"
           >
@@ -628,7 +637,9 @@ export default function PropiedadesPage() {
           </p>
         )}
 
-        {cargando && <p>Cargando propiedades...</p>}
+        {cargando && (
+          <SkeletonTabla filas={6} columnas={6} etiqueta="Cargando propiedades…" />
+        )}
 
         {!cargando && error && (
           <p role="alert" className="text-sm text-rose-400">{error}</p>
@@ -657,7 +668,7 @@ export default function PropiedadesPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {propiedadesFiltradas.map((propiedad) => (
+                  {paginacion.itemsPagina.map((propiedad) => (
                     <tr key={propiedad.id} className="border-b border-slate-800/70 last:border-b-0 transition-colors hover:bg-slate-800/30">
                       <td className="px-4 py-3">
                         <p className="font-semibold text-slate-100">{formatearDireccionCompleta(propiedad)}</p>
@@ -699,7 +710,7 @@ export default function PropiedadesPage() {
             </div>
 
             <div className="space-y-2 md:hidden">
-              {propiedadesFiltradas.map((propiedad) => (
+              {paginacion.itemsPagina.map((propiedad) => (
                 <div key={propiedad.id} className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-4 shadow-lg">
                   <div className="flex items-start justify-between gap-2">
                     <div>
@@ -730,6 +741,15 @@ export default function PropiedadesPage() {
                 </div>
               ))}
             </div>
+
+            <Paginacion
+              pagina={paginacion.pagina}
+              totalPaginas={paginacion.totalPaginas}
+              onCambiar={paginacion.irA}
+              onAnterior={paginacion.anterior}
+              onSiguiente={paginacion.siguiente}
+              etiqueta="propiedades"
+            />
           </>
         )}
       </div>

@@ -10,9 +10,13 @@ import {
 } from '../api/usuarioService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import BadgeEstado from '../components/ui/BadgeEstado.jsx';
+import SkeletonTabla from '../components/ui/SkeletonTabla.jsx';
+import Paginacion from '../components/ui/Paginacion.jsx';
 import ModalAlerta from '../components/ModalAlerta.jsx';
 import PasswordInput from '../components/PasswordInput.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
+import useDebounce from '../hooks/useDebounce.js';
+import usePaginacion from '../hooks/usePaginacion.js';
 
 const valoresIniciales = { nombre: '', email: '', username: '', password: '', rol: 'OPERADOR' };
 const PATRON_EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -87,13 +91,16 @@ export default function UsuariosPage() {
     cargarUsuarios();
   }, []);
 
-  const termino = busqueda.trim().toLowerCase();
+  const busquedaDiferida = useDebounce(busqueda, 250);
+  const termino = busquedaDiferida.trim().toLowerCase();
   const usuariosFiltrados = termino
     ? usuarios.filter((u) =>
         [u.nombre, u.username, u.email, u.rol]
           .some((campo) => String(campo ?? '').toLowerCase().includes(termino)),
       )
     : usuarios;
+
+  const paginacion = usePaginacion(usuariosFiltrados, { porPagina: 10 });
 
   const cerrarFormularioCreacion = () => {
     setMostrarFormulario(false);
@@ -371,7 +378,7 @@ export default function UsuariosPage() {
         <input
           type="search"
           value={busqueda}
-          onChange={(e) => setBusqueda(e.target.value)}
+          onChange={(e) => { setBusqueda(e.target.value); paginacion.resetear(); }}
           placeholder="Buscar por nombre, usuario, correo o rol…"
           aria-label="Buscar usuarios"
           className="w-full rounded-xl border border-slate-800 bg-slate-950/60 py-2 pl-9 pr-3 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all [color-scheme:dark] focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50"
@@ -385,7 +392,7 @@ export default function UsuariosPage() {
       )}
 
       {cargando ? (
-        <p className="text-sm text-slate-400">Cargando usuarios…</p>
+        <SkeletonTabla filas={5} columnas={7} etiqueta="Cargando usuarios…" />
       ) : (
         <>
           <div className="hidden overflow-x-auto rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md md:block">
@@ -402,7 +409,7 @@ export default function UsuariosPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/40">
-                {usuariosFiltrados.map((usuario) => (
+                {paginacion.itemsPagina.map((usuario) => (
                   <tr
                     key={usuario.id}
                     className="border-b border-slate-800/40 text-slate-200 tabular-nums transition-colors last:border-0 hover:bg-slate-800/30"
@@ -430,7 +437,7 @@ export default function UsuariosPage() {
           </div>
 
           <div className="flex flex-col gap-2 md:hidden">
-            {usuariosFiltrados.map((usuario) => (
+            {paginacion.itemsPagina.map((usuario) => (
               <article
                 key={usuario.id}
                 className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-4 shadow-lg"
@@ -455,6 +462,15 @@ export default function UsuariosPage() {
               </p>
             )}
           </div>
+
+          <Paginacion
+            pagina={paginacion.pagina}
+            totalPaginas={paginacion.totalPaginas}
+            onCambiar={paginacion.irA}
+            onAnterior={paginacion.anterior}
+            onSiguiente={paginacion.siguiente}
+            etiqueta="usuarios"
+          />
         </>
       )}
 

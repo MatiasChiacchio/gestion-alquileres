@@ -11,7 +11,11 @@ import ModalAlerta from '../components/ModalAlerta.jsx';
 import PropietarioModal, { valoresInicialesPropietario } from '../components/PropietarioModal.jsx';
 import RendicionMensualModal from '../components/RendicionMensualModal.jsx';
 import ActionMenu from '../components/ui/ActionMenu.jsx';
+import SkeletonTabla from '../components/ui/SkeletonTabla.jsx';
+import Paginacion from '../components/ui/Paginacion.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
+import useDebounce from '../hooks/useDebounce.js';
+import usePaginacion from '../hooks/usePaginacion.js';
 
 export default function PropietariosPage() {
   const { isAdmin } = useAuth();
@@ -49,14 +53,18 @@ export default function PropietariosPage() {
     cargar();
   }, []);
 
+  const busquedaDiferida = useDebounce(busqueda, 250);
+
   const filtrados = useMemo(() => {
-    const termino = busqueda.trim().toLowerCase();
+    const termino = busquedaDiferida.trim().toLowerCase();
     if (!termino) return propietarios;
     return propietarios.filter((p) =>
       [p.nombre_completo, p.dni_cuit, p.email, p.telefono, p.cbu_alias]
         .some((campo) => String(campo ?? '').toLowerCase().includes(termino)),
     );
-  }, [propietarios, busqueda]);
+  }, [propietarios, busquedaDiferida]);
+
+  const paginacion = usePaginacion(filtrados, { porPagina: 10 });
 
   const abrirCrear = () => {
     setEnEdicion(null);
@@ -145,7 +153,7 @@ export default function PropietariosPage() {
             <input
               type="text"
               value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
+              onChange={(e) => { setBusqueda(e.target.value); paginacion.resetear(); }}
               placeholder="Buscar por nombre, documento, email o teléfono..."
               aria-label="Buscar propietarios"
               className="w-full rounded-xl border border-slate-800 bg-slate-950/60 py-2 pl-10 pr-4 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50"
@@ -154,7 +162,7 @@ export default function PropietariosPage() {
           {busqueda.trim() !== '' && (
             <button
               type="button"
-              onClick={() => setBusqueda('')}
+              onClick={() => { setBusqueda(''); paginacion.resetear(); }}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80"
             >
               <X size={16} /> Limpiar
@@ -167,7 +175,14 @@ export default function PropietariosPage() {
             Mostrando {filtrados.length} de {propietarios.length} propietarios
           </p>
         )}
-        {cargando && <p>Cargando propietarios...</p>}
+        {cargando && (
+          <SkeletonTabla
+            filas={5}
+            columnas={5}
+            etiqueta="Cargando propietarios…"
+            responsive={false}
+          />
+        )}
         {!cargando && error && <p role="alert" className="text-sm text-rose-400">{error}</p>}
         {!cargando && !error && propietarios.length === 0 && <p>No hay propietarios registrados.</p>}
 
@@ -184,7 +199,7 @@ export default function PropietariosPage() {
                 </tr>
               </thead>
               <tbody>
-                {filtrados.map((p) => (
+                {paginacion.itemsPagina.map((p) => (
                   <tr key={p.id} className="border-b border-slate-800/70 last:border-b-0 transition-colors hover:bg-slate-800/30">
                     <td className="px-4 py-3">
                       <p className="font-semibold text-slate-100">{p.nombre_completo}</p>
@@ -225,6 +240,17 @@ export default function PropietariosPage() {
               </tbody>
             </table>
           </div>
+        )}
+
+        {!cargando && !error && (
+          <Paginacion
+            pagina={paginacion.pagina}
+            totalPaginas={paginacion.totalPaginas}
+            onCambiar={paginacion.irA}
+            onAnterior={paginacion.anterior}
+            onSiguiente={paginacion.siguiente}
+            etiqueta="propietarios"
+          />
         )}
       </div>
 

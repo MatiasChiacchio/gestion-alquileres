@@ -275,7 +275,7 @@ Las pruebas corren aisladas contra SQLite en memoria (`conftest.py` fija `DATABA
 | `TRANSFER_BANCO` / `TRANSFER_CBU` / `TRANSFER_ALIAS` / `TRANSFER_TITULAR` | (Opcional) Datos bancarios para transferencia en los correos | Datos de la cuenta de la inmobiliaria |
 | `MP_APP_ID` / `MP_APP_SECRET` / `MP_WEBHOOK_SECRET` / `MP_FERNET_KEY` / `BACKEND_URL` | (Opcional) Cobros automatizados por tenant: OAuth, firma de webhook, cifrado de tokens y URL pública del webhook | Ver `app/config.py` |
 
-Constantes de aplicación (no son variables de entorno): `MAX_CONTENT_LENGTH = 10 MB` y `SQLALCHEMY_ENGINE_OPTIONS = {pool_pre_ping: True, pool_recycle: 280}` (evita `WinError 10053` por sockets cerrados).
+Constantes de aplicación (no son variables de entorno): `MAX_CONTENT_LENGTH = 10 MB` y `SQLALCHEMY_ENGINE_OPTIONS` por dialecto: siempre `pool_pre_ping: True` y `pool_recycle: 300` (evita `WinError 10053` por sockets cerrados); solo en MySQL/TiDB se agregan `pool_size = hilos + 1` y `max_overflow = hilos * 2` (default `WAITRESS_THREADS=4` → `5`/`8`). SQLite (pruebas) usa `SingletonThreadPool`, que rechaza `max_overflow`: por eso las opciones de tamaño son condicionales.
 
 ### 6.2. Frontend (`frontend/.env`)
 
@@ -292,6 +292,37 @@ Constantes de aplicación (no son variables de entorno): `MAX_CONTENT_LENGTH = 1
 - **Salud y *cold start*:** `GET /api/health` está exento de límite, no requiere autenticación y responde `200`/`503`. Un cron externo de pings periódicos a esa ruta mantiene tibio el Web Service en Render.
 - **Logs de seguridad:** `backend/logs/security.log` rotativo (5 MB × 5) con intentos fallidos de login y respuestas `403`/`429` con IP y ruta sanitizadas.
 - **Borrados e integridad:** inquilinos con cascada limitada a contratos inactivos sin pagos (libera cada propiedad a `disponible`); contratos solo no activos sin pagos; pagos se anulan (revocan su recibo público). Todo lo denegado por integridad responde `409` y exige rol `ADMIN` en la UI de Historial.
+
+### 7.1. CDN, caché y cabeceras (frontend)
+
+`frontend/vercel.json` declara la política de caché y los headers de seguridad del sitio servido por Vercel:
+
+| Ruta | `Cache-Control` | Motivo |
+|------|-----------------|--------|
+| `/assets/*` | `public, max-age=31536000, immutable` | Vite emite nombres con hash de contenido: cambiar un archivo cambia su URL, así que la copia cacheada nunca queda obsoleta. |
+| `/logo.png`, `/logo.webp` | `public, max-age=604800, stale-while-revalidate=86400` | Nombre estable (favicon y `<picture>`): una semana de caché con refresco en segundo plano. |
+| `/index.html` | `public, max-age=0, must-revalidate` | Es el único archivo sin hash: debe revalidarse para que un deploy nuevo apunte a los assets nuevos. |
+| Todas | Headers de seguridad (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Strict-Transport-Security`, `Permissions-Policy`) | Mismos valores que ya envía Flask (`app/__init__.py`), para no depender de un solo borde. |
+
+**Cloudflare (opcional, delante de Vercel):** habilitar el *proxy naranja* sobre un dominio propio suma una segunda capa de caché de estáticos. Reglas a respetar:
+
+1. *Cache Rules*: cachear solo `/assets/*` y `/logo.*` (Bypass para `/` y `/index.html`), replicando la tabla anterior.
+2. `Caching → Tiered Cache` activado; `Rocket Loader` **desactivado** (reordena la carga de los módulos ES de Vite).
+3. Si además se proxifica el backend de Render, subir el *timeout* de origen (>100 s): el *cold start* del Web Service lo supera, y el cron externo de pings a `GET /api/health` (§7) es lo que lo mantiene tibio.
+
+### 7.2. Balanceador de carga y proxy inverso (referencia)
+
+En producción el backend corre como un único Web Service de Render con Waitress, sin balanceador propio que configurar. Para desplegarlo en un VPS (o delante de varias instancias Waitress) el repositorio incluye `deploy/nginx.example.conf` como referencia lista para adaptar:
+
+| Punto | Qué resuelve |
+|-------|--------------|
+| `upstream` con `least_conn` + `keepalive 32` | Reparte por conexiones activas y reutiliza sockets contra Waitress; sin `keepalive` el proxy abre una conexión por request y agota el pool de TiDB. |
+| `X-Forwarded-Proto` / `X-Forwarded-Host` | Sin ellas Flask cree que sirve por `http` y arma enlaces `http://` en los recibos públicos (el token viaja en la query). |
+| `client_max_body_size 10m` | Igual que `MAX_CONTENT_LENGTH`: cambiar solo uno mueve el punto donde falla la carga de adjuntos. |
+| `gzip` en el proxy | No recomprime lo que ya sale comprimido de `flask-compress` (Nginx respeta `Content-Encoding`); cubre estáticos y respuestas propias de Nginx. |
+| `proxy_read_timeout 60s`, `location = /api/health` sin `access_log` | Evita `502` en la generación de PDF y el ruido del cron de pings. |
+
+La relación entre instancias y conexiones a base está al pie del archivo: `pool_size = hilos + 1` y `max_overflow = hilos * 2` **por proceso**, así que el techo total es `instancias × (pool_size + max_overflow)`.
 
 ---
 

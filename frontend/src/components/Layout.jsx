@@ -52,11 +52,16 @@ export default function Layout() {
     <>
       <div className="mb-6 flex items-center gap-2.5">
         <Link to="/" onClick={alNavegar} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60" aria-label="RentaSimple - Ir al inicio">
-          <img
-            src="/logo.png"
-            alt="Logotipo de RentaSimple"
-            className="h-8 w-8 flex-shrink-0 rounded-lg object-contain"
-          />
+          <picture className="shrink-0">
+            <source srcSet="/logo.webp" type="image/webp" />
+            <img
+              src="/logo.png"
+              alt="Logotipo de RentaSimple"
+              width={256}
+              height={256}
+              className="h-8 w-8 flex-shrink-0 rounded-lg object-contain"
+            />
+          </picture>
           <div className="min-w-0 flex-1">
             <p className="m-0 text-sm font-semibold tracking-tight text-slate-100">RentaSimple</p>
             <p className="text-xs text-slate-500">Gestión inmobiliaria</p>
@@ -150,11 +155,16 @@ export default function Layout() {
           </button>
           <span className="flex items-center gap-2">
             <Link to="/" aria-label="RentaSimple - Ir al inicio" className="flex items-center gap-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60">
-              <img
-                src="/logo.png"
-                alt="Logotipo de RentaSimple"
-                className="h-8 w-8 rounded-lg object-contain"
-              />
+              <picture className="shrink-0">
+                <source srcSet="/logo.webp" type="image/webp" />
+                <img
+                  src="/logo.png"
+                  alt="Logotipo de RentaSimple"
+                  width={256}
+                  height={256}
+                  className="h-8 w-8 rounded-lg object-contain"
+                />
+              </picture>
               <span className="text-sm font-semibold tracking-tight text-slate-100">RentaSimple</span>
             </Link>
           </span>

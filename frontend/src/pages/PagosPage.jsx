@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { CalendarDays, Calculator, History, Search, X } from 'lucide-react';
 import { getContratos, getDeposito, getEstadoSaldo } from '../api/contratoService';
@@ -12,7 +12,11 @@ import ModalEditarPago from '../components/ModalEditarPago.jsx';
 import ModalRecordatorioPago from '../components/ModalRecordatorioPago.jsx';
 import TablaCobrosPendientes from '../components/TablaCobrosPendientes.jsx';
 import TablaPagos from '../components/TablaPagos.jsx';
+import SkeletonTabla from '../components/ui/SkeletonTabla.jsx';
+import Paginacion from '../components/ui/Paginacion.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
+import useDebounce from '../hooks/useDebounce.js';
+import usePaginacion from '../hooks/usePaginacion.js';
 import {
   PATRON_PERIODO,
   calcularEstadoPagos,
@@ -87,6 +91,8 @@ export default function PagosPage() {
   const [cargandoDeposito, setCargandoDeposito] = useState(false);
   const [busquedaPago, setBusquedaPago] = useState('');
   const [filtroEstadoPago, setFiltroEstadoPago] = useState('todos');
+  // Textos diferidos: los filtros en memoria no se recalculan por pulsación.
+  const busquedaPagoDiferida = useDebounce(busquedaPago, 250);
   // Vista operativa del mes en curso (filtrado en el servidor).
   const [periodoActual] = useState(periodoMesCorriente);
   // Bandeja de cobranzas: pendientes (proactivos) vs cobrados (recibos emitidos).
@@ -96,6 +102,7 @@ export default function PagosPage() {
   const [errorPendientes, setErrorPendientes] = useState(null);
   const [busquedaPendiente, setBusquedaPendiente] = useState('');
   const [filtroEstadoCobro, setFiltroEstadoCobro] = useState('todos');
+  const busquedaPendienteDiferida = useDebounce(busquedaPendiente, 250);
   // Recordatorio seleccionado: abre el modal con correo + enlace MP.
   const [recordatorio, setRecordatorio] = useState(null);
   // Aviso perezoso: el retorno de OAuth (MpCallbackPage) navega aquí con
@@ -148,7 +155,10 @@ export default function PagosPage() {
   // que cada respuesta solo se aplique si el formulario sigue pidiendo la
   // misma combinación (anti-carreras). Sin refs: cada respuesta se etiqueta
   // con su clave y las tardías se descartan.
-  const consultarSaldo = (contratoId, periodo, fecha) => {
+  // `useCallback` con deps vacías: solo usa setters de estado y helpers de
+  // módulo. Necesario para que las filas memoizadas de TablaCobrosPendientes
+  // no se re-rendericen por identidad de callback.
+  const consultarSaldo = useCallback((contratoId, periodo, fecha) => {
     const per = String(periodo ?? '').trim();
     const dia = String(fecha ?? '').trim();
     if (!contratoId || !PATRON_PERIODO.test(per)) {
@@ -180,7 +190,7 @@ export default function PagosPage() {
       .finally(() => {
         setCargandoSaldo(false);
       });
-  };
+  }, []);
 
   const claveSaldoFormulario = `${formulario.contrato_id}|${String(formulario.periodo ?? '').trim()}|${String(formulario.fecha_pago ?? '').trim()}`;
   const saldoVisible = estadoSaldo && estadoSaldo._clave === claveSaldoFormulario ? estadoSaldo : null;
@@ -199,7 +209,7 @@ export default function PagosPage() {
 
   // Saldo de la garantía del contrato elegido: precarga el monto con el
   // saldo pendiente de depósito (sin pisar lo que el usuario editó).
-  const consultarDeposito = (contratoId) => {
+  const consultarDeposito = useCallback((contratoId) => {
     if (!contratoId) {
       setEstadoDeposito(null);
       setCargandoDeposito(false);
@@ -226,7 +236,7 @@ export default function PagosPage() {
       .finally(() => {
         setCargandoDeposito(false);
       });
-  };
+  }, []);
   // Desglose de liquidación sobre saldo insoluto (claves nuevas con
   // fallback a las históricas por si el backend no las trae). Incluye
   // canon vs expensas (proporcionales si es el mes de alta) para que el
@@ -250,10 +260,24 @@ export default function PagosPage() {
     expensas: Number(desglose.montoExpensas) || 0,
   } : null;
 
-  const contratoPorId = Object.fromEntries(contratos.filter(Boolean).map((c) => [c.id, c]));
-  const inquilinoPorId = Object.fromEntries(inquilinos.filter(Boolean).map((i) => [i.id, i]));
-  const propiedadPorId = Object.fromEntries(propiedades.filter(Boolean).map((p) => [p.id, p]));
-  const mapas = { contratoPorId, inquilinoPorId, propiedadPorId };
+  // Mapas de relaciones memoizados: son props de filas `memo` (TablaPagos /
+  // TablaCobrosPendientes) y deben conservar identidad entre renders.
+  const contratoPorId = useMemo(
+    () => Object.fromEntries(contratos.filter(Boolean).map((c) => [c.id, c])),
+    [contratos],
+  );
+  const inquilinoPorId = useMemo(
+    () => Object.fromEntries(inquilinos.filter(Boolean).map((i) => [i.id, i])),
+    [inquilinos],
+  );
+  const propiedadPorId = useMemo(
+    () => Object.fromEntries(propiedades.filter(Boolean).map((p) => [p.id, p])),
+    [propiedades],
+  );
+  const mapas = useMemo(
+    () => ({ contratoPorId, inquilinoPorId, propiedadPorId }),
+    [contratoPorId, inquilinoPorId, propiedadPorId],
+  );
   // Expensas del contrato elegido (para anticipar el total antes de la
   // cotización RF05). El monto precargado ya incluye expensas porque el
   // backend liquida canon + expensas (+ mora si se tilda).
@@ -268,14 +292,16 @@ export default function PagosPage() {
   );
 
   const pagosFiltrados = useMemo(() => {
-    const porTexto = filtrarPagosPorTexto(pagos, busquedaPago, mapas, false);
+    const porTexto = filtrarPagosPorTexto(pagos, busquedaPagoDiferida, mapas, false);
     if (filtroEstadoPago === 'todos') return porTexto;
     return porTexto.filter((pago) => {
       const saldado = esPeriodoSaldado(estadoPagoPorId, pago.id);
       return filtroEstadoPago === 'total' ? saldado : !saldado;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pagos, contratos, inquilinos, propiedades, busquedaPago, filtroEstadoPago, estadoPagoPorId]);
+  }, [pagos, contratos, inquilinos, propiedades, busquedaPagoDiferida, filtroEstadoPago, estadoPagoPorId]);
+
+  const paginacionPagos = usePaginacion(pagosFiltrados, { porPagina: 10 });
 
   const filtrosPagosActivos =
     busquedaPago.trim() !== '' || filtroEstadoPago !== 'todos';
@@ -283,12 +309,13 @@ export default function PagosPage() {
   const limpiarFiltrosPagos = () => {
     setBusquedaPago('');
     setFiltroEstadoPago('todos');
+    paginacionPagos.resetear();
   };
 
   // Búsqueda local sobre la bandeja de pendientes (nombre, teléfono, dirección
   // o concepto) encadenada con el filtro por estado de mora. Todo en memoria.
   const pendientesFiltrados = useMemo(() => {
-    const termino = busquedaPendiente.trim().toLowerCase();
+    const termino = busquedaPendienteDiferida.trim().toLowerCase();
     return (pendientes ?? []).filter((item) => {
       if (!item) return false;
       const cumpleTexto = !termino || [item?.inquilino_nombre, item?.inquilino_telefono, item?.propiedad_direccion, String(item?.contrato_id ?? ''), conceptoLegible(item?.concepto)]
@@ -297,7 +324,9 @@ export default function PagosPage() {
       if (filtroEstadoCobro === 'en_mora') return cumpleTexto && estaEnMoraCobro(item);
       return cumpleTexto;
     });
-  }, [pendientes, busquedaPendiente, filtroEstadoCobro]);
+  }, [pendientes, busquedaPendienteDiferida, filtroEstadoCobro]);
+
+  const paginacionPendientes = usePaginacion(pendientesFiltrados, { porPagina: 10 });
 
   const conteoMoraCobros = useMemo(() => {
     const listaSegura = (pendientes ?? []).filter(Boolean);
@@ -311,6 +340,7 @@ export default function PagosPage() {
   const limpiarFiltrosCobros = () => {
     setBusquedaPendiente('');
     setFiltroEstadoCobro('todos');
+    paginacionPendientes.resetear();
   };
 
   const actualizarCampo = (campo) => (evento) => {
@@ -412,7 +442,7 @@ export default function PagosPage() {
   // el recibo de depósito en garantía.
   // El scroll se resuelve en un efecto post-commit (no window.scrollTo):
   // el contenedor con scroll es el <main> del Layout.
-  const iniciarCobro = (item) => {
+  const iniciarCobro = useCallback((item) => {
     if (!item || item.contrato_id === null || item.contrato_id === undefined) return;
     const esDepositoFila = esDeposito(item);
     const fechaCobro = fechaHoy();
@@ -436,7 +466,7 @@ export default function PagosPage() {
     else consultarSaldo(item.contrato_id, periodoCobro, fechaCobro);
     setMostrarFormulario(true);
     setPulsoScrollCobro((n) => n + 1);
-  };
+  }, [consultarDeposito, consultarSaldo, periodoActual]);
 
   // Lleva el formulario a la vista en cada "Cobrar", esté o no abierto.
   // scrollIntoView atraviesa todos los ancestros con scroll (<main>).
@@ -454,11 +484,13 @@ export default function PagosPage() {
   // Acción "Recordar": abre el modal con las dos vías (correo con link
   // online si hay vinculación, o enlace directo para copiar). El envío
   // real vive en el modal; aquí solo se refleja el aviso en la bandeja.
-  const abrirRecordatorio = (item) => {
+  // Los setters se declaran como deps: el React Compiler los infiere y exige
+  // que la lista manual coincida (si no, descarta la memoización del archivo).
+  const abrirRecordatorio = useCallback((item) => {
     if (!item?.contrato_id) return;
     setAvisoCobro(null);
     setRecordatorio(item);
-  };
+  }, [setAvisoCobro, setRecordatorio]);
 
   const alCorreoEnviado = (mensaje) => {
     setAvisoCobro({ tipo: 'exito', mensaje });
@@ -886,7 +918,13 @@ export default function PagosPage() {
 
         {vista === 'pendientes' && (
           <>
-            {cargandoPendientes && <p>Cargando cobros pendientes...</p>}
+            {cargandoPendientes && (
+              <SkeletonTabla
+                filas={6}
+                columnas={7}
+                etiqueta="Cargando cobros pendientes…"
+              />
+            )}
             {!cargandoPendientes && errorPendientes && (
               <p role="alert" className="text-sm text-rose-400">{errorPendientes}</p>
             )}
@@ -918,7 +956,7 @@ export default function PagosPage() {
                     <input
                       type="text"
                       value={busquedaPendiente}
-                      onChange={(e) => setBusquedaPendiente(e.target.value)}
+                      onChange={(e) => { setBusquedaPendiente(e.target.value); paginacionPendientes.resetear(); }}
                       placeholder="Buscar por inquilino, teléfono, dirección o concepto..."
                       aria-label="Buscar cobros pendientes"
                       className="w-full rounded-xl border border-slate-800 bg-slate-950/60 py-2 pl-10 pr-4 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50"
@@ -934,7 +972,7 @@ export default function PagosPage() {
                         key={opcion.valor}
                         type="button"
                         aria-pressed={filtroEstadoCobro === opcion.valor}
-                        onClick={() => setFiltroEstadoCobro(opcion.valor)}
+                        onClick={() => { setFiltroEstadoCobro(opcion.valor); paginacionPendientes.resetear(); }}
                         className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-all ${filtroEstadoCobro === opcion.valor ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/20' : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-100'}`}
                       >
                         {opcion.punto && <span aria-hidden="true" className={`h-2 w-2 rounded-full ${opcion.punto}`} />}
@@ -982,11 +1020,21 @@ export default function PagosPage() {
                   </div>
                 ) : (
                   <TablaCobrosPendientes
-                    lista={pendientesFiltrados}
+                    lista={paginacionPendientes.itemsPagina}
                     onCobrar={iniciarCobro}
                     onRecordatorio={abrirRecordatorio}
                   />
                 )}
+
+                <Paginacion
+                  pagina={paginacionPendientes.pagina}
+                  totalPaginas={paginacionPendientes.totalPaginas}
+                  onCambiar={paginacionPendientes.irA}
+                  onAnterior={paginacionPendientes.anterior}
+                  onSiguiente={paginacionPendientes.siguiente}
+                  etiqueta="cobros pendientes"
+                />
+
                 {recordatorio && (
                   <ModalRecordatorioPago
                     item={recordatorio}
@@ -1001,7 +1049,9 @@ export default function PagosPage() {
         )}
         {vista === 'cobrados' && (
           <>
-            {cargando && <p>Cargando pagos...</p>}
+            {cargando && (
+              <SkeletonTabla filas={6} columnas={9} etiqueta="Cargando pagos…" />
+            )}
 
             {!cargando && error && (
               <p role="alert" className="text-sm text-rose-400">{error}</p>
@@ -1015,7 +1065,7 @@ export default function PagosPage() {
                     <input
                       type="text"
                       value={busquedaPago}
-                      onChange={(e) => setBusquedaPago(e.target.value)}
+                      onChange={(e) => { setBusquedaPago(e.target.value); paginacionPagos.resetear(); }}
                       placeholder="Buscar por inquilino, DNI, dirección o #recibo..."
                       aria-label="Buscar pagos"
                       className="w-full rounded-xl border border-slate-800 bg-slate-950/60 py-2 pl-10 pr-4 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50"
@@ -1023,7 +1073,7 @@ export default function PagosPage() {
                   </div>
                   <select
                     value={filtroEstadoPago}
-                    onChange={(e) => setFiltroEstadoPago(e.target.value)}
+                    onChange={(e) => { setFiltroEstadoPago(e.target.value); paginacionPagos.resetear(); }}
                     aria-label="Filtrar por estado financiero"
                     className="rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none transition-all focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50"
                   >
@@ -1050,7 +1100,7 @@ export default function PagosPage() {
                   <p>{filtrosPagosActivos ? 'No se encontraron pagos con los filtros aplicados.' : `No hay recibos emitidos en ${periodoLegible(periodoActual)}.`}</p>
                 ) : (
                   <TablaPagos
-                    lista={pagosFiltrados}
+                    lista={paginacionPagos.itemsPagina}
                     contratoPorId={contratoPorId}
                     inquilinoPorId={inquilinoPorId}
                     propiedadPorId={propiedadPorId}
@@ -1062,6 +1112,15 @@ export default function PagosPage() {
                     onEliminar={setPagoAEliminar}
                   />
                 )}
+
+                <Paginacion
+                  pagina={paginacionPagos.pagina}
+                  totalPaginas={paginacionPagos.totalPaginas}
+                  onCambiar={paginacionPagos.irA}
+                  onAnterior={paginacionPagos.anterior}
+                  onSiguiente={paginacionPagos.siguiente}
+                  etiqueta="recibos"
+                />
               </>
             )}
           </>

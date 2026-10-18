@@ -78,11 +78,16 @@ export default function LoginPage() {
               Acceso corporativo seguro
             </span>
             <div className="mt-6 flex items-center gap-3.5">
-              <img
-                src="/logo.png"
-                alt="Logotipo de RentaSimple"
-                className="h-14 w-14 object-contain"
-              />
+              <picture className="shrink-0">
+                <source srcSet="/logo.webp" type="image/webp" />
+                <img
+                  src="/logo.png"
+                  alt="Logotipo de RentaSimple"
+                  width={256}
+                  height={256}
+                  className="h-14 w-14 object-contain"
+                />
+              </picture>
               <div>
                 <h1 className="text-2xl font-bold tracking-tight text-white">
                   RentaSimple
@@ -124,11 +129,16 @@ export default function LoginPage() {
           >
             {/* Cabecera de marca del formulario */}
             <div className="mb-6 flex flex-col items-center gap-3 text-center">
-              <img
-                src="/logo.png"
-                alt="Logotipo de RentaSimple"
-                className="h-16 w-16 object-contain"
-              />
+              <picture className="shrink-0">
+                <source srcSet="/logo.webp" type="image/webp" />
+                <img
+                  src="/logo.png"
+                  alt="Logotipo de RentaSimple"
+                  width={256}
+                  height={256}
+                  className="h-16 w-16 object-contain"
+                />
+              </picture>
               <div>
                 <p className="text-2xl font-bold text-white">
                   RentaSimple

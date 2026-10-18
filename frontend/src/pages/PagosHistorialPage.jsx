@@ -10,7 +10,11 @@ import ModalAlerta from '../components/ModalAlerta.jsx';
 import ModalComprobante from '../components/ModalComprobante.jsx';
 import ModalEditarPago from '../components/ModalEditarPago.jsx';
 import TablaPagos from '../components/TablaPagos.jsx';
+import SkeletonTabla from '../components/ui/SkeletonTabla.jsx';
+import Paginacion from '../components/ui/Paginacion.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
+import useDebounce from '../hooks/useDebounce.js';
+import usePaginacion from '../hooks/usePaginacion.js';
 import {
   calcularEstadoPagos,
   esPeriodoSaldado,
@@ -32,6 +36,8 @@ export default function PagosHistorialPage() {
   const [mes, setMes] = useState('');
   const [filtroEstado, setFiltroEstado] = useState('todos');
   const [busqueda, setBusqueda] = useState('');
+  // El texto se difiere: el filtro no se recalcula en cada pulsación.
+  const busquedaDiferida = useDebounce(busqueda, 250);
 
   const [comprobante, setComprobante] = useState(null);
   const [pagoEnEdicion, setPagoEnEdicion] = useState(null);
@@ -67,10 +73,24 @@ export default function PagosHistorialPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mes]);
 
-  const contratoPorId = Object.fromEntries(contratos.filter(Boolean).map((c) => [c.id, c]));
-  const inquilinoPorId = Object.fromEntries(inquilinos.filter(Boolean).map((i) => [i.id, i]));
-  const propiedadPorId = Object.fromEntries(propiedades.filter(Boolean).map((p) => [p.id, p]));
-  const mapas = { contratoPorId, inquilinoPorId, propiedadPorId };
+  // Mapas de relaciones memoizados: son props de filas `memo` (TablaPagos) y
+  // deben conservar identidad entre renders.
+  const contratoPorId = useMemo(
+    () => Object.fromEntries(contratos.filter(Boolean).map((c) => [c.id, c])),
+    [contratos],
+  );
+  const inquilinoPorId = useMemo(
+    () => Object.fromEntries(inquilinos.filter(Boolean).map((i) => [i.id, i])),
+    [inquilinos],
+  );
+  const propiedadPorId = useMemo(
+    () => Object.fromEntries(propiedades.filter(Boolean).map((p) => [p.id, p])),
+    [propiedades],
+  );
+  const mapas = useMemo(
+    () => ({ contratoPorId, inquilinoPorId, propiedadPorId }),
+    [contratoPorId, inquilinoPorId, propiedadPorId],
+  );
 
   const estadoPagoPorId = useMemo(
     () => calcularEstadoPagos(pagos, contratos, propiedades),
@@ -78,7 +98,7 @@ export default function PagosHistorialPage() {
   );
 
   const pagosFiltrados = useMemo(() => {
-    const porTexto = filtrarPagosPorTexto(pagos, busqueda, mapas, true);
+    const porTexto = filtrarPagosPorTexto(pagos, busquedaDiferida, mapas, true);
     if (filtroEstado === 'todos') return porTexto;
     return porTexto.filter((pago) => {
       if (!pago) return false;
@@ -86,7 +106,9 @@ export default function PagosHistorialPage() {
       return filtroEstado === 'total' ? saldado : !saldado;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pagos, busqueda, filtroEstado, estadoPagoPorId, contratos, inquilinos, propiedades]);
+  }, [pagos, busquedaDiferida, filtroEstado, estadoPagoPorId, contratos, inquilinos, propiedades]);
+
+  const paginacion = usePaginacion(pagosFiltrados, { porPagina: 10 });
 
   const totalSeleccion = useMemo(
     () => pagosFiltrados.reduce((acum, pago) => acum + (Number(pago?.monto) || 0), 0),
@@ -170,7 +192,7 @@ export default function PagosHistorialPage() {
           <input
             type="text"
             value={busqueda}
-            onChange={(e) => setBusqueda(e.target.value)}
+            onChange={(e) => { setBusqueda(e.target.value); paginacion.resetear(); }}
             placeholder="Buscar en el historial..."
             aria-label="Buscar en el historial"
             className="w-full rounded-xl border border-slate-800 bg-slate-950/60 py-2 pl-10 pr-4 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50"
@@ -179,7 +201,9 @@ export default function PagosHistorialPage() {
       </div>
 
       <div className="mt-4">
-        {cargando && <p>Cargando historial...</p>}
+        {cargando && (
+          <SkeletonTabla filas={8} columnas={9} etiqueta="Cargando historial de pagos…" />
+        )}
         {!cargando && error && (
           <p role="alert" className="text-sm text-rose-400">{error}</p>
         )}
@@ -194,7 +218,7 @@ export default function PagosHistorialPage() {
               <p className="text-sm text-slate-500">Sin pagos para los filtros seleccionados.</p>
             ) : (
               <TablaPagos
-                lista={pagosFiltrados}
+                lista={paginacion.itemsPagina}
                 contratoPorId={contratoPorId}
                 inquilinoPorId={inquilinoPorId}
                 propiedadPorId={propiedadPorId}
@@ -206,6 +230,15 @@ export default function PagosHistorialPage() {
                 onEliminar={setPagoAEliminar}
               />
             )}
+
+            <Paginacion
+              pagina={paginacion.pagina}
+              totalPaginas={paginacion.totalPaginas}
+              onCambiar={paginacion.irA}
+              onAnterior={paginacion.anterior}
+              onSiguiente={paginacion.siguiente}
+              etiqueta="pagos"
+            />
           </>
         )}
       </div>
