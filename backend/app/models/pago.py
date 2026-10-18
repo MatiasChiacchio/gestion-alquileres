@@ -11,7 +11,19 @@ class Pago(db.Model):
     # TiDB reserva AUTO_INCREMENT en lotes de 30000 por defecto; con 1 los ids
     # son estrictamente consecutivos. Solo afecta a CREATE TABLE futuros (y se
     # ignora en SQLite); las tablas existentes se migran con el swap dedicado.
-    __table_args__ = {"mysql_auto_id_cache": "1"}
+    # Índices compuestos: el agregado de saldos filtra (contrato, período,
+    # concepto); el historial y la bandeja mensual filtran por cuenta.
+    __table_args__ = (
+        db.Index(
+            "ix_pagos_contrato_periodo_concepto",
+            "contrato_id",
+            "periodo",
+            "concepto",
+        ),
+        db.Index("ix_pagos_cuenta_fecha_pago", "cuenta_id", "fecha_pago"),
+        db.Index("ix_pagos_cuenta_concepto", "cuenta_id", "concepto"),
+        {"mysql_auto_id_cache": "1"},
+    )
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
     cuenta_id = db.Column(db.Integer, db.ForeignKey("cuentas.id"), nullable=False, index=True)

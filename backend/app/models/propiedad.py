@@ -12,7 +12,13 @@ class Propiedad(db.Model):
     # TiDB reserva AUTO_INCREMENT en lotes de 30000 por defecto; con 1 los ids
     # son estrictamente consecutivos. Solo afecta a CREATE TABLE futuros (y se
     # ignora en SQLite); las tablas existentes se migran con el swap dedicado.
-    __table_args__ = {"mysql_auto_id_cache": "1"}
+    # Índices compuestos para los filtros más frecuentes (tenant + estado /
+    # beneficiario): evitan escaneos al listar y rendir por cuenta.
+    __table_args__ = (
+        db.Index("ix_propiedades_cuenta_estado", "cuenta_id", "estado"),
+        db.Index("ix_propiedades_cuenta_propietario", "cuenta_id", "propietario_id"),
+        {"mysql_auto_id_cache": "1"},
+    )
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
     cuenta_id = db.Column(db.Integer, db.ForeignKey("cuentas.id"), nullable=False, index=True)

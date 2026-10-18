@@ -8,13 +8,14 @@ from flask_sqlalchemy import SQLAlchemy
 from flask_cors import CORS
 from sqlalchemy import text
 from app.config import Config
-from app.extensions import limiter, migrate, security_logger
+from app.extensions import compress, limiter, migrate, security_logger
 from app.middlewares import registrar_manejadores_errores
 from app.utils.observabilidad import (
     FORMATO_OBSERVABILIDAD,
     FormatoObservabilidad,
     registrar_observabilidad,
 )
+from app.utils import cache_ttl
 from app.utils.sanitizacion import texto_seguro_log
 
 db = SQLAlchemy()
@@ -82,6 +83,10 @@ def create_app(config_class=Config):
 
     db.init_app(app)
     limiter.init_app(app)
+    # Compresión brotli/gzip de respuestas JSON (ver COMPRESS_* en Config).
+    compress.init_app(app)
+    # Invalida la caché TTL ante cualquier commit (una vez por proceso).
+    cache_ttl.registrar_invalidacion_por_sesion()
     # compare_type detecta futuros cambios de tipo de columna en autogenerate.
     migrate.init_app(app, db, compare_type=True)
     _configurar_logs_seguridad()

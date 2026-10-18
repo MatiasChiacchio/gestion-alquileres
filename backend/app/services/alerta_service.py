@@ -2,14 +2,17 @@
 from datetime import date, timedelta
 from decimal import Decimal
 
+from sqlalchemy.orm import joinedload
+
 from app.models.contrato import Contrato
 from app.services.pago_service import (
     _canon_pactado_periodo,
     _interes_mora,
-    _total_abonado_periodo,
-    _total_deposito_cobrado,
+    _sumas_alquiler_por_contrato,
+    _sumas_deposito_por_contrato,
     calcular_mora,
 )
+from app.utils import cache_ttl
 
 DIAS_AVISO_CONTRATO = 60
 DIAS_AVISO_PAGO = 5
@@ -44,18 +47,33 @@ def obtener_alertas(cuenta_id: int | None = None) -> dict:
     """
     if cuenta_id is None:
         raise ValueError("Cuenta de sesión no resuelta.")
+    # Panel de solo lectura sobre toda la cartera: se cachea el resultado ya
+    # serializado (TTL corto, invalidado en cada commit).
+    clave_cache = ("alertas", int(cuenta_id))
+    memo = cache_ttl.obtener(clave_cache)
+    if memo is not None:
+        return memo
     hoy = date.today()
     periodo_actual = hoy.strftime("%Y-%m")
     # Piso de la ventana de histórico: los contratos finalizados con fecha de
     # fin anterior a este límite ya no alertan (terminaron hace demasiado).
     limite_historico_finalizado = hoy - timedelta(days=DIAS_HISTORICO_FINALIZADO)
 
-    consulta_base = Contrato.query.filter_by(estado="activo", cuenta_id=int(cuenta_id))
+    # Una única carga de la cartera activa con relaciones precargadas:
+    # los tres bloques (contratos, saldos y depósitos) reutilizan la misma
+    # lista en memoria en lugar de repetir el SELECT (antes: 3 consultas +
+    # un SELECT de inquilino/propiedad y dos agregados por contrato).
+    activos = (
+        Contrato.query.filter_by(estado="activo", cuenta_id=int(cuenta_id))
+        .options(joinedload(Contrato.inquilino), joinedload(Contrato.propiedad))
+        .all()
+    )
+    ids_activos = [contrato.id for contrato in activos]
+    sumas_alquiler = _sumas_alquiler_por_contrato(ids_activos, periodo_actual)
+    sumas_deposito = _sumas_deposito_por_contrato(ids_activos)
 
     contratos = []
-    for contrato in (
-        consulta_base.order_by(Contrato.fecha_fin.asc()).all()
-    ):
+    for contrato in sorted(activos, key=lambda c: c.fecha_fin):
         dias_restantes = (contrato.fecha_fin - hoy).days
         if dias_restantes < 0:
             # Finalizado sin renovar: solo alerta si su fecha de fin cae
@@ -80,10 +98,9 @@ def obtener_alertas(cuenta_id: int | None = None) -> dict:
         })
 
     pagos = []
-    consulta_pagos = Contrato.query.filter_by(estado="activo", cuenta_id=int(cuenta_id))
-    for contrato in consulta_pagos.all():
+    for contrato in activos:
         canon = _canon_pactado_periodo(contrato, periodo_actual)
-        abonado = _total_abonado_periodo(contrato.id, periodo_actual)
+        abonado = sumas_alquiler.get(contrato.id, Decimal("0.00"))
         saldo = canon - abonado
         if saldo <= Decimal("0.00"):
             continue
@@ -114,8 +131,7 @@ def obtener_alertas(cuenta_id: int | None = None) -> dict:
     # monto pactado mayor a cero y saldo remanente (cobrado parcial o nulo).
     # Los estados terminales (DEVUELTO/RETENIDO) ya salieron de custodia.
     depositos_pendientes = []
-    consulta_depositos = Contrato.query.filter_by(estado="activo", cuenta_id=int(cuenta_id))
-    for contrato in consulta_depositos.order_by(Contrato.fecha_inicio.asc()).all():
+    for contrato in sorted(activos, key=lambda c: c.fecha_inicio):
         if getattr(contrato, "deposito_estado", None) in ("DEVUELTO", "RETENIDO"):
             continue
         bruto = getattr(contrato, "deposito_monto", None)
@@ -124,7 +140,7 @@ def obtener_alertas(cuenta_id: int | None = None) -> dict:
         exigible = Decimal(str(bruto))
         if exigible <= Decimal("0.00"):
             continue
-        cobrado = _total_deposito_cobrado(contrato.id)
+        cobrado = sumas_deposito.get(contrato.id, Decimal("0.00"))
         saldo = exigible - cobrado
         if saldo <= Decimal("0.00"):
             continue
@@ -163,7 +179,7 @@ def obtener_alertas(cuenta_id: int | None = None) -> dict:
     except Exception:
         ajustes_ipc = []
 
-    return {
+    resultado = {
         "periodo": periodo_actual,
         "contratos": contratos,
         "pagos": pagos,
@@ -179,3 +195,5 @@ def obtener_alertas(cuenta_id: int | None = None) -> dict:
             ),
         },
     }
+    cache_ttl.guardar(clave_cache, resultado)
+    return resultado

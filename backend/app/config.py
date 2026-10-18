@@ -24,6 +24,48 @@ if not _secret or len(_secret) < 32:
         raise RuntimeError("SECRET_KEY no configurada o insegura. Debe contener al menos 32 caracteres.")
     _secret = secrets.token_hex(32)
 
+
+def _threads_waitress() -> int:
+    """Threads del servidor Waitress (deploy en Render).
+
+    Parametriza el tamaño del pool para no exceder el cupo de conexiones
+    de TiDB Serverless con múltiples hilos concurrentes.
+    """
+    try:
+        hilos = int(os.getenv("WAITRESS_THREADS", "4") or 4)
+    except (TypeError, ValueError):
+        hilos = 4
+    return max(hilos, 1)
+
+
+def _opciones_engine(uri: str) -> dict:
+    """Opciones del engine adaptadas al dialecto de ``uri``.
+
+    SQLite (solo tests, en memoria) usa SingletonThreadPool/StaticPool, que
+    rechazan ``pool_size`` y ``max_overflow``: pasar esas claves rompería la
+    creación del engine y, con él, toda la suite. MySQL/MariaDB local y
+    TiDB Serverless usan QueuePool y admiten el dimensionamiento completo.
+
+    ``pool_pre_ping`` y ``pool_recycle`` se mantienen en ambos casos para
+    evitar el WinError 10053 (sockets cerrados por Laragon/MariaDB) y las
+    desconexiones por inactividad de TiDB.
+    """
+    opciones = {
+        "pool_pre_ping": True,
+        "pool_recycle": 300,
+    }
+    if uri.startswith("sqlite"):
+        return opciones
+    hilos = _threads_waitress()
+    opciones.update(
+        {
+            "pool_size": hilos + 1,
+            "max_overflow": hilos * 2,
+        }
+    )
+    return opciones
+
+
 class Config:
     SECRET_KEY = _secret
     
@@ -33,11 +75,11 @@ class Config:
     )
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
-    # Evita el error WinError 10053 y reconecta sockets cerrados por Laragon/MariaDB
-    SQLALCHEMY_ENGINE_OPTIONS = {
-        "pool_pre_ping": True,
-        "pool_recycle": 280,
-    }
+    # Evita el error WinError 10053 y reconecta sockets cerrados por Laragon/MariaDB.
+    # El dimensionamiento del pool se calcula según el dialecto (ver _opciones_engine):
+    # SQLite de tests omite pool_size/max_overflow; MySQL/TiDB los ajusta a los
+    # threads de Waitress.
+    SQLALCHEMY_ENGINE_OPTIONS = _opciones_engine(SQLALCHEMY_DATABASE_URI)
 
     # Orígenes CORS permitidos para el frontend: desarrollo local y
     # producción en Vercel por defecto, más los que aporte CORS_ORIGINS
@@ -78,6 +120,30 @@ class Config:
     # Tope global de cuerpo para adjuntos (defensa en profundidad junto
     # a la validación de 10 MB en contrato_service).
     MAX_CONTENT_LENGTH = 10 * 1024 * 1024
+
+    # Compresión de respuestas (brotli/gzip) para payloads JSON grandes.
+    # PDF e imágenes quedan fuera de la lista: ya vienen comprimidos y
+    # recomprimirlos solo consumiría CPU sin reducir bytes.
+    COMPRESS_MIMETYPES = [
+        "application/json",
+        "application/javascript",
+        "text/html",
+        "text/css",
+        "text/plain",
+        "text/xml",
+    ]
+    COMPRESS_MIN_SIZE = 1024
+    COMPRESS_ALGORITHM = ["br", "gzip", "deflate"]
+
+    # Caché TTL en memoria (segundos) para agregaciones de solo lectura
+    # (alertas, bandeja de cobros). 0 la desactiva; se ignora en TESTING
+    # para que la suite nunca observe datos stale.
+    try:
+        CACHE_TTL_SEGUNDOS = max(
+            int(os.getenv("CACHE_TTL_SEGUNDOS", "30") or 0), 0
+        )
+    except (TypeError, ValueError):
+        CACHE_TTL_SEGUNDOS = 30
 
     # Correo vía API HTTP de Resend para recuperación de contraseña y
     # recordatorios (los puertos SMTP salientes están bloqueados en el

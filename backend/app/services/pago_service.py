@@ -11,10 +11,12 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import joinedload
 
 from app import db
 from app.models.contrato import Contrato
 from app.models.pago import Pago
+from app.utils import cache_ttl
 
 MEDIOS_PAGO = ("efectivo", "transferencia", "deposito", "mercadopago")
 CONCEPTOS_PAGO = ("ALQUILER", "DEPOSITO")
@@ -578,6 +580,52 @@ def _total_abonado_periodo(
     return Decimal(str(consulta.scalar() or 0))
 
 
+def _sumas_alquiler_por_contrato(contrato_ids, periodo: str) -> dict[int, Decimal]:
+    """Batch de `_total_abonado_periodo`: bases de ALQUILER por contrato.
+
+    Resuelve en una sola consulta agregada lo que antes era un SELECT por
+    contrato (N+1) al armar la bandeja de cobros o el centro de alertas.
+    Los contratos sin pagos no aparecen en el mapa; el llamante usa
+    ``dict.get(contrato_id, Decimal("0.00"))``.
+    """
+    ids = [int(c) for c in contrato_ids]
+    if not ids:
+        return {}
+    consulta = _es_alquiler(
+        db.session.query(
+            Pago.contrato_id,
+            func.coalesce(func.sum(Pago.monto - func.coalesce(Pago.interes_mora, 0)), 0),
+        ).filter(
+            Pago.contrato_id.in_(ids),
+            Pago.periodo == periodo,
+        )
+    ).group_by(Pago.contrato_id)
+    return {int(cid): Decimal(str(total or 0)) for cid, total in consulta.all()}
+
+
+def _sumas_deposito_por_contrato(contrato_ids) -> dict[int, Decimal]:
+    """Batch de `_total_deposito_cobrado`: bases de DEPOSITO por contrato.
+
+    Una sola consulta agregada para toda la cartera (antes: una por
+    contrato). Los contratos sin cobros de garantía no aparecen en el mapa.
+    """
+    ids = [int(c) for c in contrato_ids]
+    if not ids:
+        return {}
+    consulta = (
+        db.session.query(
+            Pago.contrato_id,
+            func.coalesce(func.sum(Pago.monto - func.coalesce(Pago.interes_mora, 0)), 0),
+        )
+        .filter(
+            Pago.contrato_id.in_(ids),
+            Pago.concepto == "DEPOSITO",
+        )
+        .group_by(Pago.contrato_id)
+    )
+    return {int(cid): Decimal(str(total or 0)) for cid, total in consulta.all()}
+
+
 def _validar_saldo_disponible(
     contrato: Contrato,
     periodo: str,
@@ -703,10 +751,27 @@ def listar_cobros_pendientes(periodo: str | None = None, cuenta_id: int | None =
     if cuenta_id is None:
         raise ValueError("Cuenta de sesión no resuelta.")
     periodo_normalizado = _validar_periodo(periodo) if periodo else periodo_corriente()
+    # Bandeja agregada de toda la cartera: se cachea el resultado serializado
+    # (TTL corto, invalidado en cada commit).
+    clave_cache = ("cobros", int(cuenta_id), periodo_normalizado)
+    memo = cache_ttl.obtener(clave_cache)
+    if memo is not None:
+        return memo
     hoy = date.today()
     consulta = Contrato.query.filter_by(estado="activo")
     consulta = consulta.filter_by(cuenta_id=int(cuenta_id))
-    contratos = consulta.order_by(Contrato.id.asc()).all()
+    # Carga anticipada de las relaciones usadas por fila (inquilino/propiedad)
+    # para no disparar un SELECT por contrato al serializar la bandeja.
+    contratos = (
+        consulta.order_by(Contrato.id.asc())
+        .options(joinedload(Contrato.inquilino), joinedload(Contrato.propiedad))
+        .all()
+    )
+    # Batch de agregados: una sola consulta por concepto en vez de una por
+    # contrato (evita N+1 en pandillas de cobros grandes).
+    ids_contratos = [contrato.id for contrato in contratos]
+    sumas_alquiler = _sumas_alquiler_por_contrato(ids_contratos, periodo_normalizado)
+    sumas_deposito = _sumas_deposito_por_contrato(ids_contratos)
     pendientes = []
     for contrato in contratos:
         # El contrato aún no existía en el período evaluado: no genera cobro.
@@ -740,7 +805,7 @@ def listar_cobros_pendientes(periodo: str | None = None, cuenta_id: int | None =
         # 1) Total mensual del período: canon + expensas (con mora a hoy).
         canon_base = _canon_pactado_periodo(contrato, periodo_normalizado)
         desglose = _desglose_pactado_periodo(contrato, periodo_normalizado)
-        pagos_base = _total_abonado_periodo(contrato.id, periodo_normalizado)
+        pagos_base = sumas_alquiler.get(contrato.id, Decimal("0.00"))
         saldo_pendiente = canon_base - pagos_base
         if saldo_pendiente > Decimal("0.00"):
             mora = calcular_mora(contrato, periodo_normalizado, hoy)
@@ -783,7 +848,7 @@ def listar_cobros_pendientes(periodo: str | None = None, cuenta_id: int | None =
             deposito_exigible = _monto_deposito_exigible(contrato)
         except ValueError:
             continue
-        deposito_cobrado = _total_deposito_cobrado(contrato.id)
+        deposito_cobrado = sumas_deposito.get(contrato.id, Decimal("0.00"))
         saldo_deposito = deposito_exigible - deposito_cobrado
         if saldo_deposito > Decimal("0.00"):
             pendientes.append(
@@ -804,7 +869,9 @@ def listar_cobros_pendientes(periodo: str | None = None, cuenta_id: int | None =
                     "deposito_estado": contrato.deposito_estado,
                 }
             )
-    return {"periodo": periodo_normalizado, "pendientes": pendientes}
+    resultado = {"periodo": periodo_normalizado, "pendientes": pendientes}
+    cache_ttl.guardar(clave_cache, resultado)
+    return resultado
 
 
 def obtener_pago_por_id(pago_id: int, cuenta_id: int | None = None) -> Pago:
@@ -1296,13 +1363,29 @@ def obtener_depositos_pendientes_liquidacion(
         Contrato.estado.in_(("finalizado", "rescindido"))
     )
     consulta = consulta.filter_by(cuenta_id=int(cuenta_id))
+    # Carga anticipada + batch de agregados: la lista de custodia se armaba con
+    # un SELECT de propiedad/inquilino y hasta dos agregados por contrato.
+    contratos = (
+        consulta.order_by(Contrato.fecha_fin.asc())
+        .options(joinedload(Contrato.propiedad), joinedload(Contrato.inquilino))
+        .all()
+    )
+    sumas_deposito = _sumas_deposito_por_contrato([contrato.id for contrato in contratos])
     pendientes = []
-    for contrato in consulta.order_by(Contrato.fecha_fin.asc()).all():
-        if not requiere_liquidacion_deposito(contrato):
+    for contrato in contratos:
+        # Réplica en memoria de `requiere_liquidacion_deposito` (sin queries):
+        # depósito exigible, sin estado terminal y con dinero cobrado.
+        if getattr(contrato, "deposito_estado", None) in ("DEVUELTO", "RETENIDO"):
+            continue
+        try:
+            _monto_deposito_exigible(contrato)
+        except ValueError:
+            continue
+        cobrado = sumas_deposito.get(contrato.id, Decimal("0.00"))
+        if cobrado <= Decimal("0.00"):
             continue
         propiedad = contrato.propiedad
         inquilino = contrato.inquilino
-        cobrado = _total_deposito_cobrado(contrato.id)
         pendientes.append({
             "contrato_id": contrato.id,
             "cuenta_id": contrato.cuenta_id,

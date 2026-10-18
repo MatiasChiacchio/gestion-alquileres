@@ -668,6 +668,15 @@ def contratos_con_ajuste_pendiente(cuenta_id: int | None = None, fecha_referenci
     if cuenta_id is None:
         raise ValueError("Cuenta de sesión no resuelta.")
     hoy = _normalizar_fecha_referencia(fecha_referencia)
+    # Serie de índices en memoria: chequear los meses faltantes de cada
+    # contrato no debe costar un SELECT por mes (antes: hasta 3 por contrato).
+    periodos_por_tipo: dict[str, set] = {}
+    for tipo_indice, periodo_indice in db.session.query(
+        IndiceEconomico.tipo, IndiceEconomico.periodo
+    ).all():
+        periodos_por_tipo.setdefault(
+            (tipo_indice or "").strip().upper(), set()
+        ).add(periodo_indice)
     consulta = Contrato.query.filter_by(estado="activo", cuenta_id=int(cuenta_id))
     pendientes = []
     for contrato in consulta.order_by(Contrato.id.asc()).all():
@@ -682,10 +691,11 @@ def contratos_con_ajuste_pendiente(cuenta_id: int | None = None, fecha_referenci
                 cursor["fecha_ajuste_pendiente"], "%Y-%m-%d"
             ).date()
             meses = meses_trimestre(contrato)
+            periodos_disponibles = periodos_por_tipo.get(tipo, set())
             faltantes = [
                 mes.isoformat()
                 for mes in meses
-                if obtener_indice(tipo, mes) is None
+                if mes not in periodos_disponibles
             ]
             pendientes.append({
                 "contrato_id": contrato.id,

@@ -14,6 +14,7 @@ from datetime import date
 from decimal import Decimal
 
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import joinedload
 
 from app import db
 from app.models.contrato import Contrato
@@ -313,6 +314,7 @@ def obtener_resumen_mensual_propietario(propietario_id: int, mes, anio,
                 Contrato.propiedad_id.in_(propiedad_ids),
                 Contrato.cuenta_id == cuenta,
             )
+            .options(joinedload(Contrato.inquilino), joinedload(Contrato.propiedad))
             .order_by(Contrato.id.asc())
             .all()
         )
@@ -389,11 +391,14 @@ def obtener_resumen_mensual_propietario(propietario_id: int, mes, anio,
     hoy = date.today()
     pendientes = []
     total_pendiente = Decimal("0.00")
+    # Batch de bases del período: una sola consulta en vez de un agregado
+    # por contrato activo (N+1 en carteras grandes).
+    sumas_alquiler = servicio_pagos._sumas_alquiler_por_contrato(contrato_ids, periodo)
     for contrato in contratos:
         if contrato.estado != "activo":
             continue
         pactado = servicio_pagos._canon_pactado_periodo(contrato, periodo)
-        abonado = servicio_pagos._total_abonado_periodo(contrato.id, periodo)
+        abonado = sumas_alquiler.get(contrato.id, Decimal("0.00"))
         saldo = pactado - abonado
         if saldo <= Decimal("0.00"):
             continue

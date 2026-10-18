@@ -7,6 +7,7 @@ desde aquí, nunca desde ``app`` (el factory vive en ``app/__init__.py``).
 import logging
 
 from flask import request
+from flask_compress import Compress
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_migrate import Migrate
@@ -18,6 +19,11 @@ limiter = Limiter(
     default_limits=["2000 per day", "500 per hour", "120 per minute"],
     storage_uri="memory://",
 )
+
+# Compresión de payloads (brotli/gzip) para respuestas JSON grandes.
+# MIME types y umbral se definen en Config: PDF e imágenes quedan fuera
+# porque ya vienen comprimidos.
+compress = Compress()
 
 # Migraciones versionadas (Alembic). Se inicializa en el factory con
 # migrate.init_app(app, db); expone los comandos `flask db ...`.

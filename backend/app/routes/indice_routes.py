@@ -12,6 +12,7 @@ from flask import Blueprint, jsonify, request
 
 from app.services import ajuste_service
 from app.utils.auth import jwt_required, roles_required
+from app.utils.http_cache import json_cacheable
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +33,11 @@ def listar_indices():
         indices = ajuste_service.listar_indices(
             tipo=request.args.get("tipo") or "IPC"
         )
-        return jsonify({"data": [i.to_dict() for i in indices]}), 200
+        # Serie global y de baja mutación: ETag + caché privada (por sesión)
+        # para evitar reenviar el listado completo en cada carga del panel.
+        return json_cacheable(
+            {"data": [i.to_dict() for i in indices]}, max_age=300
+        )
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
 

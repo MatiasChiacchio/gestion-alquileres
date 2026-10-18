@@ -18,6 +18,7 @@ from pathlib import Path
 import requests
 from flask import current_app, has_app_context
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import joinedload
 from werkzeug.utils import secure_filename
 
 try:
@@ -207,7 +208,14 @@ def listar_contratos(
         consulta = consulta.filter_by(propiedad_id=propiedad_id)
     if inquilino_id is not None:
         consulta = consulta.filter_by(inquilino_id=inquilino_id)
-    return consulta.order_by(Contrato.id.desc()).all()
+    # Carga anticipada de la propiedad: `Contrato.to_dict()` lee sus expensas
+    # para el desglose; sin esto se dispara un SELECT por contrato al serializar
+    # el listado (N+1).
+    return (
+        consulta.order_by(Contrato.id.desc())
+        .options(joinedload(Contrato.propiedad))
+        .all()
+    )
 
 
 def obtener_contrato_por_id(contrato_id: int, cuenta_id: int | None = None) -> Contrato:
