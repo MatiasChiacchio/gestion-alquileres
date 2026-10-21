@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Edit, MapPin, Search, Trash2, X } from 'lucide-react';
-import { createPropiedad, deletePropiedad, getPropiedades, updatePropiedad } from '../api/propiedadService';
+import { AlertTriangle, Check, Edit, MapPin, Search, Trash2, Wrench, X } from 'lucide-react';
+import {
+  createPropiedad,
+  deletePropiedad,
+  getPropiedades,
+  updateExpensasPropiedad,
+  updatePropiedad,
+} from '../api/propiedadService';
 import { getPropietarios } from '../api/propietarioService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import BadgeEstado from '../components/ui/BadgeEstado.jsx';
@@ -14,11 +20,13 @@ import usePaginacion from '../hooks/usePaginacion.js';
 import { formatCurrency } from '../utils/formatters.js';
 import {
   LONGITUD_MAX_LOCALIDAD,
+  LONGITUD_MAX_MOTIVO_MANTENIMIENTO,
   LONGITUD_MAX_NUMERO_DEPTO,
   LONGITUD_MAX_PISO,
   LONGITUD_MAX_PROVINCIA,
   LONGITUD_MAX_TORRE,
   costoTotalMensual,
+  errorMontoExpensas,
   esDepartamento,
   expensasNumericas,
   filtrarMontoPropiedad,
@@ -54,10 +62,13 @@ const validarPropiedad = (datos) => {
     if (!String(datos.numero_depto ?? '').trim()) fallos.numero_depto = 'El departamento/unidad es obligatorio.';
     else if (String(datos.numero_depto).trim().length > LONGITUD_MAX_NUMERO_DEPTO) fallos.numero_depto = `El departamento no puede superar ${LONGITUD_MAX_NUMERO_DEPTO} caracteres.`;
     if (String(datos.torre ?? '').trim().length > LONGITUD_MAX_TORRE) fallos.torre = `La torre no puede superar ${LONGITUD_MAX_TORRE} caracteres.`;
-    const expensas = String(datos.expensas ?? '').trim();
-    if (expensas !== '' && (Number.isNaN(Number(expensas)) || Number(expensas) < 0)) {
-      fallos.expensas = 'Las expensas deben ser un número mayor o igual a 0.';
-    }
+    const errorExpensas = errorMontoExpensas(datos.expensas);
+    if (errorExpensas) fallos.expensas = errorExpensas;
+  }
+  // Motivo del mantenimiento: texto opcional, acotado a la columna.
+  const motivo = String(datos.motivo_mantenimiento ?? '').trim();
+  if (motivo.length > LONGITUD_MAX_MOTIVO_MANTENIMIENTO) {
+    fallos.motivo_mantenimiento = `El motivo no puede superar ${LONGITUD_MAX_MOTIVO_MANTENIMIENTO} caracteres.`;
   }
   return fallos;
 };
@@ -83,10 +94,13 @@ export default function PropiedadesPage() {
 
   // Estado para edición en modal
   const [propiedadEnEdicion, setPropiedadEnEdicion] = useState(null);
-  const [formEdicion, setFormEdicion] = useState({ provincia: '', localidad: '', direccion: '', tipo: '', precio_base: '', estado: 'disponible', propietario_id: '', ...valoresDeptoVacios });
+  const [formEdicion, setFormEdicion] = useState({ provincia: '', localidad: '', direccion: '', tipo: '', precio_base: '', estado: 'disponible', propietario_id: '', motivo_mantenimiento: '', ...valoresDeptoVacios });
   const [guardandoEdicion, setGuardandoEdicion] = useState(false);
   const [errorEdicion, setErrorEdicion] = useState(null);
   const [erroresEdicion, setErroresEdicion] = useState({});
+  // Guardado rápido de expensas por el endpoint dedicado (feedback inline).
+  const [guardandoExpensas, setGuardandoExpensas] = useState(false);
+  const [feedbackExpensas, setFeedbackExpensas] = useState(null);
   const [eliminandoId, setEliminandoId] = useState(null);
   const [propiedadAEliminar, setPropiedadAEliminar] = useState(null);
   const [descartePendiente, setDescartePendiente] = useState(null);
@@ -138,11 +152,29 @@ export default function PropiedadesPage() {
   };
 
   // Estado operativo del inmueble: alquilada (verde pulsante, en curso),
-  // disponible (azul suave) y mantenimiento (ámbar tenue).
-  const insigniaEstadoPropiedad = (estado) => {
+  // disponible (azul suave) y mantenimiento (ámbar tenue + motivo vigente).
+  const insigniaEstadoPropiedad = (propiedad) => {
+    const estado = propiedad?.estado;
+    const motivo = String(propiedad?.motivo_mantenimiento ?? '').trim();
     if (estado === 'alquilada') return <BadgeEstado tono="verde" texto="alquilada" pulsante />;
     if (estado === 'disponible') return <BadgeEstado tono="azul" texto="disponible" />;
-    if (estado === 'mantenimiento') return <BadgeEstado tono="ambar" texto="mantenimiento" />;
+    if (estado === 'mantenimiento') {
+      return (
+        <span className="inline-flex flex-wrap items-center justify-center gap-1.5">
+          <BadgeEstado tono="ambar" texto="mantenimiento" />
+          {motivo && (
+            <span
+              title={`Motivo del mantenimiento: ${motivo}`}
+              aria-label={`Motivo del mantenimiento: ${motivo}`}
+              className="inline-flex max-w-40 items-center gap-1 truncate rounded-full border border-amber-800/60 bg-amber-950/40 px-2 py-0.5 text-[11px] font-medium text-amber-300"
+            >
+              <Wrench size={11} aria-hidden="true" className="shrink-0" />
+              <span className="truncate">{motivo}</span>
+            </span>
+          )}
+        </span>
+      );
+    }
     return <BadgeEstado tono="gris" texto={estado ?? '—'} />;
   };
 
@@ -189,6 +221,8 @@ export default function PropiedadesPage() {
   };
 
   useEffect(() => {
+    // Carga inicial al montar la vista (patrón fetch-on-mount de la pantalla).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     cargarPropiedades();
   }, []);
 
@@ -204,6 +238,14 @@ export default function PropiedadesPage() {
       return siguiente;
     });
     setErrores((previo) => {
+      // Validación en tiempo real del monto de expensas.
+      if (campo === 'expensas') {
+        const mensaje = errorMontoExpensas(valor);
+        const copia = { ...previo };
+        if (mensaje) copia.expensas = mensaje;
+        else delete copia.expensas;
+        return copia;
+      }
       if (!previo[campo]) return previo;
       const copia = { ...previo };
       delete copia[campo];
@@ -220,9 +262,28 @@ export default function PropiedadesPage() {
       if (campo === 'tipo' && !esDepartamento(valor)) {
         Object.assign(siguiente, valoresDeptoVacios);
       }
+      // Fuera de mantenimiento el motivo deja de ser vigente (regla backend).
+      if (campo === 'estado' && valor !== 'mantenimiento') {
+        siguiente.motivo_mantenimiento = '';
+      }
       return siguiente;
     });
+    // El feedback del guardado rápido de expensas ya no aplica al editar.
+    if (campo === 'expensas') setFeedbackExpensas(null);
     setErroresEdicion((previo) => {
+      // Validación en tiempo real del monto de expensas.
+      if (campo === 'expensas') {
+        const mensaje = errorMontoExpensas(valor);
+        const copia = { ...previo };
+        if (mensaje) copia.expensas = mensaje;
+        else delete copia.expensas;
+        return copia;
+      }
+      if (campo === 'estado' && valor !== 'mantenimiento') {
+        const copia = { ...previo };
+        delete copia.motivo_mantenimiento;
+        return copia;
+      }
       if (!previo[campo]) return previo;
       const copia = { ...previo };
       delete copia[campo];
@@ -260,7 +321,8 @@ export default function PropiedadesPage() {
       String(formEdicion.piso ?? '') !== String(propiedadEnEdicion.piso ?? '') ||
       String(formEdicion.numero_depto ?? '') !== String(propiedadEnEdicion.numero_depto ?? '') ||
       String(formEdicion.torre ?? '') !== String(propiedadEnEdicion.torre ?? '') ||
-      String(formEdicion.expensas ?? '') !== String(propiedadEnEdicion.expensas ?? '')
+      String(formEdicion.expensas ?? '') !== String(propiedadEnEdicion.expensas ?? '') ||
+      String(formEdicion.motivo_mantenimiento ?? '').trim() !== String(propiedadEnEdicion.motivo_mantenimiento ?? '').trim()
     : false;
 
   const solicitarCerrarCreacion = () => {
@@ -328,9 +390,12 @@ export default function PropiedadesPage() {
       numero_depto: propiedad.numero_depto ?? '',
       torre: propiedad.torre ?? '',
       expensas: propiedad.expensas ?? '',
+      motivo_mantenimiento: propiedad.motivo_mantenimiento ?? '',
     });
     setErrorEdicion(null);
     setErroresEdicion({});
+    setFeedbackExpensas(null);
+    setGuardandoExpensas(false);
   };
 
   const cerrarEdicion = () => {
@@ -339,6 +404,8 @@ export default function PropiedadesPage() {
     setErroresEdicion({});
     setGuardandoEdicion(false);
     setConfirmarGuardadoEdicion(false);
+    setGuardandoExpensas(false);
+    setFeedbackExpensas(null);
   };
 
   const manejarEnvioEdicion = (evento) => {
@@ -374,6 +441,11 @@ export default function PropiedadesPage() {
         numero_depto: esDepto ? String(formEdicion.numero_depto ?? '').trim() || null : null,
         torre: esDepto && String(formEdicion.torre ?? '').trim() ? String(formEdicion.torre).trim() : null,
         expensas: esDepto && String(formEdicion.expensas ?? '').trim() ? String(formEdicion.expensas).trim() : null,
+        // Solo vigente en mantenimiento; el backend también limpia fuera de él.
+        motivo_mantenimiento:
+          formEdicion.estado === 'mantenimiento'
+            ? String(formEdicion.motivo_mantenimiento ?? '').trim() || null
+            : null,
       });
       cerrarEdicion();
       await cargarPropiedades();
@@ -384,6 +456,42 @@ export default function PropiedadesPage() {
       setConfirmarGuardadoEdicion(false);
     } finally {
       setGuardandoEdicion(false);
+    }
+  };
+
+  // Guardado rápido de expensas con el endpoint dedicado: permite ajustar el
+  // monto habitual sin esperar al guardado completo del formulario.
+  const guardarExpensasRapido = async () => {
+    if (!propiedadEnEdicion || guardandoExpensas) return;
+    const mensaje = errorMontoExpensas(formEdicion.expensas);
+    if (mensaje) {
+      setErroresEdicion((previo) => ({ ...previo, expensas: mensaje }));
+      return;
+    }
+    try {
+      setGuardandoExpensas(true);
+      setFeedbackExpensas(null);
+      const actualizada = await updateExpensasPropiedad(
+        propiedadEnEdicion.id,
+        String(formEdicion.expensas ?? '').trim() || '0',
+      );
+      setPropiedadEnEdicion((previa) => (previa ? { ...previa, ...actualizada } : previa));
+      setFormEdicion((previa) => ({ ...previa, expensas: actualizada.expensas ?? '' }));
+      setFeedbackExpensas({
+        tipo: 'ok',
+        mensaje:
+          'Expensas actualizadas. Los cobros pendientes toman el nuevo valor; los pagos ya registrados no se modifican.',
+      });
+      await cargarPropiedades();
+    } catch (err) {
+      console.error('Error al actualizar expensas:', err);
+      const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
+      setFeedbackExpensas({
+        tipo: 'error',
+        mensaje: mensajeBackend || 'No se pudieron actualizar las expensas. Intentá de nuevo.',
+      });
+    } finally {
+      setGuardandoExpensas(false);
     }
   };
 
@@ -554,7 +662,15 @@ export default function PropiedadesPage() {
                   aria-invalid={!!errores.expensas}
                   className={claseCampoPropiedad(!!errores.expensas)}
                 />
-                {errores.expensas && <p className="mt-1 text-xs text-rose-400">{errores.expensas}</p>}
+                {errores.expensas ? (
+                  <p className="mt-1 text-xs text-rose-400">{errores.expensas}</p>
+                ) : (
+                  <p className="mt-1 text-xs text-slate-500">
+                    {String(formulario.expensas ?? '').trim() === ''
+                      ? 'Sin expensas: se cobra solo el canon.'
+                      : `Equivale a ${formatCurrency(Number(formulario.expensas), true)} por mes.`}
+                  </p>
+                )}
               </label>
             </fieldset>
           )}
@@ -698,7 +814,7 @@ export default function PropiedadesPage() {
                         )}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-center">
-                        {insigniaEstadoPropiedad(propiedad.estado)}
+                        {insigniaEstadoPropiedad(propiedad)}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 pr-6">
                         <div className="flex justify-end">{botonesAccion(propiedad)}</div>
@@ -722,7 +838,7 @@ export default function PropiedadesPage() {
                         Propietario: {nombrePropietario(propiedad) ?? 'Sin asignar'}
                       </p>
                     </div>
-                    {insigniaEstadoPropiedad(propiedad.estado)}
+                    {insigniaEstadoPropiedad(propiedad)}
                   </div>
                   <div className="mt-2 flex items-center justify-between gap-2">
                     <div>
@@ -890,19 +1006,58 @@ export default function PropiedadesPage() {
                   />
                   {erroresEdicion.torre && <p className="mt-1 text-xs text-rose-400">{erroresEdicion.torre}</p>}
                 </label>
-                <label>
-                  Expensas (opcional)
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    value={formEdicion.expensas}
-                    onChange={actualizarCampoEdicion('expensas')}
-                    placeholder="Ej: 25000.00"
-                    aria-invalid={!!erroresEdicion.expensas}
-                    className={claseCampoPropiedad(!!erroresEdicion.expensas)}
-                  />
-                  {erroresEdicion.expensas && <p className="mt-1 text-xs text-rose-400">{erroresEdicion.expensas}</p>}
-                </label>
+                <div className="grid gap-2">
+                  <label>
+                    Expensas mensuales (opcional)
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={formEdicion.expensas}
+                      onChange={actualizarCampoEdicion('expensas')}
+                      placeholder="Ej: 25000.00"
+                      aria-invalid={!!erroresEdicion.expensas}
+                      aria-describedby="ayuda-expensas-edicion"
+                      className={claseCampoPropiedad(!!erroresEdicion.expensas)}
+                    />
+                    {erroresEdicion.expensas ? (
+                      <p className="mt-1 text-xs text-rose-400">{erroresEdicion.expensas}</p>
+                    ) : (
+                      <p id="ayuda-expensas-edicion" className="mt-1 text-xs text-slate-500">
+                        {String(formEdicion.expensas ?? '').trim() === ''
+                          ? 'Sin expensas: se cobra solo el canon. Usá 0 para quitar las expensas.'
+                          : `Equivale a ${formatCurrency(Number(formEdicion.expensas), true)} por mes.`}
+                      </p>
+                    )}
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={guardarExpensasRapido}
+                      disabled={guardandoExpensas || !!erroresEdicion.expensas}
+                      className="rounded-lg border border-emerald-700/60 bg-emerald-950/50 px-3 py-1.5 text-xs font-medium text-emerald-300 transition-all hover:bg-emerald-900/50 disabled:cursor-wait disabled:opacity-50"
+                    >
+                      {guardandoExpensas ? 'Guardando expensas…' : 'Guardar expensas ahora'}
+                    </button>
+                    <span className="text-[11px] text-slate-500">
+                      Aplica a cobros pendientes/futuros, no a pagos ya registrados.
+                    </span>
+                  </div>
+                  {feedbackExpensas && (
+                    <p
+                      role="status"
+                      className={`m-0 inline-flex items-start gap-1.5 text-xs ${
+                        feedbackExpensas.tipo === 'ok' ? 'text-emerald-400' : 'text-rose-400'
+                      }`}
+                    >
+                      {feedbackExpensas.tipo === 'ok' ? (
+                        <Check size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+                      )}
+                      <span>{feedbackExpensas.mensaje}</span>
+                    </p>
+                  )}
+                </div>
               </fieldset>
             )}
             <label>
@@ -931,6 +1086,27 @@ export default function PropiedadesPage() {
               </select>
               {erroresEdicion.estado && <p className="mt-1 text-xs text-rose-400">{erroresEdicion.estado}</p>}
             </label>
+            {formEdicion.estado === 'mantenimiento' && (
+              <label>
+                Motivo del mantenimiento
+                <textarea
+                  rows={3}
+                  value={formEdicion.motivo_mantenimiento}
+                  onChange={actualizarCampoEdicion('motivo_mantenimiento')}
+                  placeholder="Ej: Reparación de cañerías en el baño, pintura general, cambio de termotanque…"
+                  maxLength={LONGITUD_MAX_MOTIVO_MANTENIMIENTO}
+                  aria-invalid={!!erroresEdicion.motivo_mantenimiento}
+                  className={`${claseCampoPropiedad(!!erroresEdicion.motivo_mantenimiento)} resize-y`}
+                />
+                {erroresEdicion.motivo_mantenimiento ? (
+                  <p className="mt-1 text-xs text-rose-400">{erroresEdicion.motivo_mantenimiento}</p>
+                ) : (
+                  <p className="mt-1 text-xs text-slate-500">
+                    Visible como badge en el listado. Se limpia al volver a disponible o pasar a alquilada.
+                  </p>
+                )}
+              </label>
+            )}
             {errorEdicion && (
               <p role="alert" className="m-0 text-sm text-rose-400">{errorEdicion}</p>
             )}

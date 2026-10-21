@@ -18,6 +18,13 @@ export const updatePropiedad = async (id, data) => {
   return response.data.data;
 };
 
+// Actualiza solo el monto habitual de expensas (endpoint dedicado).
+// Impacta en cobros futuros/pendientes; no altera pagos ya registrados.
+export const updateExpensasPropiedad = async (id, expensas) => {
+  const response = await api.patch(`/propiedades/${id}/expensas`, { expensas });
+  return response.data.data;
+};
+
 // Elimina una propiedad (física si no tiene contratos, 409 si está vinculada)
 export const deletePropiedad = async (id) => {
   const response = await api.delete(`/propiedades/${id}`);

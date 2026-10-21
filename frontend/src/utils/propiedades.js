@@ -7,6 +7,7 @@ export const LONGITUD_MAX_LOCALIDAD = 100;
 export const LONGITUD_MAX_PISO = 10;
 export const LONGITUD_MAX_NUMERO_DEPTO = 10;
 export const LONGITUD_MAX_TORRE = 50;
+export const LONGITUD_MAX_MOTIVO_MANTENIMIENTO = 255;
 
 // Acepta el objeto propiedad, su tipo, o el valor del selector del formulario.
 export const esDepartamento = (propiedadOTipo) => {
@@ -55,6 +56,19 @@ export const valoresDeptoVacios = {
   numero_depto: '',
   torre: '',
   expensas: '',
+};
+
+// Valida el monto de expensas: vacío significa "sin expensas"; si hay
+// valor debe ser numérico y mayor o igual a 0. Retorna el mensaje de
+// error o null (apto para validación en tiempo real en los inputs).
+export const errorMontoExpensas = (valor) => {
+  const texto = String(valor ?? '').trim();
+  if (texto === '') return null;
+  const numero = Number(texto);
+  if (!Number.isFinite(numero) || numero < 0) {
+    return 'Las expensas deben ser un número mayor o igual a 0.';
+  }
+  return null;
 };
 
 // Expensas como número (None/''/inválido → 0). Solo presentación: el
