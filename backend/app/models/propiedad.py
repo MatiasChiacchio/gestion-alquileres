@@ -43,6 +43,10 @@ class Propiedad(db.Model):
     numero_depto = db.Column(db.String(10), nullable=True)
     torre = db.Column(db.String(50), nullable=True)
     expensas = db.Column(db.Numeric(12, 2), nullable=True)
+    # Motivo/razón vigente del estado 'mantenimiento' (ej. "Reparación de
+    # cañerías"). Es contexto operativo, no historial: el servicio lo limpia
+    # cuando la propiedad vuelve a 'disponible' o pasa a 'alquilada'.
+    motivo_mantenimiento = db.Column(db.String(255), nullable=True)
     fecha_creacion = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
     # Relación uno a muchos con contratos.
@@ -90,6 +94,8 @@ class Propiedad(db.Model):
             # de un mismo domicilio base sea unívoca en cobros y listados.
             "direccion_completa": self._direccion_completa(),
             "expensas": expensas,
+            # Razón del mantenimiento vigente (None fuera de ese estado).
+            "motivo_mantenimiento": self.motivo_mantenimiento,
             # Costo total mensual estimado (alquiler + expensas) para renderizado.
             "costo_total_mensual": costo_total,
             "fecha_creacion": self.fecha_creacion.isoformat() if self.fecha_creacion else None,

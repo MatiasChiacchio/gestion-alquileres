@@ -15,6 +15,9 @@ from app.models.propiedad import Propiedad
 
 ESTADOS_PROPIEDAD = ("disponible", "alquilada", "mantenimiento")
 
+# Longitud máxima del motivo de mantenimiento (alineada con la columna).
+LONGITUD_MAX_MOTIVO_MANTENIMIENTO = 255
+
 # Tipos de inmueble admitidos en altas y ediciones (canónicos para la UI).
 # Se comparan en forma insensible a mayúsculas y se persiste el canónico.
 TIPOS_PROPIEDAD = ("Departamento", "Casa", "Local Comercial", "Garage")
@@ -45,6 +48,21 @@ def _convertir_expensas(valor):
     if expensas < Decimal("0.00"):
         raise ValueError("Las expensas no pueden ser negativas.")
     return expensas
+
+
+def _normalizar_motivo_mantenimiento(valor):
+    """Normaliza el motivo de mantenimiento; vacío/None retorna None."""
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
+        return None
+    if not isinstance(valor, str):
+        raise ValueError("El motivo del mantenimiento debe ser texto.")
+    motivo = valor.strip()
+    if len(motivo) > LONGITUD_MAX_MOTIVO_MANTENIMIENTO:
+        raise ValueError(
+            "El motivo del mantenimiento no puede superar "
+            f"{LONGITUD_MAX_MOTIVO_MANTENIMIENTO} caracteres."
+        )
+    return motivo
 
 
 def _normalizar_texto_corto(valor, nombre_campo: str, longitud_maxima: int, obligatorio: bool = False):
@@ -193,6 +211,13 @@ def _validar_datos(datos: dict, es_actualizacion: bool = False) -> dict:
     if "expensas" in datos:
         normalizados["expensas"] = _convertir_expensas(datos.get("expensas"))
 
+    # Motivo del mantenimiento: texto libre opcional. La vigencia según el
+    # estado se resuelve en crear/actualizar (fuera de 'mantenimiento' no aplica).
+    if "motivo_mantenimiento" in datos:
+        normalizados["motivo_mantenimiento"] = _normalizar_motivo_mantenimiento(
+            datos.get("motivo_mantenimiento")
+        )
+
     # Beneficiario del inmueble: entero existente o None (sin asignar).
     # La pertenencia a la misma cuenta se verifica en crear/actualizar,
     # donde se conoce el tenant efectivo.
@@ -310,6 +335,7 @@ def crear_propiedad(datos: dict, cuenta_id: int | None = None) -> Propiedad:
     _exigir_propietario_misma_cuenta(
         normalizados.get("propietario_id"), cuenta_resuelta
     )
+    estado_inicial = normalizados.get("estado", "disponible")
     propiedad = Propiedad(
         cuenta_id=cuenta_resuelta,
         provincia=normalizados["provincia"],
@@ -317,11 +343,17 @@ def crear_propiedad(datos: dict, cuenta_id: int | None = None) -> Propiedad:
         direccion=normalizados["direccion"],
         tipo=normalizados.get("tipo"),
         precio_base=normalizados["precio_base"],
-        estado=normalizados.get("estado", "disponible"),
+        estado=estado_inicial,
         piso=normalizados.get("piso"),
         numero_depto=normalizados.get("numero_depto"),
         torre=normalizados.get("torre"),
         expensas=normalizados.get("expensas"),
+        # El motivo solo tiene sentido mientras el estado sea mantenimiento.
+        motivo_mantenimiento=(
+            normalizados.get("motivo_mantenimiento")
+            if estado_inicial == "mantenimiento"
+            else None
+        ),
         propietario_id=normalizados.get("propietario_id"),
     )
     try:
@@ -356,6 +388,15 @@ def actualizar_propiedad(propiedad_id: int, datos: dict, cuenta_id: int | None =
         normalizados.get("piso", propiedad.piso),
         normalizados.get("numero_depto", propiedad.numero_depto),
     )
+    # Regla del motivo de mantenimiento: solo es vigente en ese estado.
+    # - Mientras siga en mantenimiento se conserva si la edición es parcial.
+    # - Al pasar a disponible/alquilada se limpia (no es historial).
+    estado_final = normalizados.get("estado", propiedad.estado)
+    if estado_final == "mantenimiento":
+        if normalizados and "motivo_mantenimiento" not in normalizados:
+            normalizados["motivo_mantenimiento"] = propiedad.motivo_mantenimiento
+    elif "motivo_mantenimiento" in normalizados or "estado" in normalizados:
+        normalizados["motivo_mantenimiento"] = None
     if not normalizados:
         raise ValueError("No hay campos válidos para actualizar.")
     if "propietario_id" in normalizados:
@@ -380,6 +421,37 @@ def actualizar_propiedad(propiedad_id: int, datos: dict, cuenta_id: int | None =
     except IntegrityError as exc:
         db.session.rollback()
         raise ValueError(f"No se pudo actualizar la propiedad: {exc.orig}")
+    except SQLAlchemyError as exc:
+        raise _error_persistencia("actualizar", exc)
+    except Exception:
+        db.session.rollback()
+        raise
+    return propiedad
+
+
+def actualizar_expensas(propiedad_id: int, monto, cuenta_id: int | None = None) -> Propiedad:
+    """Actualiza el monto habitual (base) de expensas de una propiedad.
+
+    Semántica de negocio:
+    - El valor es la referencia vigente de la unidad y admite ``0`` (sin
+      expensas); solo se rechazan importes negativos o no numéricos.
+    - Impacta en los cobros **futuros/pendientes**: `pago_service` lee
+      `propiedad.expensas` al calcular el exigible de cada período, por lo
+      que el próximo período pendiente toma el nuevo importe.
+    - **No** altera retroactivamente pagos ya registrados: cada `Pago`
+      conserva su `monto` histórico y sus comprobantes emitidos.
+    - Se permite con contrato activo: el inquilino sigue en la unidad y las
+      expensas suelen actualizarse por expensas reales del consorcio.
+
+    El cambio de monto no requiere justificación ni modifica el canon.
+    """
+    propiedad = obtener_propiedad_por_id(propiedad_id, cuenta_id=cuenta_id)
+    propiedad.expensas = _convertir_expensas(monto)
+    try:
+        db.session.commit()
+    except IntegrityError as exc:
+        db.session.rollback()
+        raise ValueError(f"No se pudieron actualizar las expensas: {exc.orig}")
     except SQLAlchemyError as exc:
         raise _error_persistencia("actualizar", exc)
     except Exception:
@@ -473,6 +545,9 @@ def asegurar_esquema_propiedades() -> None:
         "expensas": "ADD COLUMN expensas NUMERIC(12, 2)"
         if es_sqlite
         else "ADD COLUMN expensas DECIMAL(12, 2) NULL",
+        "motivo_mantenimiento": "ADD COLUMN motivo_mantenimiento VARCHAR(255)"
+        if es_sqlite
+        else "ADD COLUMN motivo_mantenimiento VARCHAR(255) NULL",
         "cuenta_id": "ADD COLUMN cuenta_id INTEGER DEFAULT 1"
         if es_sqlite
         else "ADD COLUMN cuenta_id INT NOT NULL DEFAULT 1",

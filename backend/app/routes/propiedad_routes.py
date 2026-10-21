@@ -85,6 +85,43 @@ def actualizar_propiedad(propiedad_id: int):
         return jsonify({"error": str(exc)}), _codigo_error(exc)
 
 
+@propiedad_bp.route("/<int:propiedad_id>", methods=["PATCH"])
+@jwt_required
+def actualizar_propiedad_parcial(propiedad_id: int):
+    """Actualización parcial (PATCH) de una propiedad de la cuenta.
+
+    Alias del PUT histórico: ambos aceptan un subconjunto de campos. Se
+    mantiene PUT por retrocompatibilidad con el frontend existente.
+    """
+    return actualizar_propiedad(propiedad_id)
+
+
+@propiedad_bp.route("/<int:propiedad_id>/expensas", methods=["PATCH"])
+@jwt_required
+def actualizar_expensas_propiedad(propiedad_id: int):
+    """Actualiza el monto habitual de expensas de la propiedad.
+
+    El cuerpo debe ser ``{"expensas": <número >= 0>}`` (vacío/null se
+    interpreta como 0 = sin expensas). Impacta en los cobros futuros o
+    pendientes; los pagos ya registrados no se modifican retroactivamente.
+    """
+    datos = _cuerpo_json()
+    if datos is None:
+        return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    if "expensas" not in datos:
+        return jsonify({"error": "El monto de expensas es obligatorio."}), 400
+    monto = datos.get("expensas")
+    if monto is None or (isinstance(monto, str) and not monto.strip()):
+        monto = 0
+    try:
+        propiedad = propiedad_service.actualizar_expensas(
+            propiedad_id, monto, cuenta_id=getattr(g, "cuenta_id", None)
+        )
+        return jsonify({"data": propiedad.to_dict()}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
 @propiedad_bp.route("/<int:propiedad_id>", methods=["DELETE"])
 @jwt_required
 @roles_required("ADMIN")
