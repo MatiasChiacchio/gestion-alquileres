@@ -184,7 +184,7 @@ flask eliminar-cuenta --id 7 --force
 | Herramienta | Versión mínima | Notas |
 |-------------|----------------|-------|
 | Python | 3.11+ | Usar siempre `backend/venv/Scripts/python.exe`; prohibido el Python global de Windows |
-| Node.js + npm | Node 20 LTS + npm 10+ | Frontend Vite 8 en `frontend/` (puerto 5173) |
+| Node.js + npm | Node 24.22.1 LTS+ + npm 11+ | Frontend Vite 8 en `frontend/` (puerto 5173). Versión fijada en `frontend/.nvmrc` y `engines` |
 | Base local | MariaDB 10.6+ vía Laragon (puerto 3306) o TiDB Serverless (puerto 4000) | Base `gestion_alquileres_db`, motor InnoDB `utf8mb4_unicode_ci` |
 
 ### 5.2. Backend (Flask)
