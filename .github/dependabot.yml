@@ -1,0 +1,64 @@
+# ============================================================
+# Dependabot: actualizaciones de dependencias
+# ============================================================
+# Agrupa minors y patches en un único PR para no generar ruido; los cambios
+# de versión mayor llegan solos, porque son los que requieren revisión manual
+# (SQLAlchemy 2.1, Pillow 13, etc.).
+#
+# Las alertas de seguridad (Dependabot security updates) se activan por
+# separado en Settings > Code security and analysis.
+# ============================================================
+version: 2
+
+updates:
+  - package-ecosystem: pip
+    directory: /backend
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: America/Argentina/Buenos_Aires
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: 'chore(deps)'
+      include: scope
+    labels:
+      - dependencias
+      - backend
+    groups:
+      python-parches:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: America/Argentina/Buenos_Aires
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: 'chore(deps)'
+      include: scope
+    labels:
+      - dependencias
+      - frontend
+    groups:
+      npm-parches:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: 'ci(deps)'

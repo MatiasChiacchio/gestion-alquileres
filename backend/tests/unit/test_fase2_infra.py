@@ -89,6 +89,30 @@ def test_obtener_request_id_desde_contexto(app):
 
 
 # ---------------------------------------------------------------------------
+# 1.b. Versión desplegada expuesta por el healthcheck
+# ---------------------------------------------------------------------------
+
+def test_health_expone_el_commit_desplegado(client, monkeypatch):
+    """Render inyecta RENDER_GIT_COMMIT: el healthcheck lo reporta en 7 chars."""
+    monkeypatch.setenv(
+        "RENDER_GIT_COMMIT", "d4a0089991a93abec390551148df2f06700b2693"
+    )
+    respuesta = client.get("/api/health")
+    assert respuesta.status_code == 200
+    cuerpo = respuesta.get_json()
+    assert cuerpo["status"] == "ok"
+    assert cuerpo["commit"] == "d4a0089"
+
+
+def test_health_sin_commit_reporta_dev(client, monkeypatch):
+    """Fuera de Render (o sin la variable) el commit reportado es 'dev'."""
+    monkeypatch.delenv("RENDER_GIT_COMMIT", raising=False)
+    respuesta = client.get("/api/health")
+    assert respuesta.status_code == 200
+    assert respuesta.get_json()["commit"] == "dev"
+
+
+# ---------------------------------------------------------------------------
 # 2. Saneamiento de datos sensibles
 # ---------------------------------------------------------------------------
 

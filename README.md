@@ -10,7 +10,7 @@
 
 **RentaSimple** es un SaaS multi-tenant para la gestión integral de alquileres inmobiliarios: contratos, cobros, ajustes periódicos por IPC, depósitos en garantía y alertas automáticas. Cada inmobiliaria u organización opera como un tenant aislado (`cuenta`) con sus usuarios, propiedades, inquilinos, contratos y pagos propios.
 
-Frontend en producción: `https://rentasimple.vercel.app`. Backend Flask servido con Waitress en Render. Correo transaccional vía API HTTP de Resend (sin SMTP).
+Frontend en producción: `https://rentasimple.vercel.app`. Backend Flask servido con gunicorn en Render. Correo transaccional vía API HTTP de Resend (sin SMTP).
 
 ---
 
@@ -20,7 +20,7 @@ Frontend en producción: `https://rentasimple.vercel.app`. Backend Flask servido
 |---------|---------|
 | **Producto** | Gestión de propiedades, propietarios, inquilinos, contratos, liquidación de alquileres y expensas, mora punitoria diaria, depósitos en garantía, comprobantes PDF y recordatorios por correo |
 | **Modelo** | SaaS multi-tenant con aislamiento lógico por `cuenta_id` |
-| **Backend** | Python 3.11+, Flask 3, Flask-SQLAlchemy, Flask-CORS, Flask-Limiter, PyMySQL, PyJWT, ReportLab, Resend SDK, Waitress |
+| **Backend** | Python 3.11+, Flask 3, Flask-SQLAlchemy, Flask-CORS, Flask-Limiter, PyMySQL, PyJWT, ReportLab, Resend SDK, gunicorn |
 | **Frontend** | React 19, Vite 8, React Router 7, Tailwind CSS v4, Lucide React, Axios |
 | **Base de datos** | TiDB Serverless (compatible MySQL 8.0, puerto `4000`, base `gestion_alquileres_db`) en producción; MariaDB local vía Laragon (puerto `3306`) en desarrollo; SQLite en memoria solo para pruebas |
 | **Despliegue** | Backend: Web Service en Render · Frontend: Vercel |
@@ -275,7 +275,7 @@ Las pruebas corren aisladas contra SQLite en memoria (`conftest.py` fija `DATABA
 | `TRANSFER_BANCO` / `TRANSFER_CBU` / `TRANSFER_ALIAS` / `TRANSFER_TITULAR` | (Opcional) Datos bancarios para transferencia en los correos | Datos de la cuenta de la inmobiliaria |
 | `MP_APP_ID` / `MP_APP_SECRET` / `MP_WEBHOOK_SECRET` / `MP_FERNET_KEY` / `BACKEND_URL` | (Opcional) Cobros automatizados por tenant: OAuth, firma de webhook, cifrado de tokens y URL pública del webhook | Ver `app/config.py` |
 
-Constantes de aplicación (no son variables de entorno): `MAX_CONTENT_LENGTH = 10 MB` y `SQLALCHEMY_ENGINE_OPTIONS` por dialecto: siempre `pool_pre_ping: True` y `pool_recycle: 300` (evita `WinError 10053` por sockets cerrados); solo en MySQL/TiDB se agregan `pool_size = hilos + 1` y `max_overflow = hilos * 2` (default `WAITRESS_THREADS=4` → `5`/`8`). SQLite (pruebas) usa `SingletonThreadPool`, que rechaza `max_overflow`: por eso las opciones de tamaño son condicionales.
+Constantes de aplicación (no son variables de entorno): `MAX_CONTENT_LENGTH = 10 MB` y `SQLALCHEMY_ENGINE_OPTIONS` por dialecto: siempre `pool_pre_ping: True` y `pool_recycle: 300` (evita `WinError 10053` por sockets cerrados); solo en MySQL/TiDB se agregan `pool_size = hilos + 1` y `max_overflow = hilos * 2` (`WAITRESS_THREADS`, nombre histórico conservado por retrocompatibilidad con las env vars de Render: default 4 → `5`/`8`). SQLite (pruebas) usa `SingletonThreadPool`, que rechaza `max_overflow`: por eso las opciones de tamaño son condicionales.
 
 ### 6.2. Frontend (`frontend/.env`)
 
@@ -289,7 +289,7 @@ Constantes de aplicación (no son variables de entorno): `MAX_CONTENT_LENGTH = 1
 
 - **CORS productivo:** `CORS_ORIGINS` fusiona la variable de entorno con `localhost:5173`, `127.0.0.1:5173` y `https://rentasimple.vercel.app`, con `supports_credentials=True`. Sin comodines con credenciales. Los pre-flight `OPTIONS` están exentos de *rate limiting* para evitar `429` ante montajes paralelos de React.
 - **Compatibilidad TiDB:** cada tabla declara `mysql_auto_id_cache = 1`; el script idempotente `backend/saneamiento_auto_id_cache.py` (`--aplicar`, `--eliminar-respaldos`) migra tablas preexistentes sin renumerar ids (renumerar rompería comprobantes emitidos).
-- **Salud y *cold start*:** `GET /api/health` está exento de límite, no requiere autenticación y responde `200`/`503`. Un cron externo de pings periódicos a esa ruta mantiene tibio el Web Service en Render.
+- **Salud y *cold start*:** `GET /api/health` está exento de límite, no requiere autenticación, responde `200`/`503` e incluye `commit` (SHA corto leído de `RENDER_GIT_COMMIT`, que Render inyecta en cada deploy; fuera de Render vale `dev`), así se verifica qué versión está viva con un simple `curl`. Un cron externo de pings periódicos a esa ruta mantiene tibio el Web Service en Render.
 - **Logs de seguridad:** `backend/logs/security.log` rotativo (5 MB × 5) con intentos fallidos de login y respuestas `403`/`429` con IP y ruta sanitizadas.
 - **Borrados e integridad:** inquilinos con cascada limitada a contratos inactivos sin pagos (libera cada propiedad a `disponible`); contratos solo no activos sin pagos; pagos se anulan (revocan su recibo público). Todo lo denegado por integridad responde `409` y exige rol `ADMIN` en la UI de Historial.
 
@@ -312,11 +312,11 @@ Constantes de aplicación (no son variables de entorno): `MAX_CONTENT_LENGTH = 1
 
 ### 7.2. Balanceador de carga y proxy inverso (referencia)
 
-En producción el backend corre como un único Web Service de Render con Waitress, sin balanceador propio que configurar. Para desplegarlo en un VPS (o delante de varias instancias Waitress) el repositorio incluye `deploy/nginx.example.conf` como referencia lista para adaptar:
+En producción el backend corre como un único Web Service de Render con `gunicorn run:app` (`WEB_CONCURRENCY=1`, worker `sync`, puerto `10000`), sin balanceador propio que configurar. Para desplegarlo en un VPS (o delante de varias instancias del servidor WSGI) el repositorio incluye `deploy/nginx.example.conf` como referencia lista para adaptar:
 
 | Punto | Qué resuelve |
 |-------|--------------|
-| `upstream` con `least_conn` + `keepalive 32` | Reparte por conexiones activas y reutiliza sockets contra Waitress; sin `keepalive` el proxy abre una conexión por request y agota el pool de TiDB. |
+| `upstream` con `least_conn` + `keepalive 32` | Reparte por conexiones activas y reutiliza sockets contra el backend WSGI; sin `keepalive` el proxy abre una conexión por request y agota el pool de TiDB. |
 | `X-Forwarded-Proto` / `X-Forwarded-Host` | Sin ellas Flask cree que sirve por `http` y arma enlaces `http://` en los recibos públicos (el token viaja en la query). |
 | `client_max_body_size 10m` | Igual que `MAX_CONTENT_LENGTH`: cambiar solo uno mueve el punto donde falla la carga de adjuntos. |
 | `gzip` en el proxy | No recomprime lo que ya sale comprimido de `flask-compress` (Nginx respeta `Content-Encoding`); cubre estáticos y respuestas propias de Nginx. |

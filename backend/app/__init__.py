@@ -21,6 +21,16 @@ from app.utils.sanitizacion import texto_seguro_log
 db = SQLAlchemy()
 
 
+def _commit_desplegado() -> str:
+    """SHA corto del commit en ejecución.
+
+    Render inyecta ``RENDER_GIT_COMMIT`` en cada deploy; fuera de Render se
+    reporta ``dev``. Sirve para saber qué versión está viva sin abrir el panel
+    ni reconstruir la historia desde los logs de build.
+    """
+    return (os.getenv("RENDER_GIT_COMMIT") or "dev")[:7]
+
+
 def _configurar_logs_seguridad():
     """RotatingFileHandler hacia backend/logs/security.log (5 MB, 5 respaldos)."""
     raiz_backend = Path(__file__).resolve().parent.parent
@@ -131,7 +141,7 @@ def create_app(config_class=Config):
             app.logger.error("Healthcheck: base de datos no disponible: %s", exc)
             return jsonify({"status": "down", "database": "disconnected"}), 503
 
-        return jsonify({"status": "ok"}), 200
+        return jsonify({"status": "ok", "commit": _commit_desplegado()}), 200
 
     @app.after_request
     def registrar_eventos_seguridad(respuesta):

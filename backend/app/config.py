@@ -26,10 +26,13 @@ if not _secret or len(_secret) < 32:
 
 
 def _threads_waitress() -> int:
-    """Threads del servidor Waitress (deploy en Render).
+    """Hilos del servidor WSGI (gunicorn en Render, waitress en Windows).
 
-    Parametriza el tamaño del pool para no exceder el cupo de conexiones
-    de TiDB Serverless con múltiples hilos concurrentes.
+    El nombre de la función y de la variable ``WAITRESS_THREADS`` es histórico
+    (se conservó por retrocompatibilidad con las env vars de Render), pero
+    parametriza el tamaño del pool sin importar qué servidor WSGI se use, para
+    no exceder el cupo de conexiones de TiDB Serverless con múltiples hilos
+    concurrentes.
     """
     try:
         hilos = int(os.getenv("WAITRESS_THREADS", "4") or 4)

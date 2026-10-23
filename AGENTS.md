@@ -8,7 +8,7 @@
 - **Ubicación de trabajo:** `C:\proyectos\gestion-alquileres`.
 - **Entorno virtual Backend:** Usar estrictamente el intérprete dedicado en `backend\venv\Scripts\python.exe`. Prohibido invocar `python` o `pip` globales de Windows.
 - **Gestión de Base de Datos:** Producción en **TiDB Serverless v8.5.3** (compatible MySQL, puerto `4000`, base `gestion_alquileres_db`). Desarrollo local con MariaDB mediante **Laragon** (puerto 3306).
-- **Despliegue:** Backend Flask en **Render** (Web Service + Waitress), frontend Vite en **Vercel** (`https://rentasimple.vercel.app`). Correo vía API HTTP de **Resend** (sin SMTP: puertos bloqueados en Render).
+- **Despliegue:** Backend Flask en **Render** (Web Service + **gunicorn**, `gunicorn run:app`; `waitress` queda como alternativa para correr en Windows, donde gunicorn no existe), frontend Vite en **Vercel** (`https://rentasimple.vercel.app`). Correo vía API HTTP de **Resend** (sin SMTP: puertos bloqueados en Render).
 - **Frontend:** Node.js / Vite en `frontend/` (`npm run dev` en puerto 5173).
 - **Archivos ignorados:** Respetar rigurosamente el archivo `.gitignore` (`.env`, `venv/`, `node_modules/`, `__pycache__/`, `dist/`).
 
