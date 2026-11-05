@@ -1,0 +1,153 @@
+# Diagnóstico de PRs de Dependabot (noviembre 2026)
+
+Ramas revisadas localmente contra `main` (`8ec9762`): PR #6, PR #8 y PR #9.
+El objetivo fue distinguir fallos reales de regresiones del baseline y dejar cada
+rama en condiciones de mergearse o con un motivo técnico documentado para cerrarla.
+
+## Resumen ejecutivo
+
+| PR | Rama | Resultado | Acción |
+| --- | --- | --- | --- |
+| #6 | `dependabot/pip/backend/deprecated-3.0.0` | Incompatible con CI (Python 3.11) | **Cerrar** |
+| #8 | `dependabot/npm_and_yarn/frontend/npm-parches-11c1300a7c` | Corregido y verde en build/audit | **Mergear** |
+| #9 | `dependabot/pip/backend/python-parches-6403ae193e` | Corregido y verde en pytest/pip-audit/audit | **Mergear** |
+
+> Nota: la suite real del backend colecciona y pasa **281 tests**, no 279.
+> El número 279 no coincide con el estado actual de `main`.
+
+## PR #6 — `Deprecated` 1.3.1 → 3.0.0
+
+### Diagnóstico
+
+`Deprecated` no se importa directamente en el backend: llega como dependencia
+transitiva de `limits` (usado por Flask-Limiter). La v3.0.0 publica en PyPI:
+
+```text
+Requires-Python: >=3.12
+```
+
+En cambio, el workflow `security-audit.yml` ejecuta `pip-audit` con
+`actions/setup-python@v5` y `python-version: '3.11'`. El job falla al resolver
+las dependencias, antes de auditar:
+
+```text
+ERROR: Ignored the following versions that require a different python version:
+3.0.0 Requires-Python >=3.12
+ERROR: No matching distribution found for Deprecated==3.0.0
+##[error]Process completed with exit code 1.
+```
+
+Referencia del run: job `pip-audit (backend)` del 2026-10-23
+(`actions/runs/39886140077`).
+
+### Por qué `pytest` local no lo detecta
+
+El venv de desarrollo corre Python 3.14.7, por lo que instala la v3.0.0 y los
+281 tests pasan. Ese resultado no representa al CI, que corre 3.11. La
+incompatibilidad es de plataforma, no de API: no alcanza con corregir un import.
+
+### Decisión
+
+**Cerrar el PR #6.** No conviene subir el runtime ni el CI a Python 3.12 sólo
+para una dependencia transitiva de un decorador de deprecaciones. `Deprecated`
+1.3.1 no tiene vulnerabilidades conocidas y `pip-audit` pasa con esa versión
+(ver PR #9). Si en el futuro se migra el backend a Python 3.12+, el bump puede
+reabrirse.
+
+## PR #9 — grupo `python-parches` (13 actualizaciones)
+
+### Diagnóstico
+
+- `pytest`: **281 passed** con las 13 dependencias actualizadas.
+- `pip-audit --strict`: **sin vulnerabilidades**.
+- El fallo real del CI no era `pytest`: era el job `npm audit (frontend)`, que
+  corre también en este PR por el filtro `paths` del workflow y fallaba por
+  avisos preexistentes en `main`.
+- No hubo una dependencia Python conflictiva que degradar. Todas las versiones
+  actualizadas soportan Python 3.11 (`SQLAlchemy 2.1.6` y `pycparser 3.12`
+  declaran `>=3.11`; el resto `>=3.9`/`>=3.10`). El propio job `pip-audit` del
+  PR pasó en el runner 3.11.17.
+- El bump de `brotli` 1.2.0 → 1.2.1 de este PR es justamente el que elimina el
+  CVE que hacía fallar `pip-audit` en `main` y en el PR #8
+  (`PYSEC-2026-4322` / `CVE-2026-111497`).
+
+### Corrección aplicada
+
+Se actualizaron sólo las transitivas de npm que disparaban los dos avisos altos
+del job de frontend:
+
+- `follow-redirects` 1.16.1 → 1.16.2 (`GHSA-mrwp-f3q8-3g9p`, vía `axios`).
+- `zod` 4.6.5 → 4.6.7 (`GHSA-mrhx-c7xc-m3w5`, vía `eslint-plugin-react-hooks`).
+
+No se modificó `package.json` ni código de la aplicación. `npm audit
+--audit-level=high` pasa (quedan 4 avisos moderados de `minimatch`/ESLint, por
+debajo del umbral del CI). `npm run build` pasa.
+
+## PR #8 — grupo `npm-parches` (frontend)
+
+### Diagnóstico de los tres comandos
+
+- `npm run build`: **pasa** (Vite 8.3.5, 2149 módulos, sin errores).
+- `npm run lint`: **falla con 17 errores y 1 warning en 8 archivos**. El
+  resultado es idéntico al baseline de `main` con `eslint@10.10.0`; no lo
+  introduce el bump de Dependabot. Son reglas nuevas de `eslint-plugin-react-hooks`
+  (`set-state-in-effect`, `refs`) y `react-refresh/only-export-components`.
+- Los checks reales que fallaban en GitHub eran:
+  - `npm audit (frontend)`: `follow-redirects` 1.16.1 (alto) y `zod` 4.6.5 (alto).
+  - `pip-audit (backend)`: `brotli` 1.2.0 con `CVE-2026-111497`.
+
+### Corrección aplicada
+
+- `frontend/package-lock.json`: `follow-redirects` 1.16.2, `zod` 4.6.7 y
+  `eslint` 10.14.0 (dentro de `^10.13.0`), resueltos con `npm audit fix`.
+- `backend/requirements.txt`: `brotli` 1.2.0 → 1.2.1, alineado con el PR #9.
+
+`pytest`: **281 passed**. `npm run build`: pasa. `npm audit --audit-level=high`:
+pasa (sólo quedan moderados). No se tocó ninguno de los 8 archivos con deuda de
+ESLint.
+
+### Sobre el lint
+
+No conviene corregir el lint dentro de un PR de dependencias: son 8 archivos y
+reglas de React Compiler que requieren revisar comportamiento, no sólo estilo.
+Además el workflow de CI actual no ejecuta `npm run lint`; el fallo reportado
+era de auditoría. Se recomienda un PR aparte de refactor/limpieza de hooks.
+
+Archivos con deuda de lint (idénticos en `main`):
+
+```text
+src/components/ModalComprobante.jsx
+src/components/PropietarioModal.jsx
+src/components/RendicionMensualModal.jsx
+src/pages/InquilinosPage.jsx
+src/pages/PagosHistorialPage.jsx
+src/pages/PagosPage.jsx
+src/pages/PropietariosPage.jsx
+src/pages/UsuariosPage.jsx
+```
+
+## Orden de merge sugerido
+
+1. **PR #9** primero: deja `brotli` 1.2.1 (fix del CVE) y las transitivas npm
+   sanas.
+2. Rebase automático de **PR #8** sobre `main`; el diff de `brotli` quedará
+   vacío y el lockfile puede requerir resolver el conflicto trivial de las
+   mismas líneas de `follow-redirects`/`zod`.
+3. **PR #6**: cerrar sin merge.
+
+## Comandos de verificación usados
+
+```powershell
+# Backend (siempre con el venv del proyecto)
+cd backend
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
+.\venv\Scripts\python.exe -m pytest -q
+.\venv\Scripts\python.exe -m pip_audit --requirement requirements.txt --strict
+
+# Frontend
+cd frontend
+npm ci
+npm run build
+npm run lint
+npm audit --audit-level=high
+```
