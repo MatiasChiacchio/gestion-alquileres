@@ -980,7 +980,7 @@ export default function ContratosPage() {
   };
 
   return (
-    <div className="w-full max-w-none px-4 py-6 sm:px-6 lg:px-8" style={{ fontFamily: 'sans-serif' }}>
+    <div className="w-full max-w-none px-4 py-6 sm:px-6 lg:px-8">
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl font-bold tracking-tight text-slate-100">Contratos</h1>
         <div className="flex flex-wrap items-center gap-2">
@@ -1308,7 +1308,12 @@ export default function ContratosPage() {
                   </div>
                 ) : (
                   <>
-                    <div className="hidden w-full overflow-x-auto rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md md:block">
+                    <div
+                      role="region"
+                      aria-label="Listado de contratos"
+                      tabIndex={0}
+                      className="hidden w-full overflow-x-auto rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 md:block"
+                    >
                       <table className="w-full divide-y divide-slate-800/40 text-sm">
                     <thead className="bg-slate-950/40">
                       <tr className="divide-x divide-slate-700/40">

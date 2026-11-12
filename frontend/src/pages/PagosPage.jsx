@@ -581,7 +581,7 @@ export default function PagosPage() {
   };
 
   return (
-    <div className="w-full max-w-none px-4 py-6 sm:px-6 lg:px-8" style={{ fontFamily: 'sans-serif' }}>
+    <div className="w-full max-w-none px-4 py-6 sm:px-6 lg:px-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-100">Gestión de Cobranzas - {periodoLegible(periodoActual)}</h1>

@@ -2,76 +2,30 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* ---------------------------------------------------------------------------
+   Base de la aplicación (dark-first).
+   No se fija `font-size` en :root/html: el navegador aplica el escalado de
+   texto del sistema operativo (ver <meta name="text-scale">) sobre `1rem`.
+   Todo el espaciado de Tailwind (rem) acompaña ese escalado.
+--------------------------------------------------------------------------- */
 :root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
-  --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
-  --social-bg: rgba(244, 243, 236, 0.5);
-  --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
-
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
-
-  font: 18px/145% var(--sans);
-  letter-spacing: 0.18px;
-  color-scheme: light;
-  color: var(--text);
-  background: var(--bg);
-  font-synthesis: none;
+  color-scheme: dark;
+  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-
-  @media (max-width: 1024px) {
-    font-size: 16px;
-  }
 }
 
-@media (prefers-color-scheme: dark) {
-:root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #2e303a;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
-    --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
-  }
-
-  #social .button-icon {
-    filter: invert(1) brightness(2);
-  }
+html,
+body {
+  min-height: 100%;
 }
 
 body {
   margin: 0;
-  background-color: #f8fafc;
-  color: #0f172a;
-}
-
-html.dark {
-  color-scheme: dark;
-}
-
-html.dark body {
   background-color: #020617;
   color: #f1f5f9;
-}
-
-::placeholder {
-  color: #64748b;
-  opacity: 1;
+  line-height: 1.5;
 }
 
 #root {
@@ -89,17 +43,57 @@ p {
   margin: 0;
 }
 
-code,
-.counter {
-  font-family: var(--mono);
-  display: inline-flex;
-  border-radius: 4px;
-  color: var(--text-h);
+/* Tailwind v4 deja `cursor: default` en los botones: restituimos la señal de
+   interactividad en todo control habilitado. */
+button:not(:disabled),
+[role='button']:not(:disabled),
+summary {
+  cursor: pointer;
 }
 
-code {
-  font-size: 15px;
-  line-height: 135%;
-  padding: 4px 8px;
-  background: var(--code-bg);
+::selection {
+  background-color: rgb(16 185 129 / 0.35);
+  color: #f8fafc;
+}
+
+/* ---------------------------------------------------------------------------
+   Diálogos nativos (<dialog>). El navegador aporta capa superior, foco
+   atrapado, Escape/gesto de retroceso y retorno de foco al invocador; aquí
+   solo se estiliza el contenedor y el backdrop. No se declara `display` para
+   no anular el estado cerrado.
+--------------------------------------------------------------------------- */
+.dialogo-app {
+  width: min(calc(100vw - 2rem), 28rem);
+  max-width: none;
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  overflow: visible;
+}
+
+/* Contiene el scroll dentro del diálogo: sin esto, el gesto se encadena a la
+   página de fondo al llegar a un borde. */
+.dialogo-app:modal {
+  overscroll-behavior: contain;
+}
+
+.dialogo-app::backdrop {
+  background-color: rgb(2 6 23 / 0.8);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

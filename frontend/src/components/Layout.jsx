@@ -64,7 +64,7 @@ export default function Layout() {
           </picture>
           <div className="min-w-0 flex-1">
             <p className="m-0 text-sm font-semibold tracking-tight text-slate-100">RentaSimple</p>
-            <p className="text-xs text-slate-500">Gestión inmobiliaria</p>
+            <p className="text-xs text-slate-400">Gestión inmobiliaria</p>
           </div>
         </Link>
         {mostrarCerrar && (
@@ -94,7 +94,7 @@ export default function Layout() {
         )}
       </div>
       <div className="mt-auto flex flex-col gap-1 border-t border-slate-800/80 pt-4">
-        <p className="truncate px-3 text-xs text-slate-500" title={usuario?.nombre ?? ''}>
+        <p className="truncate px-3 text-xs text-slate-400" title={usuario?.nombre ?? ''}>
           {usuario?.nombre ?? 'Sesión iniciada'}
         </p>
         <button
@@ -106,7 +106,7 @@ export default function Layout() {
           <LogOut size={18} />
           Cerrar Sesión
         </button>
-        <p className="px-3 pt-2 text-[11px] leading-snug text-slate-600">
+        <p className="px-3 pt-2 text-xs leading-snug text-slate-400">
           © 2026 RentaSimple. Todos los derechos reservados.
         </p>
       </div>
@@ -114,7 +114,7 @@ export default function Layout() {
   );
 
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-slate-950 text-slate-100" style={{ fontFamily: 'sans-serif', textAlign: 'left' }}>
+    <div className="flex h-screen w-full overflow-hidden bg-slate-950 text-slate-100">
       {/* Barra lateral estática: solo md en adelante */}
       <nav
         aria-label="Navegación principal"

@@ -395,7 +395,12 @@ export default function UsuariosPage() {
         <SkeletonTabla filas={5} columnas={7} etiqueta="Cargando usuarios…" />
       ) : (
         <>
-          <div className="hidden overflow-x-auto rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md md:block">
+          <div
+            role="region"
+            aria-label="Listado de usuarios"
+            tabIndex={0}
+            className="hidden overflow-x-auto rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 md:block"
+          >
             <table className="w-full divide-y divide-slate-800/40 text-left text-sm">
               <thead className="bg-slate-950/40">
                 <tr className="border-b border-slate-800/80 text-xs font-semibold uppercase tracking-wider text-slate-400">
@@ -427,7 +432,7 @@ export default function UsuariosPage() {
                 ))}
                 {usuariosFiltrados.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="px-3 py-6 text-center text-sm text-slate-500">
+                    <td colSpan={7} className="px-3 py-6 text-center text-sm text-slate-400">
                       Sin usuarios para mostrar.
                     </td>
                   </tr>
@@ -457,7 +462,7 @@ export default function UsuariosPage() {
               </article>
             ))}
             {usuariosFiltrados.length === 0 && (
-              <p className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-4 text-center text-sm text-slate-500">
+              <p className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-4 text-center text-sm text-slate-400">
                 Sin usuarios para mostrar.
               </p>
             )}

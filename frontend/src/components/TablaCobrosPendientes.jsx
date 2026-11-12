@@ -233,7 +233,12 @@ export default function TablaCobrosPendientes({
 
   return (
     <>
-      <div className="hidden w-full overflow-x-auto rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md md:block">
+      <div
+        role="region"
+        aria-label="Cobros pendientes del período"
+        tabIndex={0}
+        className="hidden w-full overflow-x-auto rounded-2xl border border-slate-800/80 bg-slate-900/50 shadow-lg backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 md:block"
+      >
         <table className="w-full divide-y divide-slate-800/40 text-sm">
           <thead className="bg-slate-950/40">
               <tr className="divide-x divide-slate-700/40">

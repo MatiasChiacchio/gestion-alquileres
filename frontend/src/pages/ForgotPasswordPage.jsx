@@ -237,8 +237,8 @@ export default function ForgotPasswordPage() {
               </form>
             )}
 
-            <p className="mt-6 flex items-center justify-center gap-1.5 pb-2 pt-2 text-center text-xs text-slate-500">
-              <ShieldCheck size={13} aria-hidden="true" className="text-slate-600" />
+            <p className="mt-6 flex items-center justify-center gap-1.5 pb-2 pt-2 text-center text-xs text-slate-400">
+              <ShieldCheck size={13} aria-hidden="true" className="text-slate-400" />
               Acceso corporativo · Solicitá tu cuenta a la administración
             </p>
           </div>

@@ -50,7 +50,7 @@ export default function MpCallbackPage() {
   }, [parametros, navegar]);
 
   return (
-    <div className="flex min-h-[60vh] items-center justify-center bg-slate-950" style={{ fontFamily: 'sans-serif' }}>
+    <div className="flex min-h-[60vh] items-center justify-center bg-slate-950">
       <p role="status" className="inline-flex items-center gap-2 text-sm text-slate-300">
         <Loader2 size={16} className="animate-spin" /> {mensaje}
       </p>

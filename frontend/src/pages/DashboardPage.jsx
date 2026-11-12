@@ -707,7 +707,12 @@ export default function DashboardPage() {
               <p className="text-xs text-slate-400">Los cobros del mes aparecerán en esta lista.</p>
             </div>
           ) : (
-            <div className="mt-3 overflow-x-auto">
+            <div
+              role="region"
+              aria-label="Últimos cobros registrados"
+              tabIndex={0}
+              className="mt-3 overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60"
+            >
               <table className="w-full divide-y divide-slate-800/60 text-sm">
                 <thead className="bg-slate-950/60">
                   <tr>
@@ -773,7 +778,12 @@ export default function DashboardPage() {
               <p className="text-xs text-slate-400">Todos los cobros del mes están al día.</p>
             </div>
           ) : (
-            <div className="mt-3 overflow-x-auto">
+            <div
+              role="region"
+              aria-label="Próximos vencimientos de alquileres"
+              tabIndex={0}
+              className="mt-3 overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60"
+            >
               <table className="w-full divide-y divide-slate-800/60 text-sm">
                 <thead className="bg-slate-950/60">
                   <tr>

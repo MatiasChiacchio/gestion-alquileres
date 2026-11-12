@@ -136,7 +136,7 @@ export default function PagosHistorialPage() {
   };
 
   return (
-    <div className="w-full max-w-none px-4 py-6 sm:px-6 lg:px-8" style={{ fontFamily: 'sans-serif' }}>
+    <div className="w-full max-w-none px-4 py-6 sm:px-6 lg:px-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="inline-flex items-center gap-2 text-2xl font-bold tracking-tight text-slate-100">
@@ -215,7 +215,7 @@ export default function PagosHistorialPage() {
               {' · '}Total: <strong className="tabular-nums">{formatCurrency(totalSeleccion)}</strong>
             </p>
             {pagosFiltrados.length === 0 ? (
-              <p className="text-sm text-slate-500">Sin pagos para los filtros seleccionados.</p>
+              <p className="text-sm text-slate-400">Sin pagos para los filtros seleccionados.</p>
             ) : (
               <TablaPagos
                 lista={paginacion.itemsPagina}
