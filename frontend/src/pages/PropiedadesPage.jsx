@@ -1101,6 +1101,7 @@ export default function PropiedadesPage() {
                   placeholder="Ej: Reparación de cañerías en el baño, pintura general, cambio de termotanque…"
                   maxLength={LONGITUD_MAX_MOTIVO_MANTENIMIENTO}
                   aria-invalid={!!erroresEdicion.motivo_mantenimiento}
+                  aria-describedby="ayuda-motivo-mantenimiento"
                   className={`${claseCampoPropiedad(!!erroresEdicion.motivo_mantenimiento)} resize-y`}
                 />
                 {erroresEdicion.motivo_mantenimiento ? (
@@ -1110,6 +1111,10 @@ export default function PropiedadesPage() {
                     Visible como badge en el listado. Se limpia al volver a disponible o pasar a alquilada.
                   </p>
                 )}
+                <p id="ayuda-motivo-mantenimiento" className="mt-1 text-xs text-slate-500">
+                  No incluir datos sensibles (salud, ideología, antecedentes o
+                  información ajena al contrato).
+                </p>
               </label>
             )}
             {errorEdicion && (

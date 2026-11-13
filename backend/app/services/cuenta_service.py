@@ -1,4 +1,6 @@
 """Lógica de negocio de cuentas (tenants): alta, consulta y baja de propietarios."""
+from datetime import datetime
+
 from sqlalchemy.exc import IntegrityError
 
 from app import db
@@ -82,6 +84,44 @@ def obtener_cuenta(cuenta_id: int) -> Cuenta:
     if cuenta is None:
         raise ValueError("No existe la cuenta solicitada.")
     return cuenta
+
+
+def exportar_datos_cuenta(cuenta_id: int) -> dict:
+    """Retorna un snapshot JSON de todos los datos de la cuenta (derecho de acceso).
+
+    Incluye cuenta, usuarios (sin credenciales), propiedades, propietarios,
+    inquilinos, contratos y pagos del tenant. Es de solo lectura y ordena por
+    id para que la descarga sea determinística.
+    """
+    from app.models.contrato import Contrato
+    from app.models.inquilino import Inquilino
+    from app.models.pago import Pago
+    from app.models.propiedad import Propiedad
+    from app.models.propietario import Propietario
+    from app.models.usuario import Usuario
+
+    cuenta = obtener_cuenta(cuenta_id)
+    identificador = cuenta.id
+
+    def _listar(modelo):
+        return (
+            modelo.query.filter_by(cuenta_id=identificador)
+            .order_by(modelo.id.asc())
+            .all()
+        )
+
+    return {
+        "generado_en": datetime.utcnow().isoformat() + "Z",
+        "cuenta": cuenta.to_dict(),
+        "usuarios": [usuario.to_dict() for usuario in _listar(Usuario)],
+        "propiedades": [propiedad.to_dict() for propiedad in _listar(Propiedad)],
+        "propietarios": [
+            propietario.to_dict() for propietario in _listar(Propietario)
+        ],
+        "inquilinos": [inquilino.to_dict() for inquilino in _listar(Inquilino)],
+        "contratos": [contrato.to_dict() for contrato in _listar(Contrato)],
+        "pagos": [pago.to_dict() for pago in _listar(Pago)],
+    }
 
 
 def eliminar_cuenta(cuenta_id: int) -> bool:

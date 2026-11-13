@@ -170,7 +170,8 @@ def descargar_recibo(pago_id: int):
     compartido con token firmado de un solo propósito (?token=, emitido por
     GET /<id>/recibo-token y sin requerir sesión). Sin credenciales → 401;
     token válido de otro pago → 403; pago inexistente/anulado → 404 (la
-    anulación revoca el enlace).
+    anulación revoca el enlace). En la vía pública el DNI del locatario se
+    enmascara y la respuesta no se cachea.
     """
     usuario, _ = obtener_usuario_autenticado()
     if usuario is None:
@@ -187,12 +188,16 @@ def descargar_recibo(pago_id: int):
             pago = pago_service.obtener_pago_por_id(pago_id)
         else:
             pago = pago_service.obtener_pago_por_id(pago_id, cuenta_id=cuenta_sesion)
-        buffer = pdf_service.generar_recibo_pdf_bytes(pago)
+        # Enlace público (sin sesión): el DNI del locatario se enmascara.
+        buffer = pdf_service.generar_recibo_pdf_bytes(
+            pago, enmascarar_dni=(usuario is None)
+        )
         return send_file(
             buffer,
             mimetype="application/pdf",
             as_attachment=False,
             download_name=f"Recibo-Pago-{pago.id}.pdf",
+            max_age=0,
         )
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)

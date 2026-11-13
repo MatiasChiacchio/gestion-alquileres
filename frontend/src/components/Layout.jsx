@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { Building2, Users, FileText, Banknote, LayoutDashboard, LogOut, Menu, ShieldCheck, X, KeyRound } from 'lucide-react';
+import { Building2, Users, FileText, Banknote, LayoutDashboard, LogOut, Menu, ShieldCheck, X, KeyRound, User } from 'lucide-react';
 import ConfirmModal from './ConfirmModal.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
@@ -11,6 +11,7 @@ const enlaces = [
   { ruta: '/inquilinos', etiqueta: 'Inquilinos', icono: Users },
   { ruta: '/contratos', etiqueta: 'Contratos', icono: FileText },
   { ruta: '/pagos', etiqueta: 'Cobros', icono: Banknote },
+  { ruta: '/perfil', etiqueta: 'Mi perfil', icono: User },
 ];
 
 const claseEnlace = ({ isActive }) =>
@@ -106,9 +107,16 @@ export default function Layout() {
           <LogOut size={18} />
           Cerrar Sesión
         </button>
-        <p className="px-3 pt-2 text-xs leading-snug text-slate-400">
-          © 2026 RentaSimple. Todos los derechos reservados.
-        </p>
+        <div className="px-3 pt-2 text-xs leading-snug text-slate-400">
+          <p className="m-0">© 2026 RentaSimple. Todos los derechos reservados.</p>
+          <Link
+            to="/privacidad"
+            onClick={alNavegar}
+            className="mt-1 inline-block rounded text-emerald-400 underline-offset-2 outline-none transition-colors hover:text-emerald-300 hover:underline focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+          >
+            Política de privacidad
+          </Link>
+        </div>
       </div>
     </>
   );

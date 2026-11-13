@@ -265,6 +265,7 @@ Las pruebas corren aisladas contra SQLite en memoria (`conftest.py` fija `DATABA
 | `DATABASE_URL` | Conexión SQLAlchemy (TiDB en producción, MariaDB en local) | `mysql+pymysql://usuario:clave@host:4000/gestion_alquileres_db` |
 | `SECRET_KEY` | Firma de JWT de sesión, recuperación y recibos; mínimo 32 caracteres, obligatoria en producción | Salida del generador `secrets` de la sección 5.2 |
 | `JWT_EXPIRATION_MINUTES` | Vigencia del JWT de sesión (operativa continua) | `480` (8 h, defecto) |
+| `RECIBO_TOKEN_EXP_DAYS` | Vigencia del enlace público de recibo (token de propósito único) | `30` (defecto) |
 | `CORS_ORIGINS` | Orígenes extra separados por comas, sin comodines (local + Vercel ya incluidos por defecto) | `https://rentasimple.vercel.app` |
 | `FRONTEND_URL` | URL pública del frontend (arma el enlace de recuperación) | `http://localhost:5173` en local |
 | `RESEND_API_KEY` | Envío por API HTTP de Resend (SMTP bloqueado en Render) | `re_...` |

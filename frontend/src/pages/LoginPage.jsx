@@ -36,6 +36,7 @@ export default function LoginPage() {
   const motivo = parametros.get('motivo');
   const sesionCerradaPorInactividad = motivo === 'inactividad';
   const sesionExpirada = motivo === 'sesion-expirada';
+  const cuentaEliminada = motivo === 'cuenta-eliminada';
   const [identificador, setIdentificador] = useState('');
   const [password, setPassword] = useState('');
   const [mostrarClave, setMostrarClave] = useState(false);
@@ -188,6 +189,17 @@ export default function LoginPage() {
               </div>
             )}
 
+            {cuentaEliminada && !error && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="mb-5 flex items-start gap-2.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2.5 text-sm leading-snug text-emerald-300"
+              >
+                <ShieldCheck size={17} className="mt-0.5 flex-shrink-0" aria-hidden="true" />
+                <span>Tu cuenta y sus datos fueron eliminados.</span>
+              </div>
+            )}
+
             {error && (
               <div
                 role="alert"
@@ -303,9 +315,15 @@ export default function LoginPage() {
               Acceso corporativo · Solicitá tu cuenta a la administración
             </p>
           </form>
-          <p className="mt-6 text-center text-xs text-slate-400">
-            © 2026 RentaSimple. Todos los derechos reservados.
-          </p>
+          <div className="mt-6 text-center text-xs text-slate-400">
+            <p className="m-0">© 2026 RentaSimple. Todos los derechos reservados.</p>
+            <Link
+              to="/privacidad"
+              className="mt-1 inline-block rounded text-emerald-400 underline-offset-2 outline-none transition-colors hover:text-emerald-300 hover:underline focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+            >
+              Política de privacidad
+            </Link>
+          </div>
         </section>
       </div>
     </div>

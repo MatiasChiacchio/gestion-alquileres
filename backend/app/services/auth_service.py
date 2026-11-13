@@ -15,7 +15,9 @@ MINUTOS_VIGENCIA_SESION = 480
 MINUTOS_VIGENCIA_RECUPERACION = 15
 PROPOSITO_RECUPERACION = "recuperacion-clave"
 PROPOSITO_RECIBO = "recibo-pago"
-DIAS_VIGENCIA_RECIBO = 365
+# Vigencia corta por defecto: el enlace público expone datos personales del
+# comprobante (aunque el DNI se enmascara). Configurable por RECIBO_TOKEN_EXP_DAYS.
+DIAS_VIGENCIA_RECIBO = 30
 LONGITUD_MINIMA_CLAVE = 6
 LONGITUD_MINIMA_CLAVE_ADMIN = 12
 PATRON_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -73,6 +75,20 @@ def autenticar_usuario(username: str, password: str) -> Usuario:
     if not usuario.activo:
         raise ValueError("Cuenta deshabilitada. Contacte al administrador.")
     return usuario
+
+
+def verificar_clave(usuario: Usuario, password: str) -> bool:
+    """Confirma la contraseña actual de un usuario para acciones sensibles.
+
+    No autentica ni emite tokens: solo compara el hash. Se usa como
+    confirmación explícita en la baja de cuenta (derecho de supresión).
+    """
+    if usuario is None or not isinstance(password, str) or not password:
+        return False
+    try:
+        return check_password_hash(usuario.password_hash, password)
+    except (TypeError, ValueError):
+        return False
 
 
 def obtener_usuario_por_id(usuario_id: int, cuenta_id: int | None = None) -> Usuario:
@@ -143,6 +159,25 @@ def verificar_token_recuperacion(token: str) -> Usuario | None:
     return usuario
 
 
+def _obtener_dias_vigencia_recibo() -> int:
+    """Resuelve la vigencia del token de recibo desde la configuración.
+
+    Default 30 días; ante valores ausentes, inválidos o no positivos cae al
+    valor seguro. La lectura es tolerante a contextos sin app (tests/CLI).
+    """
+    try:
+        configurados = current_app.config.get(
+            "RECIBO_TOKEN_EXP_DAYS", DIAS_VIGENCIA_RECIBO
+        )
+    except RuntimeError:
+        return DIAS_VIGENCIA_RECIBO
+    try:
+        dias = int(configurados)
+    except (TypeError, ValueError):
+        return DIAS_VIGENCIA_RECIBO
+    return dias if dias > 0 else DIAS_VIGENCIA_RECIBO
+
+
 def generar_token_recibo(pago_id: int) -> str:
     """Genera un token firmado de un solo propósito para compartir un recibo.
 
@@ -151,7 +186,8 @@ def generar_token_recibo(pago_id: int) -> str:
     compartir el JWT de sesión en una URL: otorga acceso total hasta su expiración).
     No se ata a token_version para que el enlace sobreviva a cambios de
     clave; la revocación es la anulación del pago (el token deja de
-    resolver y la ruta responde 404).
+    resolver y la ruta responde 404). La vigencia se limita a 30 días por
+    defecto (RECIBO_TOKEN_EXP_DAYS) para reducir la exposición del recibo.
     """
     try:
         identificador = int(pago_id)
@@ -160,7 +196,7 @@ def generar_token_recibo(pago_id: int) -> str:
     datos = {
         "proposito": PROPOSITO_RECIBO,
         "pago_id": identificador,
-        "exp": datetime.utcnow() + timedelta(days=DIAS_VIGENCIA_RECIBO),
+        "exp": datetime.utcnow() + timedelta(days=_obtener_dias_vigencia_recibo()),
     }
     return jwt.encode(datos, current_app.config["SECRET_KEY"], algorithm="HS256")
 

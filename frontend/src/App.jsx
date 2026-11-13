@@ -16,6 +16,8 @@ const MpCallbackPage = lazy(() => import('./pages/MpCallbackPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 const PagosHistorialPage = lazy(() => import('./pages/PagosHistorialPage'));
 const PagosPage = lazy(() => import('./pages/PagosPage'));
+const PerfilPage = lazy(() => import('./pages/PerfilPage'));
+const PrivacidadPage = lazy(() => import('./pages/PrivacidadPage'));
 const PropiedadesPage = lazy(() => import('./pages/PropiedadesPage'));
 const PropietariosPage = lazy(() => import('./pages/PropietariosPage'));
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'));
@@ -60,6 +62,7 @@ function App() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
+            <Route path="/privacidad" element={<PrivacidadPage />} />
             <Route
               element={
                 <ProtectedRoute>
@@ -76,6 +79,7 @@ function App() {
               <Route path="/pagos/historial" element={<PagosHistorialPage />} />
               <Route path="/pagos" element={<PagosPage />} />
               <Route path="/cobros" element={<PagosPage />} />
+              <Route path="/perfil" element={<PerfilPage />} />
               <Route
                 path="/usuarios"
                 element={

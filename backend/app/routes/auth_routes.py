@@ -1,13 +1,17 @@
 """Rutas REST de autenticación (/api/auth).
 
 El login es público; el resto de la API exige JWT vía @jwt_required.
-Toda la persistencia vive en auth_service (prohibido db/session aquí).
+Toda la persistencia vive en auth_service/cuenta_service (prohibido
+db/session aquí).
 """
-from flask import Blueprint, g, jsonify, request
+import json
+from datetime import datetime
+
+from flask import Blueprint, Response, g, jsonify, request
 
 from app.extensions import limiter, security_logger
-from app.services import auth_service, email_service
-from app.utils.auth import jwt_required, obtener_usuario_autenticado
+from app.services import auth_service, cuenta_service, email_service
+from app.utils.auth import jwt_required, obtener_usuario_autenticado, roles_required
 from app.utils.sanitizacion import texto_seguro_log
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
@@ -144,3 +148,69 @@ def restablecer_clave():
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     return jsonify({"message": "Contraseña actualizada exitosamente."}), 200
+
+
+@auth_bp.route("/mi-cuenta/exportar", methods=["GET"])
+@jwt_required
+@roles_required("ADMIN")
+def exportar_mi_cuenta():
+    """Derecho de acceso: descarga un JSON con todos los datos de la cuenta.
+
+    Solo ADMIN: el snapshot incluye datos personales de terceros (inquilinos
+    y propietarios) de todo el tenant. Se sirve como adjunto y sin caché.
+    """
+    cuenta_id = getattr(g, "cuenta_id", None)
+    if cuenta_id is None:
+        return jsonify({"error": "Sesión sin cuenta asociada."}), 400
+    try:
+        datos = cuenta_service.exportar_datos_cuenta(cuenta_id)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 404
+    contenido = json.dumps(datos, ensure_ascii=False, indent=2)
+    fecha = datetime.utcnow().strftime("%Y%m%d")
+    nombre = f"rentasimple-datos-cuenta-{cuenta_id}-{fecha}.json"
+    return Response(
+        contenido,
+        mimetype="application/json",
+        headers={
+            "Content-Disposition": f'attachment; filename="{nombre}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@auth_bp.route("/mi-cuenta", methods=["DELETE"])
+@limiter.limit("10 per hour")
+@jwt_required
+@roles_required("ADMIN")
+def eliminar_mi_cuenta():
+    """Derecho de supresión: elimina la cuenta y todos sus datos asociados.
+
+    Exige la contraseña actual del administrador como confirmación explícita
+    (evita bajas accidentales o por una sesión robada). La cuenta principal
+    del sistema (id=1) queda protegida por cuenta_service y responde 409.
+    """
+    datos = _cuerpo_json()
+    if datos is None:
+        return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    password = datos.get("password")
+    if not isinstance(password, str) or not password:
+        return jsonify(
+            {"error": "Se requiere la contraseña actual para confirmar la baja."}
+        ), 400
+    usuario = getattr(g, "usuario_actual", None)
+    if not auth_service.verificar_clave(usuario, password):
+        security_logger.warning(
+            "Baja de cuenta rechazada por contraseña inválida | usuario=%s | cuenta=%s",
+            texto_seguro_log(getattr(usuario, "username", None)),
+            texto_seguro_log(getattr(g, "cuenta_id", None)),
+        )
+        return jsonify({"error": "Contraseña incorrecta."}), 401
+    cuenta_id = getattr(g, "cuenta_id", None)
+    if cuenta_id is None:
+        return jsonify({"error": "Sesión sin cuenta asociada."}), 400
+    try:
+        cuenta_service.eliminar_cuenta(cuenta_id)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 409
+    return jsonify({"message": "Cuenta y datos asociados eliminados."}), 200

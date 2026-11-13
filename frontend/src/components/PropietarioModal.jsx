@@ -208,12 +208,17 @@ export default function PropietarioModal({
             <textarea
               value={valores?.notas ?? ''}
               onChange={actualizar('notas')}
-              placeholder="Observaciones del beneficiario..."
+              placeholder="Observaciones operativas del beneficiario..."
               maxLength={500}
               rows={3}
               aria-invalid={!!errores.notas}
+              aria-describedby="ayuda-notas-propietario"
               className={claseCampo(!!errores.notas)}
             />
+            <p id="ayuda-notas-propietario" className="mt-1 text-xs text-slate-500">
+              No incluir datos sensibles (salud, ideología, antecedentes o
+              información ajena al contrato).
+            </p>
             {errores.notas && <p className="mt-1 text-xs text-rose-400">{errores.notas}</p>}
           </label>
           {error && (

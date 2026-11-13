@@ -71,6 +71,19 @@ def _texto_plano(valor, reemplazo="-") -> str:
     return escapar_xml(texto)
 
 
+def _enmascarar_dni(valor) -> str:
+    """Enmascara un DNI/CUIT dejando visibles solo los últimos 3 dígitos.
+
+    Se aplica en el recibo público (enlace compartido) para minimizar la
+    exposición de datos personales. Acepta valores con puntos o guiones.
+    """
+    texto = str(valor or "").strip()
+    digitos = re.sub(r"\D", "", texto)
+    if len(digitos) <= 3:
+        return "***"
+    return f"**.***.{digitos[-3:]}"
+
+
 def _expensas_propiedad(propiedad) -> Decimal:
     """Expensas vigentes de la propiedad (None/ausente → $0.00)."""
     bruto = getattr(propiedad, "expensas", None) if propiedad is not None else None
@@ -117,8 +130,13 @@ def _desglose_pactado_pdf(contrato, propiedad, periodo) -> tuple:
     return canon_prop, expensas_prop, canon_prop + expensas_prop
 
 
-def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
-    """Genera el recibo del pago en PDF y retorna el buffer al inicio."""
+def generar_recibo_pdf_bytes(pago, enmascarar_dni: bool = False) -> io.BytesIO:
+    """Genera el recibo del pago en PDF y retorna el buffer al inicio.
+
+    Con ``enmascarar_dni=True`` (recibo público por enlace compartido) el DNI
+    del locatario se muestra parcialmente; la vista interna autenticada
+    conserva el dato completo.
+    """
     contrato = getattr(pago, "contrato", None)
     inquilino = getattr(contrato, "inquilino", None) if contrato else None
     propiedad = getattr(contrato, "propiedad", None) if contrato else None
@@ -126,7 +144,8 @@ def generar_recibo_pdf_bytes(pago) -> io.BytesIO:
     nombre_locatario = _texto_plano(
         f"{inquilino.nombre} {inquilino.apellido}" if inquilino else "-"
     )
-    dni = _texto_plano(getattr(inquilino, "dni", None))
+    dni_valor = getattr(inquilino, "dni", None)
+    dni = _texto_plano(_enmascarar_dni(dni_valor) if enmascarar_dni else dni_valor)
     direccion = _texto_plano(getattr(propiedad, "direccion", None))
     tipo = _texto_plano(getattr(propiedad, "tipo", None), "Sin categoría")
     medio = _texto_plano(_MEDIOS_LEGIBLES.get(pago.medio_pago, str(pago.medio_pago or "-")))

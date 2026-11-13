@@ -39,6 +39,29 @@ export const renovarToken = async () => {
   return { token, usuario };
 };
 
+// GET /auth/mi-cuenta/exportar -> descarga JSON con todos los datos de la
+// cuenta (derecho de acceso). El backend exige rol ADMIN.
+export const exportarDatosCuenta = async () => {
+  const respuesta = await api.get('/auth/mi-cuenta/exportar', {
+    responseType: 'blob',
+  });
+  const disposicion = respuesta.headers?.['content-disposition'] ?? '';
+  const coincidencia = /filename="?([^";]+)"?/i.exec(disposicion);
+  return {
+    blob: respuesta.data,
+    filename: coincidencia?.[1] || 'rentasimple-datos-cuenta.json',
+  };
+};
+
+// DELETE /auth/mi-cuenta -> baja total de la cuenta (derecho de supresión).
+// Exige la contraseña actual como confirmación explícita. Solo ADMIN.
+export const eliminarCuenta = async (password) => {
+  const respuesta = await api.delete('/auth/mi-cuenta', {
+    data: { password },
+  });
+  return respuesta.data?.message ?? '';
+};
+
 // POST /auth/forgot-password -> mensaje genérico (anti-enumeración)
 export const solicitarRecuperacion = async (email) => {
   const respuesta = await api.post('/auth/forgot-password', { email });

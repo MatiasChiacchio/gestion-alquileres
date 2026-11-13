@@ -120,6 +120,16 @@ class Config:
         _minutos_jwt = MINUTOS_VIGENCIA_SESION_DEFECTO
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(minutes=_minutos_jwt)
 
+    # Vigencia del enlace público de recibo (token firmado de propósito único).
+    # 30 días por defecto: minimiza la exposición de datos personales del
+    # comprobante cuando se comparte por WhatsApp. Configurable por entorno.
+    try:
+        RECIBO_TOKEN_EXP_DAYS = max(
+            int(os.getenv("RECIBO_TOKEN_EXP_DAYS", "30") or 30), 1
+        )
+    except (TypeError, ValueError):
+        RECIBO_TOKEN_EXP_DAYS = 30
+
     # Tope global de cuerpo para adjuntos (defensa en profundidad junto
     # a la validación de 10 MB en contrato_service).
     MAX_CONTENT_LENGTH = 10 * 1024 * 1024

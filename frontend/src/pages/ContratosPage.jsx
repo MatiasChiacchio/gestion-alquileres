@@ -1579,8 +1579,13 @@ export default function ContratosPage() {
                 onChange={actualizarCampoRescision('motivo_rescision')}
                 placeholder="Ej: Mudanza laboral, incumplimiento"
                 maxLength={255}
+                aria-describedby="ayuda-motivo-rescision"
                 className={claseCampoContrato(false)}
               />
+              <span id="ayuda-motivo-rescision" className="mt-1 block text-xs text-slate-500">
+                No incluir datos sensibles (salud, ideología, antecedentes o
+                información ajena al contrato).
+              </span>
             </label>
             {errorRescision && (
               <p role="alert" className="m-0 text-sm text-rose-400">{errorRescision}</p>
