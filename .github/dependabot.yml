@@ -25,6 +25,14 @@ updates:
     labels:
       - dependencias
       - backend
+    # Deprecated 3.x declara Requires-Python >=3.12, pero el CI y el runtime
+    # usan Python 3.11 (ver documentacion/dependabot-prs-2026-11.md).
+    # Es transitiva de limits/Flask-Limiter y la 1.3.1 no tiene CVEs.
+    # Reabrir el bump al migrar el backend a Python 3.12+.
+    ignore:
+      - dependency-name: 'deprecated'
+        update-types:
+          - version-update:semver-major
     groups:
       python-parches:
         patterns:
