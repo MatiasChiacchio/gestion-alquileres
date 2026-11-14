@@ -1,12 +1,12 @@
 import { useId, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  AlertTriangle,
+  TriangleExclamationPoint,
   KeyRound,
-  Loader2,
+  LoaderCircle,
   Save,
   ShieldCheck,
-  Trash2,
+  Trash,
   UserRound,
 } from 'lucide-react';
 import { actualizarMiPerfil, cambiarMiClave, eliminarCuenta } from '../api/authService';
@@ -270,7 +270,7 @@ export default function PerfilPage() {
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 disabled:cursor-wait disabled:opacity-60"
             >
               {guardandoPerfil ? (
-                <Loader2 size={17} className="animate-spin" aria-hidden="true" />
+                <LoaderCircle size={17} className="animate-spin" aria-hidden="true" />
               ) : (
                 <Save size={17} aria-hidden="true" />
               )}
@@ -360,7 +360,7 @@ export default function PerfilPage() {
               className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-sm font-medium text-emerald-300 transition-all hover:bg-emerald-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 disabled:cursor-wait disabled:opacity-60"
             >
               {guardandoClave ? (
-                <Loader2 size={17} className="animate-spin" aria-hidden="true" />
+                <LoaderCircle size={17} className="animate-spin" aria-hidden="true" />
               ) : (
                 <KeyRound size={17} aria-hidden="true" />
               )}
@@ -405,7 +405,7 @@ export default function PerfilPage() {
             onClick={abrirBaja}
             className="mt-5 inline-flex items-center justify-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-sm font-medium text-rose-300 transition-all hover:bg-rose-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60"
           >
-            <Trash2 size={17} aria-hidden="true" />
+            <Trash size={17} aria-hidden="true" />
             Eliminar mi cuenta
           </button>
         ) : (
@@ -435,7 +435,7 @@ export default function PerfilPage() {
               aria-hidden="true"
               className="shrink-0 rounded-full border border-rose-500/30 bg-rose-500/10 p-2 text-rose-400"
             >
-              <AlertTriangle size={20} />
+              <TriangleExclamationPoint size={20} />
             </span>
             <div className="min-w-0">
               <h2 id={idTituloBaja} className="text-base font-semibold tracking-tight text-slate-100">

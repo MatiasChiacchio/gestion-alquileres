@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Edit, MessageCircle, Search, Trash2, X } from 'lucide-react';
+import { SquarePen, MessageCircle, Search, Trash, X } from 'lucide-react';
 import { createInquilino, deleteInquilino, getInquilinos, updateInquilino } from '../api/inquilinoService';
 import { getContratos } from '../api/contratoService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
@@ -153,12 +153,12 @@ export default function InquilinosPage() {
           },
           {
             label: 'Editar datos',
-            icon: <Edit size={16} />,
+            icon: <SquarePen size={16} />,
             onClick: () => abrirEdicion(inquilino),
           },
           {
             label: 'Eliminar',
-            icon: <Trash2 size={16} />,
+            icon: <Trash size={16} />,
             onClick: () => setInquilinoAEliminar(inquilino),
             variant: 'danger',
             hidden: !isAdmin,

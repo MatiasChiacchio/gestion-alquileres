@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { FileQuestion, House } from 'lucide-react';
+import { FileQuestionMark, House } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 
 export default function NotFoundPage() {
@@ -10,7 +10,7 @@ export default function NotFoundPage() {
     <div className="flex min-h-screen w-full items-center justify-center bg-slate-950 px-4">
       <div className="w-full max-w-sm rounded-2xl border border-slate-800/80 bg-slate-900/60 p-8 text-center shadow-2xl shadow-black/50 backdrop-blur-xl">
         <span className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-xl bg-emerald-500/15">
-          <FileQuestion size={28} className="text-emerald-400" />
+          <FileQuestionMark size={28} className="text-emerald-400" />
         </span>
         <p className="m-0 text-5xl font-bold tracking-tight text-slate-100">404</p>
         <h1 className="mt-2 text-lg font-semibold text-slate-100">

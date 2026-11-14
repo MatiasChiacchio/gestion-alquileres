@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { CalendarDays, Calculator, History, Search, X } from 'lucide-react';
+import { CalendarDays, Calculator, RotateCcwClock, Search, X } from 'lucide-react';
 import { getContratos, getDeposito, getEstadoSaldo } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { createPago, deletePago, getCobrosPendientes, getPagos } from '../api/pagoService';
@@ -596,7 +596,7 @@ export default function PagosPage() {
             onClick={() => navigate('/pagos/historial')}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800/80 bg-slate-900/60 px-4 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80"
           >
-            <History size={16} />
+            <RotateCcwClock size={16} />
             Ver historial de pagos
           </button>
         </div>

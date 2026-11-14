@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ExternalLink, Link2, Loader2, MessageCircle, X } from 'lucide-react';
+import { ExternalLink, Link2, LoaderCircle, MessageCircle, X } from 'lucide-react';
 import { crearPreferenciaCobro } from '../api/mercadopagoService.js';
 import BotonCopiarEnlace from './ui/BotonCopiarEnlace.jsx';
 import { formatCurrency } from '../utils/formatters.js';
@@ -104,7 +104,7 @@ export default function ModalCobroMercadoPago({ item, onClose = () => {} }) {
 
         {cargando && (
           <p role="status" className="mt-4 flex items-center gap-2 text-sm text-slate-300">
-            <Loader2 size={16} className="animate-spin" /> Generando enlace de pago...
+            <LoaderCircle size={16} className="animate-spin" /> Generando enlace de pago...
           </p>
         )}
 

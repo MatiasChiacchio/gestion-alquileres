@@ -1,17 +1,17 @@
 import { useId } from 'react';
-import { AlertTriangle, Info, OctagonAlert } from 'lucide-react';
+import { TriangleExclamationPoint, Info, OctagonExclamationPoint } from 'lucide-react';
 import DialogoNativo from './ui/DialogoNativo.jsx';
 
 const CONFIG_VARIANTE = {
   danger: {
-    icono: OctagonAlert,
+    icono: OctagonExclamationPoint,
     contenedorIcono:
       'border border-rose-500/30 bg-rose-500/10 text-rose-400',
     botonConfirmar:
       'bg-rose-600 shadow-lg shadow-rose-600/20 hover:bg-rose-500 focus-visible:ring-rose-500/40',
   },
   warning: {
-    icono: AlertTriangle,
+    icono: TriangleExclamationPoint,
     contenedorIcono:
       'border border-amber-500/30 bg-amber-500/10 text-amber-400',
     botonConfirmar:

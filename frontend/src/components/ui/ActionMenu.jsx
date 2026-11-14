@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { MoreVertical } from 'lucide-react';
+import { EllipsisVertical } from 'lucide-react';
 
 const ANCHO_MENU = 224;
 const SEPARACION = 6;
@@ -176,7 +176,7 @@ export default function ActionMenu({
         id={idTrigger}
         className={`inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-slate-800/60 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 disabled:cursor-not-allowed disabled:opacity-50 ${claseTrigger}`}
       >
-        <MoreVertical size={18} aria-hidden="true" />
+        <EllipsisVertical size={18} aria-hidden="true" />
       </button>
       {abierto && posicion && createPortal(
         <div

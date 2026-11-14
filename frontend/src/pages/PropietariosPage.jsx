@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Edit, ReceiptText, Search, Trash2, X } from 'lucide-react';
+import { SquarePen, ReceiptText, Search, Trash, X } from 'lucide-react';
 import {
   createPropietario,
   deletePropietario,
@@ -225,12 +225,12 @@ export default function PropietariosPage() {
                             },
                             {
                               label: 'Editar datos',
-                              icon: <Edit size={16} />,
+                              icon: <SquarePen size={16} />,
                               onClick: () => abrirEdicion(p),
                             },
                             {
                               label: 'Eliminar',
-                              icon: <Trash2 size={16} />,
+                              icon: <Trash size={16} />,
                               onClick: () => setAEliminar(p),
                               variant: 'danger',
                               hidden: !isAdmin,

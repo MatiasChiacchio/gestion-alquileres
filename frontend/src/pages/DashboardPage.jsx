@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, Banknote, Bell, CheckCircle2, DollarSign, FileText, Home, PiggyBank, PlusCircle, RotateCcw, Scale, TrendingUp, X } from 'lucide-react';
+import { TriangleExclamationPoint, Banknote, Bell, CircleCheck, DollarSign, FileText, House, PiggyBank, CirclePlus, RotateCcw, Scale, TrendingUp, X } from 'lucide-react';
 import { getAlertas } from '../api/alertaService';
 import { getContratos, getDepositosPendientes } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
@@ -133,7 +133,7 @@ const BotonAccionAlerta = ({ icono: Icono, children, onClick }) => (
 const PanelVacio = ({ descartadas, onRestaurar }) => (
   <div className="flex flex-col items-center gap-1.5 px-5 pb-6 pt-5 text-center">
     <span className="mb-0.5 rounded-full border border-emerald-800/50 bg-emerald-950/40 p-2.5 text-emerald-400">
-      <CheckCircle2 size={20} aria-hidden="true" />
+      <CircleCheck size={20} aria-hidden="true" />
     </span>
     <p className="text-sm font-medium text-slate-200">
       {descartadas > 0 ? 'No queda nada a la vista' : 'Sin alertas críticas pendientes'}
@@ -213,7 +213,7 @@ const CentroAlertas = memo(function CentroAlertas({
                 </span>
                 <span className={CLASE_GRUPO_ALERTA}>
                   <span className={claseInsigniaSeveridad(alerta?.severidad)}>
-                    <AlertTriangle size={14} aria-hidden="true" /> {alerta?.severidad === 'roja' ? 'Finalizado' : 'Por finalizar'}
+                    <TriangleExclamationPoint size={14} aria-hidden="true" /> {alerta?.severidad === 'roja' ? 'Finalizado' : 'Por finalizar'}
                   </span>
                   <BotonDescartarAlerta onClick={() => onDescartar(claveVencimiento(alerta))} />
                 </span>
@@ -226,7 +226,7 @@ const CentroAlertas = memo(function CentroAlertas({
                 </span>
                 <span className={CLASE_GRUPO_ALERTA}>
                   <span className={claseInsigniaSeveridad(alerta?.severidad)}>
-                    <AlertTriangle size={14} aria-hidden="true" /> {alerta?.severidad === 'roja' ? 'En mora' : 'Próximo'}
+                    <TriangleExclamationPoint size={14} aria-hidden="true" /> {alerta?.severidad === 'roja' ? 'En mora' : 'Próximo'}
                   </span>
                   <BotonDescartarAlerta onClick={() => onDescartar(claveMora(alerta))} />
                 </span>
@@ -266,7 +266,7 @@ const CentroAlertas = memo(function CentroAlertas({
             {custodiaVisible && (
               <li className={CLASE_FILA_ALERTA}>
                 <span className={`${CLASE_TEXTO_ALERTA} inline-flex items-center gap-1.5`}>
-                  <AlertTriangle size={14} className="shrink-0 text-amber-400" aria-hidden="true" />
+                  <TriangleExclamationPoint size={14} className="shrink-0 text-amber-400" aria-hidden="true" />
                   <span>
                     {custodiaTexto}
                     {mostrarCustodiaTotal && (
@@ -276,7 +276,7 @@ const CentroAlertas = memo(function CentroAlertas({
                 </span>
                 <span className={CLASE_GRUPO_ALERTA}>
                   <span className={claseInsigniaSeveridad('amarilla')}>
-                    <AlertTriangle size={14} aria-hidden="true" /> Por liquidar
+                    <TriangleExclamationPoint size={14} aria-hidden="true" /> Por liquidar
                   </span>
                   <BotonAccionAlerta icono={Scale} onClick={onLiquidarDepositos}>
                     Liquidar
@@ -601,7 +601,7 @@ export default function DashboardPage() {
       titulo: 'Ocupación',
       valorNumerico: porcentajeOcupacion,
       formatear: (n) => `${Math.round(n)}%`,
-      icono: Home,
+      icono: House,
       fondoIcono: 'bg-sky-500/10',
       textoIcono: 'text-sky-400',
       detalle: `${alquiladas} ocupadas · ${disponibles} disponibles`,
@@ -664,7 +664,7 @@ export default function DashboardPage() {
           <Banknote size={18} aria-hidden="true" /> Registrar cobro
         </button>
         <button type="button" onClick={() => navigate('/contratos')} className={CLASE_BOTON_SECUNDARIO}>
-          <PlusCircle size={18} aria-hidden="true" /> Nuevo contrato
+          <CirclePlus size={18} aria-hidden="true" /> Nuevo contrato
         </button>
       </div>
 

@@ -181,10 +181,33 @@ build correcto. `npm audit --audit-level=high` pasa con **3 moderados** de
 `minimatch` vía ESLint. `eslint` sigue con **17 errores + 1 warning**, la misma
 deuda preexistente de `main`; el bump no la modifica.
 
-`lucide-react` 1.68 renombró `*-warning`/`*-alert` a `*-exclamation-point`, pero
-`AlertTriangle`/`AlertCircle` siguen como alias deprecados en 1.70.0 (el build
-resuelve). Queda pendiente migrar a `TriangleAlert`/`CircleAlert` antes de que
-se eliminen los alias.
+`lucide-react` 1.68 renombró `*-warning`/`*-alert` a `*-exclamation-point`, y en
+1.70.0 los nombres canónicos son `TriangleExclamationPoint`,
+`CircleExclamationPoint` y `OctagonExclamationPoint` (`TriangleAlert`,
+`CircleAlert` y `OctagonAlert` ya son alias deprecados). Se migraron las 15
+exportaciones deprecadas que usaba el frontend, sin cambios de glifo ni de
+comportamiento:
+
+| Alias deprecado | Nombre canónico |
+| --- | --- |
+| `AlertCircle`, `CircleAlert` | `CircleExclamationPoint` |
+| `AlertTriangle` | `TriangleExclamationPoint` |
+| `OctagonAlert` | `OctagonExclamationPoint` |
+| `CheckCircle2` | `CircleCheck` |
+| `XCircle` | `CircleX` |
+| `PlusCircle` | `CirclePlus` |
+| `Trash2` | `Trash` |
+| `Edit` | `SquarePen` |
+| `Home` | `House` |
+| `History` | `RotateCcwClock` |
+| `Loader2` | `LoaderCircle` |
+| `MoreVertical` | `EllipsisVertical` |
+| `Building2` | `BuildingComplex` |
+| `FileQuestion` | `FileQuestionMark` |
+
+Se mantuvo el literal `'Home'` de `ActionMenu.jsx` (`evento.key === 'Home'`),
+que es una tecla del DOM y no un icono. Verificado con `npm run build` y
+`eslint` (17 errores + 1 warning, sin cambios respecto del baseline).
 
 ### PR #11 — `Deprecated` 1.3.1 → 3.0.1
 

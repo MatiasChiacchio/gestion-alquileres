@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { AlertTriangle, Bell, FileCheck, FileText, HandCoins, History, Paperclip, PlusCircle, RefreshCw, Scale, Search, Trash2, TrendingUp, X, XCircle } from 'lucide-react';
+import { TriangleExclamationPoint, Bell, FileCheck, FileText, HandCoins, RotateCcwClock, Paperclip, CirclePlus, RefreshCw, Scale, Search, Trash, TrendingUp, X, CircleX } from 'lucide-react';
 import { actualizarDeposito, aplicarAjuste, cambiarEstadoContrato, createContrato, deleteContrato, getContratos, obtenerAdjuntoContrato, procesarVencimientosContratos, renovarContrato, simularAjuste, subirAdjuntoContrato } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { getPropiedades } from '../api/propiedadService';
@@ -532,7 +532,7 @@ export default function ContratosPage() {
       const periodos = Number(contrato.periodos_ajuste_pendientes) || 0;
       return (
         <p className="m-0 inline-flex items-center gap-1 text-xs font-medium text-rose-300">
-          <AlertTriangle size={13} aria-hidden="true" /> Ajuste IPC pendiente desde {formatearFecha(contrato.fecha_ajuste_pendiente)}
+          <TriangleExclamationPoint size={13} aria-hidden="true" /> Ajuste IPC pendiente desde {formatearFecha(contrato.fecha_ajuste_pendiente)}
           {periodos > 1 ? ` (${periodos} ciclos sin aplicar)` : ''}
         </p>
       );
@@ -886,7 +886,7 @@ export default function ContratosPage() {
               },
               {
                 label: 'Eliminar contrato sin pagos',
-                icon: <Trash2 size={16} />,
+                icon: <Trash size={16} />,
                 onClick: () => setContratoAEliminar(contrato),
                 variant: 'danger',
                 hidden: !isAdmin,
@@ -928,7 +928,7 @@ export default function ContratosPage() {
           },
           {
             label: 'Rescindir',
-            icon: <XCircle size={16} />,
+            icon: <CircleX size={16} />,
             onClick: () => abrirRescision(contrato),
             variant: 'danger',
             disabled: deshabilitado,
@@ -1212,7 +1212,7 @@ export default function ContratosPage() {
               onClick={() => setMostrarFormulario(true)}
               className="mt-2 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-emerald-600/25 transition-all duration-150 hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 motion-safe:active:scale-[0.98]"
             >
-              <PlusCircle size={18} aria-hidden="true" /> Nuevo Contrato
+              <CirclePlus size={18} aria-hidden="true" /> Nuevo Contrato
             </button>
           </div>
         )}
@@ -1239,7 +1239,7 @@ export default function ContratosPage() {
                   onClick={() => { setPestanaContratos('historial'); paginacionContratos.resetear(); }}
                   className={clasePestanaContrato(pestanaContratos === 'historial', 'historial')}
                 >
-                  <History size={16} />
+                  <RotateCcwClock size={16} />
                   Historial
                   <span className={claseContadorPestana(pestanaContratos === 'historial', 'historial')}>{conteoHistorial}</span>
                 </button>
@@ -1269,7 +1269,7 @@ export default function ContratosPage() {
             {contratosEnPestana.length === 0 ? (
               <div className="flex flex-col items-center gap-1.5 rounded-2xl border border-slate-800/80 bg-slate-900/50 p-8 text-center">
                 <span className="rounded-full border border-slate-700/60 bg-slate-800/40 p-3 text-slate-400">
-                  <History size={20} aria-hidden="true" />
+                  <RotateCcwClock size={20} aria-hidden="true" />
                 </span>
                 <p className="text-sm font-medium text-slate-200">
                   {pestanaContratos === 'historial' ? 'Sin contratos en el historial' : 'Sin contratos vigentes'}

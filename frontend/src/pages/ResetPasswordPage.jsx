@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, CircleAlert, CircleCheck, KeyRound, Loader2, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, CircleExclamationPoint, CircleCheck, KeyRound, LoaderCircle, ShieldCheck } from 'lucide-react';
 import { restablecerClave } from '../api/authService';
 import PasswordInput from '../components/PasswordInput.jsx';
 
@@ -66,7 +66,7 @@ export default function ResetPasswordPage() {
         {!token ? (
           <>
             <p role="alert" className="mb-4 flex items-center gap-2 rounded-xl border border-red-500/20 bg-red-500/10 px-3.5 py-2.5 text-sm leading-snug text-red-400">
-              <CircleAlert size={16} className="flex-shrink-0" aria-hidden="true" />
+              <CircleExclamationPoint size={16} className="flex-shrink-0" aria-hidden="true" />
               Enlace inválido: falta el token de recuperación.
             </p>
             <Link
@@ -87,7 +87,7 @@ export default function ResetPasswordPage() {
             )}
             {error && (
               <p role="alert" className="mb-4 flex items-center gap-2 rounded-xl border border-red-500/20 bg-red-500/10 px-3.5 py-2.5 text-sm leading-snug text-red-400">
-                <CircleAlert size={16} className="flex-shrink-0" aria-hidden="true" />
+                <CircleExclamationPoint size={16} className="flex-shrink-0" aria-hidden="true" />
                 {error}
               </p>
             )}
@@ -126,7 +126,7 @@ export default function ResetPasswordPage() {
             >
               {enviando ? (
                 <>
-                  <Loader2 size={17} className="animate-spin" aria-hidden="true" />
+                  <LoaderCircle size={17} className="animate-spin" aria-hidden="true" />
                   Guardando…
                 </>
               ) : (

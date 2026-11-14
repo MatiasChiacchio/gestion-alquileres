@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  AlertCircle,
+  CircleExclamationPoint,
   Clock,
   Eye,
   EyeOff,
-  Loader2,
+  LoaderCircle,
   Lock,
   ShieldCheck,
   User,
@@ -206,7 +206,7 @@ export default function LoginPage() {
                 aria-live="assertive"
                 className="mb-5 flex items-start gap-2.5 rounded-xl border border-red-500/20 bg-red-500/10 px-3.5 py-2.5 text-sm leading-snug text-red-400"
               >
-                <AlertCircle size={17} className="mt-0.5 flex-shrink-0" aria-hidden="true" />
+                <CircleExclamationPoint size={17} className="mt-0.5 flex-shrink-0" aria-hidden="true" />
                 <span>{error}</span>
               </div>
             )}
@@ -302,7 +302,7 @@ export default function LoginPage() {
             >
               {enviando ? (
                 <>
-                  <Loader2 size={17} className="animate-spin" aria-hidden="true" />
+                  <LoaderCircle size={17} className="animate-spin" aria-hidden="true" />
                   Iniciando sesión…
                 </>
               ) : (

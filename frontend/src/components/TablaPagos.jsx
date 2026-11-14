@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { Edit, ReceiptText, Trash2 } from 'lucide-react';
+import { SquarePen, ReceiptText, Trash } from 'lucide-react';
 import ActionMenu from './ui/ActionMenu.jsx';
 import {
   conceptoLegible,
@@ -106,12 +106,12 @@ const botones = (pago, {
       },
       {
         label: 'Editar',
-        icon: <Edit size={16} />,
+        icon: <SquarePen size={16} />,
         onClick: () => onEditar?.(pago),
       },
       {
         label: 'Eliminar',
-        icon: <Trash2 size={16} />,
+        icon: <Trash size={16} />,
         onClick: () => onEliminar?.(pago),
         variant: 'danger',
         hidden: !isAdmin,

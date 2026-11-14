@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BadgeCheck, Link2, Loader2, Mail, Unplug, X } from 'lucide-react';
+import { BadgeCheck, Link2, LoaderCircle, Mail, Unplug, X } from 'lucide-react';
 import { crearPreferenciaCobro, desvincularMercadoPago, getEstadoMercadoPago, getOAuthUrl } from '../api/mercadopagoService.js';
 import { enviarRecordatorio } from '../api/pagoService.js';
 import { periodoLegible } from '../utils/pagos.js';
@@ -166,7 +166,7 @@ export default function ModalRecordatorioPago({ item, periodo, onClose = () => {
             className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
           >
             {enviando
-              ? <><Loader2 size={16} className="animate-spin" /> Enviando...</>
+              ? <><LoaderCircle size={16} className="animate-spin" /> Enviando...</>
               : <><Mail size={16} /> Enviar recordatorio por correo</>}
           </button>
           {correoOk && (
@@ -190,7 +190,7 @@ export default function ModalRecordatorioPago({ item, periodo, onClose = () => {
         <section aria-label="Enlace de pago de Mercado Pago">
           {consultandoVinculo && (
             <p role="status" className="flex items-center gap-2 text-sm text-slate-400">
-              <Loader2 size={16} className="animate-spin" /> Consultando cobro online...
+              <LoaderCircle size={16} className="animate-spin" /> Consultando cobro online...
             </p>
           )}
           {!consultandoVinculo && vinculada === false && (
@@ -206,7 +206,7 @@ export default function ModalRecordatorioPago({ item, periodo, onClose = () => {
                 className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#009ee3] px-4 py-2.5 text-sm font-semibold text-white transition-all hover:bg-[#0089c7] disabled:opacity-60"
               >
                 {conectando
-                  ? <><Loader2 size={16} className="animate-spin" /> Conectando...</>
+                  ? <><LoaderCircle size={16} className="animate-spin" /> Conectando...</>
                   : 'Conectar cuenta de Mercado Pago'}
               </button>
               {errorConexion && (
@@ -240,7 +240,7 @@ export default function ModalRecordatorioPago({ item, periodo, onClose = () => {
               className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-sky-800/60 bg-sky-950/50 px-4 py-2.5 text-sm font-medium text-sky-300 transition-all hover:bg-sky-900/60 disabled:cursor-wait disabled:opacity-50"
             >
               {generando
-                ? <><Loader2 size={16} className="animate-spin" /> Generando enlace...</>
+                ? <><LoaderCircle size={16} className="animate-spin" /> Generando enlace...</>
                 : <><Link2 size={16} /> Generar enlace de pago</>}
             </button>
           )}

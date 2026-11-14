@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Check, Edit, MapPin, Search, Trash2, Wrench, X } from 'lucide-react';
+import { TriangleExclamationPoint, Check, SquarePen, MapPin, Search, Trash, Wrench, X } from 'lucide-react';
 import {
   createPropiedad,
   deletePropiedad,
@@ -186,12 +186,12 @@ export default function PropiedadesPage() {
         acciones={[
           {
             label: 'Editar',
-            icon: <Edit size={16} />,
+            icon: <SquarePen size={16} />,
             onClick: () => abrirEdicion(propiedad),
           },
           {
             label: 'Eliminar',
-            icon: <Trash2 size={16} />,
+            icon: <Trash size={16} />,
             onClick: () => solicitarEliminar(propiedad),
             variant: 'danger',
             hidden: !isAdmin,
@@ -1057,7 +1057,7 @@ export default function PropiedadesPage() {
                       {feedbackExpensas.tipo === 'ok' ? (
                         <Check size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
                       ) : (
-                        <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+                        <TriangleExclamationPoint size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
                       )}
                       <span>{feedbackExpensas.mensaje}</span>
                     </p>

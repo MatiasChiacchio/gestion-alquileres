@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Loader2 } from 'lucide-react';
+import { LoaderCircle } from 'lucide-react';
 import { vincularConCodigo } from '../api/mercadopagoService.js';
 
 // Retorno de Mercado Pago tras autorizar (redirect_uri OAuth): canjea el
@@ -52,7 +52,7 @@ export default function MpCallbackPage() {
   return (
     <div className="flex min-h-[60vh] items-center justify-center bg-slate-950">
       <p role="status" className="inline-flex items-center gap-2 text-sm text-slate-300">
-        <Loader2 size={16} className="animate-spin" /> {mensaje}
+        <LoaderCircle size={16} className="animate-spin" /> {mensaje}
       </p>
     </div>
   );

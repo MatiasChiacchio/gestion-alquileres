@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  AlertCircle,
+  CircleExclamationPoint,
   ArrowLeft,
-  Building2,
-  CheckCircle2,
+  BuildingComplex,
+  CircleCheck,
   KeyRound,
-  Loader2,
+  LoaderCircle,
   Mail,
   ShieldCheck,
 } from 'lucide-react';
@@ -78,7 +78,7 @@ export default function ForgotPasswordPage() {
             </span>
             <div className="mt-6 flex items-center gap-3.5">
               <span className="flex h-13 w-13 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-400 to-emerald-700 p-3 shadow-lg shadow-emerald-500/25">
-                <Building2 size={28} className="text-white" aria-hidden="true" />
+                <BuildingComplex size={28} className="text-white" aria-hidden="true" />
               </span>
               <div>
                 <h1 className="text-2xl font-bold tracking-tight text-white">
@@ -119,7 +119,7 @@ export default function ForgotPasswordPage() {
             {/* Marca compacta (móvil) */}
             <div className="mb-6 flex items-center gap-3 lg:hidden">
               <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-700 p-2.5 shadow-lg shadow-emerald-500/25">
-                <Building2 size={22} className="text-white" aria-hidden="true" />
+                <BuildingComplex size={22} className="text-white" aria-hidden="true" />
               </span>
               <div>
                 <p className="text-base font-bold tracking-tight text-white">
@@ -134,7 +134,7 @@ export default function ForgotPasswordPage() {
             {mensaje ? (
               <div className="text-center">
                 <span className="mx-auto flex h-13 w-13 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-400 to-emerald-700 p-3 shadow-lg shadow-emerald-500/25">
-                  <CheckCircle2 size={28} className="text-white" aria-hidden="true" />
+                  <CircleCheck size={28} className="text-white" aria-hidden="true" />
                 </span>
                 <h2 className="mt-5 text-xl font-semibold tracking-tight text-white">
                   Revisá tu correo
@@ -182,7 +182,7 @@ export default function ForgotPasswordPage() {
                     aria-live="assertive"
                     className="mb-5 flex items-start gap-2.5 rounded-xl border border-red-500/20 bg-red-500/10 px-3.5 py-2.5 text-sm leading-snug text-red-400"
                   >
-                    <AlertCircle size={17} className="mt-0.5 flex-shrink-0" aria-hidden="true" />
+                    <CircleExclamationPoint size={17} className="mt-0.5 flex-shrink-0" aria-hidden="true" />
                     <span>{error}</span>
                   </div>
                 )}
@@ -218,7 +218,7 @@ export default function ForgotPasswordPage() {
                 <button type="submit" disabled={enviando} className={botonPrimario}>
                   {enviando ? (
                     <>
-                      <Loader2 size={17} className="animate-spin" aria-hidden="true" />
+                      <LoaderCircle size={17} className="animate-spin" aria-hidden="true" />
                       Enviando instrucciones…
                     </>
                   ) : (

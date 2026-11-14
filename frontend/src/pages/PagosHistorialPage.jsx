@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, History, Search } from 'lucide-react';
+import { ArrowLeft, RotateCcwClock, Search } from 'lucide-react';
 import { getContratos } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { deletePago, getPagos } from '../api/pagoService';
@@ -140,7 +140,7 @@ export default function PagosHistorialPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="inline-flex items-center gap-2 text-2xl font-bold tracking-tight text-slate-100">
-            <History size={22} /> Historial de pagos
+            <RotateCcwClock size={22} /> Historial de pagos
           </h1>
           <p className="mt-1 text-sm text-slate-400">
             Auditoría de pagos: filtrá por período o estado, con comprobante PDF, edición y baja.
