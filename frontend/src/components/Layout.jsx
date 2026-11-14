@@ -11,7 +11,6 @@ const enlaces = [
   { ruta: '/inquilinos', etiqueta: 'Inquilinos', icono: Users },
   { ruta: '/contratos', etiqueta: 'Contratos', icono: FileText },
   { ruta: '/pagos', etiqueta: 'Cobros', icono: Banknote },
-  { ruta: '/perfil', etiqueta: 'Mi perfil', icono: User },
 ];
 
 const claseEnlace = ({ isActive }) =>
@@ -93,6 +92,10 @@ export default function Layout() {
             Usuarios
           </NavLink>
         )}
+        <NavLink to="/perfil" onClick={alNavegar} className={claseEnlace}>
+          <User size={18} />
+          Mi perfil
+        </NavLink>
       </div>
       <div className="mt-auto flex flex-col gap-1 border-t border-slate-800/80 pt-4">
         <p className="truncate px-3 text-xs text-slate-400" title={usuario?.nombre ?? ''}>

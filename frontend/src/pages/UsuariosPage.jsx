@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { KeyRound, Pencil, Plus, Power, Search, ShieldCheck, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { KeyRound, Pencil, Plus, Power, Search, ShieldCheck, UserRound, X } from 'lucide-react';
 import {
   actualizarUsuario,
   cambiarEstadoUsuario,
@@ -298,6 +299,21 @@ export default function UsuariosPage() {
 
   const botonesAccion = (usuario, compacto = false) => {
     const esPropia = usuarioActual?.id === usuario.id;
+    // El perfil propio se gestiona en /perfil: la gestión de usuarios no
+    // duplica esa edición. El rol y el estado siguen siendo administrativos.
+    if (esPropia) {
+      return (
+        <Link
+          to="/perfil"
+          title="Tus datos se editan desde Mi perfil"
+          aria-label="Ir a Mi perfil para editar tus datos"
+          className="inline-flex items-center gap-1 rounded p-1.5 text-xs text-emerald-400 transition-colors hover:bg-slate-800/60 hover:text-emerald-300"
+        >
+          <UserRound size={16} />
+          Mi perfil
+        </Link>
+      );
+    }
     const claseBase = compacto
       ? 'rounded p-1.5 disabled:opacity-50'
       : 'inline-flex items-center gap-1 rounded p-1.5 text-xs disabled:opacity-50';

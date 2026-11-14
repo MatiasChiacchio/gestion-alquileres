@@ -150,6 +150,80 @@ def restablecer_clave():
     return jsonify({"message": "Contraseña actualizada exitosamente."}), 200
 
 
+@auth_bp.route("/mi-perfil", methods=["PUT"])
+@jwt_required
+def actualizar_mi_perfil():
+    """Rectificación: cada usuario edita sus propios datos personales.
+
+    Solo acepta nombre, username y email (el rol y el estado siguen siendo
+    potestad del administrador en /api/usuarios). Colisiones → 409 y los
+    valores inválidos → 400.
+    """
+    datos = _cuerpo_json()
+    if datos is None:
+        return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    try:
+        usuario = auth_service.actualizar_usuario(
+            int(g.usuario_id),
+            nombre=datos.get("nombre"),
+            username=datos.get("username"),
+            email=datos.get("email"),
+            cuenta_id=getattr(g, "cuenta_id", None),
+        )
+        return jsonify({"data": usuario.to_dict()}), 200
+    except ValueError as exc:
+        mensaje = str(exc)
+        if mensaje == "Usuario no encontrado.":
+            codigo = 404
+        elif "ya está en uso" in mensaje or "ya está registrado" in mensaje:
+            codigo = 409
+        else:
+            codigo = 400
+        return jsonify({"error": mensaje}), codigo
+
+
+@auth_bp.route("/mi-perfil/password", methods=["PUT"])
+@limiter.limit("10 per hour")
+@jwt_required
+def cambiar_mi_clave():
+    """Cambia la contraseña propia confirmando la actual.
+
+    La rotación revoca los JWT vigentes (token_version); por eso se devuelve
+    un token nuevo para no expulsar al usuario. La contraseña incorrecta
+    responde 401 y queda registrada en el log de seguridad.
+    """
+    datos = _cuerpo_json()
+    if datos is None:
+        return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    actual = datos.get("password_actual") or datos.get("current_password")
+    nueva = datos.get("new_password")
+    if not isinstance(actual, str) or not actual:
+        return jsonify({"error": "Se requiere la contraseña actual."}), 400
+    if not isinstance(nueva, str) or not nueva:
+        return jsonify({"error": "Se requiere la nueva contraseña."}), 400
+    usuario = getattr(g, "usuario_actual", None)
+    try:
+        auth_service.cambiar_clave(usuario, actual, nueva)
+    except ValueError as exc:
+        mensaje = str(exc)
+        if mensaje == "La contraseña actual no es correcta.":
+            security_logger.warning(
+                "Cambio de clave rechazado por contraseña inválida | usuario=%s | cuenta=%s",
+                texto_seguro_log(getattr(usuario, "username", None)),
+                texto_seguro_log(getattr(g, "cuenta_id", None)),
+            )
+            return jsonify({"error": mensaje}), 401
+        return jsonify({"error": mensaje}), 400
+    token = auth_service.generar_token(usuario)
+    return jsonify(
+        {
+            "message": "Contraseña actualizada exitosamente.",
+            "token": token,
+            "usuario": usuario.to_dict(),
+        }
+    ), 200
+
+
 @auth_bp.route("/mi-cuenta/exportar", methods=["GET"])
 @jwt_required
 @roles_required("ADMIN")

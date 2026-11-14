@@ -235,6 +235,18 @@ def restablecer_clave(usuario: Usuario, nueva_clave: str) -> Usuario:
     return usuario
 
 
+def cambiar_clave(usuario: Usuario, clave_actual: str, nueva_clave: str) -> Usuario:
+    """Cambia la contraseña propia tras confirmar la actual.
+
+    La rotación incrementa ``token_version`` y revoca los JWT en vuelo; la
+    ruta emite un token nuevo para que la sesión no se corte. La clave
+    actual nunca se registra en logs.
+    """
+    if not verificar_clave(usuario, clave_actual):
+        raise ValueError("La contraseña actual no es correcta.")
+    return restablecer_clave(usuario, nueva_clave)
+
+
 def registrar_usuario(username: str, password: str, nombre: str, email: str, rol: str = "OPERADOR", cuenta_id: int | None = None) -> Usuario:
     """Valida y crea un usuario nuevo; lanza ValueError con el detalle."""
     from app.models.usuario import ROLES_VALIDOS

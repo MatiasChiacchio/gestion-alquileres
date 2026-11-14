@@ -39,17 +39,25 @@ export const renovarToken = async () => {
   return { token, usuario };
 };
 
-// GET /auth/mi-cuenta/exportar -> descarga JSON con todos los datos de la
-// cuenta (derecho de acceso). El backend exige rol ADMIN.
-export const exportarDatosCuenta = async () => {
-  const respuesta = await api.get('/auth/mi-cuenta/exportar', {
-    responseType: 'blob',
+// PUT /auth/mi-perfil -> rectificación de los propios datos personales.
+// El backend valida duplicados (409) y formatos (400).
+export const actualizarMiPerfil = async (datos) => {
+  const respuesta = await api.put('/auth/mi-perfil', datos);
+  return respuesta.data?.data ?? null;
+};
+
+// PUT /auth/mi-perfil/password -> rota la clave confirmando la actual.
+// Devuelve un token nuevo porque la rotación revoca los JWT en vuelo.
+export const cambiarMiClave = async (passwordActual, nuevaClave) => {
+  const respuesta = await api.put('/auth/mi-perfil/password', {
+    password_actual: passwordActual,
+    new_password: nuevaClave,
   });
-  const disposicion = respuesta.headers?.['content-disposition'] ?? '';
-  const coincidencia = /filename="?([^";]+)"?/i.exec(disposicion);
+  const cuerpo = respuesta.data?.data ?? respuesta.data ?? {};
   return {
-    blob: respuesta.data,
-    filename: coincidencia?.[1] || 'rentasimple-datos-cuenta.json',
+    token: cuerpo.token ?? null,
+    usuario: cuerpo.usuario ?? null,
+    mensaje: respuesta.data?.message ?? '',
   };
 };
 

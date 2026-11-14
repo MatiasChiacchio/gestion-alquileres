@@ -1,6 +1,8 @@
 /* eslint-disable react-refresh/only-export-components -- Provider + hook co-ubicados a propósito */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
+  guardarToken,
+  guardarUsuario,
   limpiarSesion,
   obtenerToken,
   obtenerUsuarioGuardado,
@@ -17,6 +19,7 @@ const AuthContext = createContext({
   login: async () => {},
   logout: () => {},
   renovarSesion: async () => {},
+  sincronizarSesion: () => {},
 });
 
 export function AuthProvider({ children }) {
@@ -79,6 +82,20 @@ export function AuthProvider({ children }) {
     return nuevoToken;
   }, []);
 
+  // Sincroniza el estado tras una edición del propio perfil (o una rotación
+  // de contraseña, que además trae un token nuevo). Persiste ambos valores
+  // para que el refresco de la página conserve los datos actualizados.
+  const sincronizarSesion = useCallback(({ usuario: nuevoUsuario, token: nuevoToken } = {}) => {
+    if (nuevoToken) {
+      guardarToken(nuevoToken);
+      setToken(nuevoToken);
+    }
+    if (nuevoUsuario) {
+      guardarUsuario(nuevoUsuario);
+      setUsuario(nuevoUsuario);
+    }
+  }, []);
+
   const valor = useMemo(
     () => ({
       usuario,
@@ -90,8 +107,9 @@ export function AuthProvider({ children }) {
       login,
       logout,
       renovarSesion,
+      sincronizarSesion,
     }),
-    [usuario, token, cargando, login, logout, renovarSesion],
+    [usuario, token, cargando, login, logout, renovarSesion, sincronizarSesion],
   );
 
   return <AuthContext.Provider value={valor}>{children}</AuthContext.Provider>;

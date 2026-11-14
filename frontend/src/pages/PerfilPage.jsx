@@ -2,13 +2,14 @@ import { useId, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
-  Download,
+  KeyRound,
   Loader2,
+  Save,
   ShieldCheck,
   Trash2,
   UserRound,
 } from 'lucide-react';
-import { eliminarCuenta, exportarDatosCuenta } from '../api/authService';
+import { actualizarMiPerfil, cambiarMiClave, eliminarCuenta } from '../api/authService';
 import PasswordInput from '../components/PasswordInput.jsx';
 import DialogoNativo from '../components/ui/DialogoNativo.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -17,46 +18,115 @@ const entradaClase =
   'w-full rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all [color-scheme:dark] ' +
   'focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50';
 
-const datoClase = 'text-sm text-slate-300';
+const etiquetaClase = 'mb-1 block text-sm font-medium text-slate-300';
+const PATRON_EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+const formVacioClaves = { actual: '', nueva: '', repetir: '' };
 
 export default function PerfilPage() {
-  const { usuario, isAdmin, logout } = useAuth();
+  const { usuario, isAdmin, logout, sincronizarSesion } = useAuth();
   const navigate = useNavigate();
   const idTituloBaja = useId();
   const idDescripcionBaja = useId();
 
-  const [descargando, setDescargando] = useState(false);
-  const [mensajeExport, setMensajeExport] = useState('');
-  const [errorExport, setErrorExport] = useState('');
+  const [form, setForm] = useState({
+    nombre: usuario?.nombre ?? '',
+    username: usuario?.username ?? '',
+    email: usuario?.email ?? '',
+  });
+  const [guardandoPerfil, setGuardandoPerfil] = useState(false);
+  const [mensajePerfil, setMensajePerfil] = useState('');
+  const [errorPerfil, setErrorPerfil] = useState('');
+
+  const [claves, setClaves] = useState(formVacioClaves);
+  const [guardandoClave, setGuardandoClave] = useState(false);
+  const [mensajeClave, setMensajeClave] = useState('');
+  const [errorClave, setErrorClave] = useState('');
 
   const [modalBaja, setModalBaja] = useState(false);
   const [password, setPassword] = useState('');
   const [errorBaja, setErrorBaja] = useState('');
   const [eliminando, setEliminando] = useState(false);
 
-  const descargarDatos = async () => {
-    setDescargando(true);
-    setMensajeExport('');
-    setErrorExport('');
+  const actualizarCampo = (campo) => (evento) => {
+    setMensajePerfil('');
+    setErrorPerfil('');
+    setForm((previo) => ({ ...previo, [campo]: evento.target.value }));
+  };
+
+  const actualizarCampoClave = (campo) => (evento) => {
+    setMensajeClave('');
+    setErrorClave('');
+    setClaves((previo) => ({ ...previo, [campo]: evento.target.value }));
+  };
+
+  const manejarGuardarPerfil = async (evento) => {
+    evento.preventDefault();
+    setMensajePerfil('');
+    setErrorPerfil('');
+    const nombre = form.nombre.trim();
+    const username = form.username.trim();
+    const email = form.email.trim().toLowerCase();
+    if (!nombre || !username) {
+      setErrorPerfil('Nombre y usuario son obligatorios.');
+      return;
+    }
+    if (!PATRON_EMAIL.test(email)) {
+      setErrorPerfil('El correo no tiene un formato válido.');
+      return;
+    }
+    setGuardandoPerfil(true);
     try {
-      const { blob, filename } = await exportarDatosCuenta();
-      const url = URL.createObjectURL(blob);
-      const enlace = document.createElement('a');
-      enlace.href = url;
-      enlace.download = filename;
-      document.body.appendChild(enlace);
-      enlace.click();
-      enlace.remove();
-      URL.revokeObjectURL(url);
-      setMensajeExport('Descarga generada. Revisá tu carpeta de descargas.');
+      const actualizado = await actualizarMiPerfil({ nombre, username, email });
+      sincronizarSesion({ usuario: actualizado });
+      setForm({
+        nombre: actualizado?.nombre ?? nombre,
+        username: actualizado?.username ?? username,
+        email: actualizado?.email ?? email,
+      });
+      setMensajePerfil('Tus datos se actualizaron correctamente.');
     } catch (err) {
-      console.error('Error al exportar los datos de la cuenta:', err);
-      setErrorExport(
-        err.response?.data?.error ||
-          'No se pudieron descargar los datos. Intentá nuevamente.',
+      console.error('Error al actualizar el perfil:', err);
+      setErrorPerfil(
+        err.response?.data?.error || 'No se pudieron guardar los cambios.',
       );
     } finally {
-      setDescargando(false);
+      setGuardandoPerfil(false);
+    }
+  };
+
+  const manejarCambiarClave = async (evento) => {
+    evento.preventDefault();
+    setMensajeClave('');
+    setErrorClave('');
+    if (!claves.actual) {
+      setErrorClave('Ingresá tu contraseña actual.');
+      return;
+    }
+    if (claves.nueva.length < 6) {
+      setErrorClave('La nueva contraseña debe tener al menos 6 caracteres.');
+      return;
+    }
+    if (claves.nueva !== claves.repetir) {
+      setErrorClave('La nueva contraseña y su repetición no coinciden.');
+      return;
+    }
+    setGuardandoClave(true);
+    try {
+      const { token, usuario: actualizado } = await cambiarMiClave(
+        claves.actual,
+        claves.nueva,
+      );
+      sincronizarSesion({ usuario: actualizado, token });
+      setClaves(formVacioClaves);
+      setMensajeClave('Contraseña actualizada. Tu sesión sigue activa.');
+    } catch (err) {
+      console.error('Error al cambiar la contraseña:', err);
+      setErrorClave(
+        err.response?.data?.error || 'No se pudo cambiar la contraseña.',
+      );
+    } finally {
+      setGuardandoClave(false);
     }
   };
 
@@ -106,8 +176,8 @@ export default function PerfilPage() {
           Mi perfil
         </h1>
         <p className="mt-1 text-sm text-slate-400">
-          Consultá tus datos, descargá una copia y gestioná la privacidad de tu
-          cuenta.
+          Actualizá tus datos personales, cambiá tu contraseña y gestioná la
+          privacidad de tu cuenta.
         </p>
       </header>
 
@@ -122,110 +192,234 @@ export default function PerfilPage() {
             </span>
             <div>
               <h2 id="datos-cuenta" className="text-base font-semibold text-slate-100">
-                Datos de la cuenta
+                Datos personales
               </h2>
-              <p className="text-xs text-slate-400">Información de tu usuario</p>
+              <p className="text-xs text-slate-400">
+                Nombre, usuario y correo de contacto
+              </p>
             </div>
           </div>
 
-          <dl className="mt-5 grid gap-3">
+          <form onSubmit={manejarGuardarPerfil} className="mt-5 grid gap-3">
             <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Nombre</dt>
-              <dd className={datoClase}>{usuario?.nombre || '—'}</dd>
+              <label htmlFor="perfil-nombre" className={etiquetaClase}>
+                Nombre completo
+              </label>
+              <input
+                id="perfil-nombre"
+                type="text"
+                autoComplete="name"
+                value={form.nombre}
+                onChange={actualizarCampo('nombre')}
+                disabled={guardandoPerfil}
+                required
+                className={entradaClase}
+              />
             </div>
             <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Usuario</dt>
-              <dd className={datoClase}>{usuario?.username || '—'}</dd>
+              <label htmlFor="perfil-usuario" className={etiquetaClase}>
+                Nombre de usuario
+              </label>
+              <input
+                id="perfil-usuario"
+                type="text"
+                autoComplete="username"
+                value={form.username}
+                onChange={actualizarCampo('username')}
+                disabled={guardandoPerfil}
+                required
+                className={entradaClase}
+              />
             </div>
             <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Correo</dt>
-              <dd className={datoClase}>{usuario?.email || '—'}</dd>
+              <label htmlFor="perfil-email" className={etiquetaClase}>
+                Correo electrónico
+              </label>
+              <input
+                id="perfil-email"
+                type="email"
+                autoComplete="email"
+                value={form.email}
+                onChange={actualizarCampo('email')}
+                disabled={guardandoPerfil}
+                required
+                placeholder="ejemplo@gmail.com"
+                className={entradaClase}
+              />
             </div>
-            <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Rol</dt>
-              <dd className={datoClase}>{usuario?.rol || '—'}</dd>
-            </div>
-          </dl>
+            <p className="text-xs text-slate-500">
+              Rol asignado: <span className="font-medium text-slate-300">{usuario?.rol || '—'}</span>.
+              El rol y el estado de la cuenta los administra la persona a cargo
+              del sistema.
+            </p>
+
+            {mensajePerfil && (
+              <p role="status" className="text-xs text-emerald-400">
+                {mensajePerfil}
+              </p>
+            )}
+            {errorPerfil && (
+              <p role="alert" className="text-xs text-rose-400">
+                {errorPerfil}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={guardandoPerfil}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 disabled:cursor-wait disabled:opacity-60"
+            >
+              {guardandoPerfil ? (
+                <Loader2 size={17} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Save size={17} aria-hidden="true" />
+              )}
+              {guardandoPerfil ? 'Guardando…' : 'Guardar cambios'}
+            </button>
+          </form>
         </section>
 
         <section
-          aria-labelledby="privacidad-datos"
+          aria-labelledby="clave-cuenta"
           className="rounded-2xl border border-slate-800/80 bg-slate-900/60 p-6 shadow-xl shadow-black/20"
         >
           <div className="flex items-center gap-3">
             <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-500/25 bg-emerald-500/10 text-emerald-400">
-              <ShieldCheck size={20} aria-hidden="true" />
+              <KeyRound size={20} aria-hidden="true" />
             </span>
             <div>
-              <h2 id="privacidad-datos" className="text-base font-semibold text-slate-100">
-                Privacidad y datos
+              <h2 id="clave-cuenta" className="text-base font-semibold text-slate-100">
+                Contraseña
               </h2>
-              <p className="text-xs text-slate-400">Derechos ARCO · Ley 25.326</p>
+              <p className="text-xs text-slate-400">
+                Confirmá tu clave actual para cambiarla
+              </p>
             </div>
           </div>
 
-          <p className="mt-4 text-sm leading-relaxed text-slate-300">
-            Podés descargar una copia de todos los datos de tu cuenta o
-            solicitar su eliminación. También podés leer la{' '}
-            <Link
-              to="/privacidad"
-              className="font-medium text-emerald-400 underline-offset-2 hover:text-emerald-300 hover:underline"
-            >
-              Política de Privacidad
-            </Link>
-            .
-          </p>
-
-          {isAdmin ? (
-            <div className="mt-5 flex flex-col gap-3">
-              <button
-                type="button"
-                onClick={descargarDatos}
-                disabled={descargando}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-900/60 px-4 py-2.5 text-sm font-medium text-slate-200 transition-all hover:bg-slate-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 disabled:cursor-wait disabled:opacity-60"
-              >
-                {descargando ? (
-                  <Loader2 size={17} className="animate-spin" aria-hidden="true" />
-                ) : (
-                  <Download size={17} aria-hidden="true" />
-                )}
-                {descargando ? 'Generando descarga…' : 'Descargar mis datos'}
-              </button>
-              <button
-                type="button"
-                onClick={abrirBaja}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-sm font-medium text-rose-300 transition-all hover:bg-rose-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60"
-              >
-                <Trash2 size={17} aria-hidden="true" />
-                Eliminar mi cuenta
-              </button>
+          <form onSubmit={manejarCambiarClave} className="mt-5 grid gap-3">
+            <div>
+              <label htmlFor="perfil-clave-actual" className={etiquetaClase}>
+                Contraseña actual
+              </label>
+              <PasswordInput
+                id="perfil-clave-actual"
+                name="password_actual"
+                autoComplete="current-password"
+                value={claves.actual}
+                onChange={actualizarCampoClave('actual')}
+                disabled={guardandoClave}
+                className={entradaClase}
+              />
             </div>
-          ) : (
-            <p className="mt-4 rounded-xl border border-slate-700/80 bg-slate-950/40 p-3 text-xs leading-relaxed text-slate-400">
-              Solo un administrador de la cuenta puede descargar todos los datos
-              o eliminarla. Si necesitás ejercer estos derechos, contactá a la
-              administración.
-            </p>
-          )}
+            <div>
+              <label htmlFor="perfil-clave-nueva" className={etiquetaClase}>
+                Nueva contraseña
+              </label>
+              <PasswordInput
+                id="perfil-clave-nueva"
+                name="new_password"
+                autoComplete="new-password"
+                value={claves.nueva}
+                onChange={actualizarCampoClave('nueva')}
+                disabled={guardandoClave}
+                minLength={6}
+                className={entradaClase}
+              />
+            </div>
+            <div>
+              <label htmlFor="perfil-clave-repetir" className={etiquetaClase}>
+                Repetir nueva contraseña
+              </label>
+              <PasswordInput
+                id="perfil-clave-repetir"
+                name="repetir_password"
+                autoComplete="new-password"
+                value={claves.repetir}
+                onChange={actualizarCampoClave('repetir')}
+                disabled={guardandoClave}
+                minLength={6}
+                className={entradaClase}
+              />
+            </div>
 
-          {mensajeExport && (
-            <p role="status" className="mt-3 text-xs text-emerald-400">
-              {mensajeExport}
-            </p>
-          )}
-          {errorExport && (
-            <p role="alert" className="mt-3 text-xs text-rose-400">
-              {errorExport}
-            </p>
-          )}
+            {mensajeClave && (
+              <p role="status" className="text-xs text-emerald-400">
+                {mensajeClave}
+              </p>
+            )}
+            {errorClave && (
+              <p role="alert" className="text-xs text-rose-400">
+                {errorClave}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={guardandoClave}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-sm font-medium text-emerald-300 transition-all hover:bg-emerald-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 disabled:cursor-wait disabled:opacity-60"
+            >
+              {guardandoClave ? (
+                <Loader2 size={17} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <KeyRound size={17} aria-hidden="true" />
+              )}
+              {guardandoClave ? 'Actualizando…' : 'Cambiar contraseña'}
+            </button>
+          </form>
         </section>
       </div>
 
-      <p className="mt-6 text-xs leading-relaxed text-slate-500">
-        La descarga incluye la cuenta, propiedades, propietarios, inquilinos,
-        contratos y pagos. La eliminación es irreversible y borra en cascada
-        todos esos registros.
-      </p>
+      <section
+        aria-labelledby="privacidad-datos"
+        className="mt-5 rounded-2xl border border-slate-800/80 bg-slate-900/60 p-6 shadow-xl shadow-black/20"
+      >
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-500/25 bg-emerald-500/10 text-emerald-400">
+            <ShieldCheck size={20} aria-hidden="true" />
+          </span>
+          <div>
+            <h2 id="privacidad-datos" className="text-base font-semibold text-slate-100">
+              Privacidad y datos
+            </h2>
+            <p className="text-xs text-slate-400">Derechos ARCO · Ley 25.326</p>
+          </div>
+        </div>
+
+        <p className="mt-4 text-sm leading-relaxed text-slate-300">
+          Podés solicitar una copia de los datos de tu cuenta escribiéndonos
+          desde la{' '}
+          <Link
+            to="/privacidad"
+            className="font-medium text-emerald-400 underline-offset-2 hover:text-emerald-300 hover:underline"
+          >
+            Política de Privacidad
+          </Link>
+          . Si sos administrador, también podés eliminar la cuenta y todos sus
+          datos desde acá.
+        </p>
+
+        {isAdmin ? (
+          <button
+            type="button"
+            onClick={abrirBaja}
+            className="mt-5 inline-flex items-center justify-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-sm font-medium text-rose-300 transition-all hover:bg-rose-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60"
+          >
+            <Trash2 size={17} aria-hidden="true" />
+            Eliminar mi cuenta
+          </button>
+        ) : (
+          <p className="mt-4 rounded-xl border border-slate-700/80 bg-slate-950/40 p-3 text-xs leading-relaxed text-slate-400">
+            Solo la persona administradora de la cuenta puede eliminarla. Si
+            necesitás ejercer este derecho, contactá a la administración.
+          </p>
+        )}
+
+        <p className="mt-4 text-xs leading-relaxed text-slate-500">
+          La eliminación es irreversible y borra en cascada propiedades,
+          propietarios, inquilinos, contratos y pagos.
+        </p>
+      </section>
 
       <DialogoNativo
         abierto={modalBaja}

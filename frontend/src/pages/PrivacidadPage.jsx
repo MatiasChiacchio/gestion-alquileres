@@ -214,12 +214,12 @@ export default function PrivacidadPage() {
               <li><strong className="text-slate-100">Oposición:</strong> oponerte a un tratamiento determinado.</li>
             </ul>
             <p className={claseTexto}>
-              Si sos administrador de una cuenta, podés descargar todos los
-              datos desde <strong className="text-slate-100">Mi perfil → Privacidad y datos</strong> y
-              eliminar la cuenta desde el mismo lugar, con confirmación de
-              contraseña. Si sos inquilino o propietario, contactá primero a la
-              administración que cargó tus datos; RentaSimple la asistirá para
-              responder tu pedido.
+              Si sos administrador de una cuenta, podés eliminar la cuenta y
+              todos sus datos desde <strong className="text-slate-100">Mi perfil → Privacidad y datos</strong>,
+              con confirmación de contraseña. Para solicitar una copia de los
+              datos, escribinos al correo de contacto. Si sos inquilino o
+              propietario, contactá primero a la administración que cargó tus
+              datos; RentaSimple la asistirá para responder tu pedido.
             </p>
             <p className={claseTexto}>
               También podés escribirnos a{' '}
