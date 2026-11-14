@@ -912,17 +912,26 @@ def registrar_pago(
     concepto: str | None = None,
     mp_payment_id: str | None = None,
     clave_idempotencia: str | None = None,
+    monto_total=None,
 ) -> Pago:
     """Registra un pago calculando mora por día de vencimiento (RF05 + mora).
 
-    El monto ingresado es la base del alquiler. El interés punitorio se
-    devenga sobre el saldo de capital pendiente previo al pago
+    El monto ingresado en `monto` es la base del alquiler. El interés
+    punitorio se devenga sobre el saldo de capital pendiente previo al pago
     (canon menos bases ya acreditadas), no sobre el nominal original
     ni sobre el monto del pago nuevo: los parciales pagados en fecha
     reducen la base punible. Solo se suma al total si `incluir_mora`
     es verdadero (opt-in del operador para bonificar o diferir la
     mora); los días de atraso siempre se persisten como trazabilidad
     fáctica del pago tardío.
+
+    Alternativamente, `monto_total` define el importe bruto a cobrar (lo
+    que efectivamente paga el inquilino). El servicio descuenta primero
+    el interés punitorio recalculado y aplica el resto como base de
+    capital, de modo que el total persistido coincida exactamente con el
+    importe indicado. Si el total no alcanza a cubrir la mora, se
+    bonifica el interés y el importe entero se imputa a capital. Es la
+    vía que usa el formulario de cobro para reflejar el total exigible.
 
     Con `concepto="DEPOSITO"` delega al cobro de garantía: sin mora ni
     día de corte (el período se deriva del mes de la fecha de pago).
@@ -938,14 +947,16 @@ def registrar_pago(
     """
     if _validar_concepto(concepto) == "DEPOSITO":
         return registrar_cobro_deposito(
-            contrato_id, monto, fecha_pago, medio_pago,
+            contrato_id,
+            monto if monto is not None else monto_total,
+            fecha_pago,
+            medio_pago,
             cuenta_id=cuenta_id,
             clave_idempotencia=clave_idempotencia,
         )
     cuenta_resuelta = _resolver_cuenta_creacion(cuenta_id)
     contrato = _exigir_contrato_activo(contrato_id, cuenta_id=cuenta_resuelta)
     _exigir_cuenta_existente(cuenta_resuelta)
-    base = _convertir_monto(monto)
     fecha = _convertir_fecha_pago(fecha_pago)
     periodo_normalizado = _validar_periodo(periodo)
     _validar_medio_pago(medio_pago)
@@ -957,6 +968,17 @@ def registrar_pago(
         if con_mora
         else Decimal("0.00")
     )
+    if monto_total is not None:
+        total_solicitado = _convertir_monto(monto_total)
+        if interes > Decimal("0.00") and total_solicitado > interes:
+            base = total_solicitado - interes
+        else:
+            # El importe no alcanza a cubrir el recargo: se bonifica la
+            # mora y se imputa entero a capital.
+            base = total_solicitado
+            interes = Decimal("0.00")
+    else:
+        base = _convertir_monto(monto)
     total = base + interes
     replay = _exigir_sin_duplicado(
         contrato.id, periodo_normalizado, total, fecha, medio_pago,

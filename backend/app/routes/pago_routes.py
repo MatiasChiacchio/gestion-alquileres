@@ -86,6 +86,10 @@ def registrar_pago():
 
     Acepta `incluir_mora` booleano opcional (default True): en False el
     interés punitorio se bonifica (0) aunque haya días de atraso.
+    Acepta `monto_total` opcional en lugar de `monto` para indicar el
+    importe bruto a cobrar: el servicio descuenta el recargo por mora
+    recalculado y aplica el resto a capital (el total persistido es
+    exactamente el indicado).
     Con `concepto="DEPOSITO"` registra un cobro de garantía (sin mora
     ni día de corte; el período se deriva del mes de la fecha de pago).
     Anti-duplicados: el header opcional `X-Idempotency-Key` convierte un
@@ -104,6 +108,7 @@ def registrar_pago():
             periodo=datos.get("periodo"),
             medio_pago=datos.get("medio_pago"),
             incluir_mora=datos.get("incluir_mora", True),
+            monto_total=datos.get("monto_total"),
             cuenta_id=getattr(g, "cuenta_id", None),
             concepto=datos.get("concepto"),
             clave_idempotencia=clave,

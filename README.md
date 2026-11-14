@@ -159,6 +159,7 @@ flask eliminar-cuenta --id 7 --force
 
 - **Cuotas:** `GET /api/pagos/?periodo=YYYY-MM` o `?mes=&anio=` (el período tiene prioridad) con filtros `?contrato_id=` y `?concepto=ALQUILER|DEPOSITO`. `/pagos` muestra solo el mes corriente; `/pagos/historial` ofrece selector mes/año, opción de todos los meses y filtros.
 - **Estado de saldo (RF05):** `GET /api/contratos/<id>/periodo/<YYYY-MM>/estado-saldo` retorna total pactado (canon + expensas, proporcional si aplica), total abonado, saldo, `dias_retraso`, mora calculada y desglose. La mora diaria es punitoria y no forma parte de la base del canon; base e interés se registran por separado (`dias_retraso`, `interes_mora`). `incluir_mora=false` la bonifica conservando los días.
+- **Alta de pago:** `POST /api/pagos/` acepta `monto` (base de capital) o `monto_total` (importe bruto a cobrar): con `monto_total` el servicio descuenta la mora recalculada y aplica el resto a capital, de modo que el total persistido coincide exactamente con el importe indicado. Si el total no alcanza a cubrir la mora, se bonifica. El formulario de cobro usa esta vía y muestra el total exigible ya precargado.
 - **Comprobantes PDF:** generación centralizada en backend con ReportLab (`pdf_service`), con canon pactado, base imputada, mora cobrada o bonificada, total y saldo.
 - **Enlace público para WhatsApp:**
   - `GET /api/pagos/<id>/recibo-token` (con sesión) emite token firmado de propósito único (`proposito: recibo-pago`, 365 días, sin usuario ni privilegios) y URL absoluta que respeta `X-Forwarded-Proto` tras el proxy de Render.

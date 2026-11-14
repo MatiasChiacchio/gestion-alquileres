@@ -142,6 +142,63 @@ def test_registrar_pago_en_fecha_no_genera_mora(db_session):
     assert Decimal(str(pago.interes_mora)) == Decimal("0.00")
 
 
+def test_registrar_pago_con_monto_total_descuenta_mora(db_session):
+    """El total indicado se cobra exacto: mora primero y resto a capital."""
+    contrato = _contrato_mora(db_session)
+
+    pago = pago_service.registrar_pago(
+        contrato.id, None, date(2026, 9, 15), PERIODO, "efectivo",
+        cuenta_id=contrato.cuenta_id, monto_total="157500",
+    )
+
+    # Mora sobre 150000 al 1% por 5 días = 7500; el total ya la incluye.
+    assert pago.dias_retraso == 5
+    assert Decimal(str(pago.interes_mora)) == Decimal("7500.00")
+    assert Decimal(str(pago.monto)) == Decimal("157500.00")
+
+    estado = pago_service.obtener_estado_saldo(
+        contrato.id, PERIODO,
+        cuenta_id=contrato.cuenta_id, fecha_liquidacion=date(2026, 9, 15),
+    )
+    assert estado["saldo_capital_pendiente"] == 0.00
+
+
+def test_registrar_pago_total_parcial_imputa_mora_y_resto_capital(db_session):
+    """Total parcial ($50.000): cubre mora ($7.500) y $42.500 de capital."""
+    contrato = _contrato_mora(db_session)
+
+    pago = pago_service.registrar_pago(
+        contrato.id, None, date(2026, 9, 15), PERIODO, "efectivo",
+        cuenta_id=contrato.cuenta_id, monto_total="50000",
+    )
+
+    assert Decimal(str(pago.interes_mora)) == Decimal("7500.00")
+    assert Decimal(str(pago.monto)) == Decimal("50000.00")
+    estado = pago_service.obtener_estado_saldo(
+        contrato.id, PERIODO,
+        cuenta_id=contrato.cuenta_id, fecha_liquidacion=date(2026, 9, 15),
+    )
+    assert estado["saldo_capital_pendiente"] == 107500.00
+
+
+def test_registrar_pago_total_menor_a_mora_bonifica_recargo(db_session):
+    """Si el total no alcanza la mora, se bonifica y se imputa a capital."""
+    contrato = _contrato_mora(db_session)
+
+    pago = pago_service.registrar_pago(
+        contrato.id, None, date(2026, 9, 15), PERIODO, "efectivo",
+        cuenta_id=contrato.cuenta_id, monto_total="5000",
+    )
+
+    assert Decimal(str(pago.interes_mora)) == Decimal("0.00")
+    assert Decimal(str(pago.monto)) == Decimal("5000.00")
+    estado = pago_service.obtener_estado_saldo(
+        contrato.id, PERIODO,
+        cuenta_id=contrato.cuenta_id, fecha_liquidacion=date(2026, 9, 15),
+    )
+    assert estado["saldo_capital_pendiente"] == 145000.00
+
+
 def test_actualizar_pago_recalkula_mora_sobre_saldo(db_session):
     """Editar fecha/monto recalcula la mora sobre el saldo sin el propio pago."""
     contrato = _contrato_mora(db_session)

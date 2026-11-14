@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { CalendarDays, Calculator, RotateCcwClock, Search, X } from 'lucide-react';
+import { CalendarDays, RotateCcwClock, Search, X } from 'lucide-react';
 import { getContratos, getDeposito, getEstadoSaldo } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
 import { createPago, deletePago, getCobrosPendientes, getPagos } from '../api/pagoService';
@@ -43,6 +43,9 @@ const valoresIniciales = {
   fecha_pago: fechaHoy(),
   medio_pago: '',
   periodo: '',
+  // Marca interna (no se envía al backend): el monto fue precargado por
+  // el sistema y puede recotizarse sin pisar una edición manual.
+  monto_auto: true,
 };
 
 // Clasificación por mora con los campos reales del backend: en mora si
@@ -80,9 +83,10 @@ export default function PagosPage() {
   const [guardando, setGuardando] = useState(false);
   const [errorFormulario, setErrorFormulario] = useState(null);
   const [errores, setErrores] = useState({});
-  // Opt-in del recargo por mora: el monto precarga siempre el capital base;
-  // el interés lo calcula y suma el backend solo si el operador lo tilda.
-  const [incluirMora, setIncluirMora] = useState(false);
+  // El campo de monto refleja el total exigible (capital + mora) y el
+  // usuario puede reemplazarlo por el importe que efectivamente cobra.
+  // `monto_auto` (en el formulario) distingue la precarga del sistema de
+  // una edición manual al recotizar la liquidación.
   const [estadoSaldo, setEstadoSaldo] = useState(null);
   const [cargandoSaldo, setCargandoSaldo] = useState(false);
   // Garantía seleccionada: saldo del depósito del contrato elegido cuando
@@ -150,11 +154,10 @@ export default function PagosPage() {
   }, []);
 
   // RF05: al elegir contrato + período válido, traer canon/abonado/saldo
-  // y sugerir el capital restante como monto (sin pisar lo que el usuario editó).
-  // `fecha` (YYYY-MM-DD) recotiza mora/días a ese día; viaja en la clave para
-  // que cada respuesta solo se aplique si el formulario sigue pidiendo la
-  // misma combinación (anti-carreras). Sin refs: cada respuesta se etiqueta
-  // con su clave y las tardías se descartan.
+  // y sugerir el total exigible (capital + mora) como monto, sin pisar lo
+  // que el usuario editó a mano. `fecha` (YYYY-MM-DD) recotiza mora/días a
+  // ese día; viaja en la clave para que cada respuesta solo se aplique si
+  // el formulario sigue pidiendo la misma combinación (anti-carreras).
   // `useCallback` con deps vacías: solo usa setters de estado y helpers de
   // módulo. Necesario para que las filas memoizadas de TablaCobrosPendientes
   // no se re-rendericen por identidad de callback.
@@ -172,15 +175,19 @@ export default function PagosPage() {
       .then((datos) => {
         setEstadoSaldo({ ...datos, _clave: clave, _fecha: dia || fechaHoy() });
         const capital = datos.saldo_capital_pendiente ?? datos.saldo_restante;
+        const mora = Number(datos.mora_calculada ?? datos.interes_estimado ?? 0) || 0;
+        // El monto sugerido es el total exigible (capital + mora); el
+        // backend lo desglosa al registrar el pago.
+        const totalSugerido = datos.total_a_pagar ?? datos.total_estimado
+          ?? (Number(capital) + mora);
         if (Number(capital) > 0) {
+          const sugerido = String(totalSugerido);
           setFormulario((previo) => {
             if (`${previo.contrato_id}|${String(previo.periodo ?? '').trim()}|${String(previo.fecha_pago ?? '').trim()}` !== clave) return previo;
-            const actual = String(previo.monto ?? '');
-            const sugerido = String(capital);
-            if (actual === sugerido) return previo;
-            const canon = datos.monto_original ?? datos.canon_pactado;
-            if (actual !== '' && Number(actual) !== Number(canon)) return previo;
-            return { ...previo, monto: sugerido };
+            // Solo se actualiza si el monto sigue siendo una precarga
+            // automática: una edición manual del operador nunca se pisa.
+            if (!previo.monto_auto) return previo;
+            return String(previo.monto ?? '') === sugerido ? previo : { ...previo, monto: sugerido };
           });
         }
       })
@@ -346,8 +353,6 @@ export default function PagosPage() {
   const actualizarCampo = (campo) => (evento) => {
     let valor = evento.target.value;
     if (campo === 'monto') valor = filtrarMontoPositivo(valor);
-    // Cambiar contrato/período/concepto invalida el opt-in de mora: se recotiza base.
-    if (campo === 'contrato_id' || campo === 'periodo' || campo === 'concepto') setIncluirMora(false);
     setErrores((previo) => {
       if (!previo[campo]) return previo;
       const copia = { ...previo };
@@ -358,12 +363,23 @@ export default function PagosPage() {
     const conceptoVigente = campo === 'concepto' ? valor : formulario.concepto;
     const esDepositoVigente = conceptoVigente === 'DEPOSITO';
     setFormulario((previo) => {
+      // Editar el monto a mano lo marca como valor definitivo: las
+      // recotizaciones posteriores ya no lo reemplazan. Si se vacía,
+      // vuelve a quedar disponible para la precarga automática.
+      if (campo === 'monto') {
+        return { ...previo, monto: valor, monto_auto: valor === '' };
+      }
       // Al elegir contrato, precargar el monto con el monto mensual si aún no se editó.
       if (campo === 'contrato_id' && (previo.monto === '' || previo.monto == null)) {
         if (esDepositoVigente) return { ...previo, [campo]: valor };
         const contrato = contratoPorId[valor];
         const montoSugerido = contrato?.monto_mensual ?? '';
-        return { ...previo, [campo]: valor, monto: montoSugerido === '' ? '' : String(montoSugerido) };
+        return {
+          ...previo,
+          [campo]: valor,
+          monto: montoSugerido === '' ? '' : String(montoSugerido),
+          monto_auto: true,
+        };
       }
       // Al pasar a garantía se limpia el período mensual (no aplica).
       if (campo === 'concepto' && valor === 'DEPOSITO') {
@@ -417,7 +433,6 @@ export default function PagosPage() {
     setFormulario({ ...valoresIniciales, fecha_pago: fechaHoy() });
     setErrorFormulario(null);
     setErrores({});
-    setIncluirMora(false);
     setEstadoSaldo(null);
     setCargandoSaldo(false);
     setEstadoDeposito(null);
@@ -452,14 +467,18 @@ export default function PagosPage() {
     setFormulario({
       contrato_id: String(item.contrato_id),
       concepto: esDepositoFila ? 'DEPOSITO' : 'ALQUILER',
-      monto: String(item.saldo_pendiente ?? ''),
+      monto: String(
+        esDepositoFila
+          ? (item.saldo_pendiente ?? '')
+          : (item.monto_total_sugerido ?? item.total_estimado ?? item.saldo_pendiente ?? '')
+      ),
       fecha_pago: fechaCobro,
       medio_pago: '',
       periodo: periodoCobro,
+      monto_auto: true,
     });
     setErrores({});
     setErrorFormulario(null);
-    setIncluirMora(false);
     setEstadoSaldo(null);
     setEstadoDeposito(null);
     if (esDepositoFila) consultarDeposito(item.contrato_id);
@@ -496,26 +515,6 @@ export default function PagosPage() {
     setAvisoCobro({ tipo: 'exito', mensaje });
   };
 
-  // Opt-in del recargo por mora: solo conmuta el flag `incluir_mora` que
-  // viaja al backend. El input de monto es siempre capital (base ≤ saldo):
-  // el backend calcula la mora sobre el saldo pendiente y la suma al total.
-  // No se muta el monto aquí: sumarle el recargo duplicaría la mora o
-  // excedería el saldo y el servidor lo rechazaría (400).
-  const alternarInclusionMora = (evento) => {
-    setIncluirMora(evento.target.checked);
-  };
-
-  // Atajo "Sugerir total": precarga el capital completo y activa la mora
-  // para que el backend liquide exactamente el total exigible
-  // (capital + mora). El total no puede ir directo al input porque el
-  // backend exige base ≤ saldo (400 si se envía capital + mora juntos).
-  const sugerirTotal = () => {
-    if (!saldoVisible || !desglose) return;
-    if (!(Number(desglose.capital) > 0)) return;
-    setIncluirMora(true);
-    setFormulario((previo) => ({ ...previo, monto: String(desglose.capital) }));
-  };
-
   const manejarEnvio = async (evento) => {
     evento.preventDefault();
     setErrorFormulario(null);
@@ -524,18 +523,38 @@ export default function PagosPage() {
     setErrores(fallos);
     if (Object.keys(fallos).length > 0) return;
 
+    // El importe es el total a cobrar: no puede superar el total exigible
+    // (capital + mora) que muestra la liquidación. Una edición superior
+    // se rechaza acá con un mensaje claro antes de llamar al backend.
+    const esGarantia = formulario.concepto === 'DEPOSITO';
+    if (!esGarantia && desglose && Number(desglose.total) > 0
+      && Number(formulario.monto) > Number(desglose.total) + 0.005) {
+      setErrores((previo) => ({
+        ...previo,
+        monto: `El total no puede superar el total exigible (${formatCurrency(desglose.total)}).`,
+      }));
+      return;
+    }
+
     try {
       setGuardando(true);
       // La garantía viaja con concepto DEPOSITO (sin período ni mora):
       // el backend la imputa al depósito y emite su recibo específico.
-      const esDepositoCobro = formulario.concepto === 'DEPOSITO';
+      // Para el alquiler se envía `monto_total` (lo que paga el
+      // inquilino): el backend descuenta la mora recalculada y aplica el
+      // resto a capital, por lo que el total cobrado es exactamente el
+      // que muestra el campo (editable por el operador).
       const nuevoPago = await createPago({
         contrato_id: Number(formulario.contrato_id),
         concepto: formulario.concepto,
-        monto: formulario.monto,
+        ...(esGarantia
+          ? { monto: formulario.monto }
+          : {
+              monto_total: formulario.monto,
+              periodo: String(formulario.periodo ?? '').trim(),
+            }),
         fecha_pago: formulario.fecha_pago,
         medio_pago: formulario.medio_pago,
-        ...(esDepositoCobro ? {} : { periodo: String(formulario.periodo ?? '').trim(), incluir_mora: incluirMora }),
       });
       const contratoCobrado = contratoPorId[formulario.contrato_id];
       const inquilinoCobrado = contratoCobrado ? inquilinoPorId[contratoCobrado.inquilino_id] : null;
@@ -681,7 +700,7 @@ export default function PagosPage() {
             </section>
           )}
           <label>
-            Monto a imputar (capital)
+            Monto a imputar (total)
             <input
               type="text"
               inputMode="decimal"
@@ -694,7 +713,7 @@ export default function PagosPage() {
             <p className="mt-1 text-xs text-slate-500">
               {esDepositoFormulario
                 ? 'Monto de la garantía (editable para cobros parciales). Sin mora ni vencimiento.'
-                : 'Capital del período (editable para pagos parciales). La mora se suma con el recargo de abajo.'}
+                : 'Importe total a cobrar del período (capital + mora). Editable para cobros parciales o ajustes.'}
             </p>
             {!esDepositoFormulario && expensasContratoSeleccionado > 0 && (
               <p className="mt-1 text-xs text-slate-400">
@@ -745,21 +764,19 @@ export default function PagosPage() {
             {errores.medio_pago && <p className="text-xs text-red-500 mt-1">{errores.medio_pago}</p>}
           </label>
           {!esDepositoFormulario && !cargandoSaldo && saldoVisible && desglose && Number(saldoVisible.dias_retraso) > 0 && Number(desglose.mora) > 0 && (
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-amber-800/60 bg-amber-950/30 px-3 py-2.5">
-              <input
-                type="checkbox"
-                checked={incluirMora}
-                onChange={alternarInclusionMora}
-                className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-600"
-              />
-              <span className="text-sm font-medium text-slate-200">
-                Incluir recargo por mora
-                <span className="block text-xs font-normal text-slate-400">
-                  +{formatCurrency(desglose.mora)} ({saldoVisible.dias_retraso} {Number(saldoVisible.dias_retraso) === 1 ? 'día' : 'días'} · {saldoVisible.porcentaje_mora_diaria ?? 0}% diario).
-                  Sin tildar, solo se cobra el capital y la mora queda bonificada.
-                </span>
-              </span>
-            </label>
+            <div
+              role="status"
+              className="rounded-xl border border-amber-800/60 bg-amber-950/30 px-3 py-2.5 text-sm text-amber-100"
+            >
+              <p className="m-0 font-medium">
+                El monto sugerido incluye {formatCurrency(desglose.mora)} de recargo por mora
+              </p>
+              <p className="m-0 mt-0.5 text-xs font-normal text-amber-200/80">
+                {saldoVisible.dias_retraso} {Number(saldoVisible.dias_retraso) === 1 ? 'día' : 'días'} de atraso
+                {' · '}{saldoVisible.porcentaje_mora_diaria ?? 0}% diario.
+                Si modificás el campo, se cobra exactamente el importe que indiques.
+              </p>
+            </div>
           )}
           {cargandoSaldo && (
             <p className="m-0 text-sm text-slate-400">Consultando saldo del período...</p>
@@ -855,15 +872,6 @@ export default function PagosPage() {
               <p className="m-0 mt-2 text-xs text-slate-400">
                 Vencimiento: {formatearFecha(saldoVisible.fecha_vencimiento)} · Liquidado al {formatearFecha(saldoVisible._fecha)}
               </p>
-              <button
-                type="button"
-                onClick={sugerirTotal}
-                title="Precarga el capital completo e incluye la mora"
-                className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/60 px-3 py-2 text-sm font-medium text-slate-200 transition-all hover:bg-slate-800/80"
-              >
-                <Calculator size={14} />
-                Sugerir total
-              </button>
             </section>
           )}
           {!esDepositoFormulario && !cargandoSaldo && saldoVisible && desglose && Number(desglose.capital) <= 0 && (
