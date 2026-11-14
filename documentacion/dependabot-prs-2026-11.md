@@ -151,3 +151,53 @@ npm run build
 npm run lint
 npm audit --audit-level=high
 ```
+
+## Actualización — 14 de noviembre de 2026
+
+Segunda tanda de PRs (creados el 2026-11-09). `main` avanzó con los commits de
+perfil y privacidad, por lo que la suite del backend ya colecciona **308 tests**
+(los 281 anteriores correspondían a la base de `8ec9762`).
+
+| PR | Rama | Resultado | Acción |
+| --- | --- | --- | --- |
+| #10 | `dependabot/pip/backend/python-parches-7c9b5274e1` | 281 tests verdes en su base, `pip-audit` OK | **Mergeado** (squash `7fd599f`) |
+| #12 | `dependabot/npm_and_yarn/frontend/npm-parches-10e9bbb5cc` | `npm ci` + build OK, audit con 3 moderados | **Mergeado** (squash `12565fc`) |
+| #11 | `dependabot/pip/backend/deprecated-3.0.1` | `pip-audit` falla al resolver | **Cerrado** |
+
+### PR #10 — `python-parches` (3 actualizaciones)
+
+`cloudinary` 1.46.3 → 1.47.0, `resend` 2.50.1 → 2.52.0 y `SQLAlchemy`
+2.1.6 → 2.1.8. Las tres soportan Python 3.11 y `resend` 2.52.0 requiere
+`requests >= 2.33.0`, que el proyecto ya cumplía con 2.34.2. Verificado con
+`pytest -q` en un worktree sobre la base del PR: **281 passed**. No toca
+`Deprecated`, así que no arrastra el problema del #11.
+
+### PR #12 — `npm-parches` (6 actualizaciones)
+
+`@tailwindcss/vite`, `tailwindcss` (4.3.4), `vite` (8.3.6),
+`@vitejs/plugin-react` (6.2.1), `globals` (17.14.0) y `lucide-react`
+(1.65.0 → 1.70.0). Verificado con `npm ci` + `npm run build` en worktree:
+build correcto. `npm audit --audit-level=high` pasa con **3 moderados** de
+`minimatch` vía ESLint. `eslint` sigue con **17 errores + 1 warning**, la misma
+deuda preexistente de `main`; el bump no la modifica.
+
+`lucide-react` 1.68 renombró `*-warning`/`*-alert` a `*-exclamation-point`, pero
+`AlertTriangle`/`AlertCircle` siguen como alias deprecados en 1.70.0 (el build
+resuelve). Queda pendiente migrar a `TriangleAlert`/`CircleAlert` antes de que
+se eliminen los alias.
+
+### PR #11 — `Deprecated` 1.3.1 → 3.0.1
+
+Mismo diagnóstico que el #6: `Deprecated` 3.x declara `Requires-Python: >=3.12`
+y el job `pip-audit` usa Python 3.11, así que falla antes de auditar. Es
+transitiva de `limits` (Flask-Limiter) y la 1.3.1 no tiene CVEs.
+
+Para cortar el ruido recurrente, `.github/dependabot.yml` ahora ignora la
+**major 3** de `deprecated` en el ecosistema `pip`; los patches y minors siguen
+llegando agrupados. Reabrir el bump si se migra el backend y el CI a 3.12+.
+
+### Validación posterior al merge
+
+- Backend: `pip check` sin conflictos y `pytest -q` → **308 passed**.
+- Frontend: `npm ci` + `npm run build` → OK; `npm audit --audit-level=high` → exit 0.
+- Sin PRs abiertos de `dependabot[bot]` al cierre de esta revisión.
