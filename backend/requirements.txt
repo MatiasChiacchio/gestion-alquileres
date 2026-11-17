@@ -35,6 +35,6 @@ urllib3==2.8.0
 waitress==3.0.2
 Werkzeug==3.1.9
 wrapt==2.5.2
-gunicorn==26.2.0
+gunicorn==27.0.0
 flask-compress==1.26
 brotli==1.2.1
