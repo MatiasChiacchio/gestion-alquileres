@@ -1,0 +1,12 @@
+# ============================================================
+# Dependencias de desarrollo y CI (no se instalan en Render).
+# ============================================================
+# Render sólo instala `requirements.txt`. Este archivo agrega lo mínimo
+# necesario para correr la suite automática, de modo que el workflow de
+# tests no dependa del venv de cada máquina.
+#
+# Instalación local:
+#   .\venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+# ============================================================
+-r requirements.txt
+pytest==9.1.1

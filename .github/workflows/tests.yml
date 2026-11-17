@@ -1,0 +1,110 @@
+# ============================================================
+# Tests automáticos (backend + frontend)
+# ============================================================
+# Motivo: los PRs de dependencias llegaban verificados sólo por `pip-audit` y
+# `npm audit`, que detectan CVEs pero no regresiones de código. Este workflow
+# aporta la red que faltaba para que aprobar un bump sea una decisión de
+# segundos en vez de una revisión manual completa.
+#
+# - backend: pytest sobre SQLite en memoria (ver backend/tests/conftest.py),
+#   con las dependencias de requirements-dev.txt (incluye requirements.txt).
+# - frontend: `npm ci` + build de producción de Vite.
+#
+# `npm run lint` queda fuera a propósito: `main` arrastra 17 errores de reglas
+# de React Compiler (ver documentacion/dependabot-prs-2026-11.md). Agregarlo
+# exige primero el PR de limpieza de hooks.
+# ============================================================
+name: Tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - '.github/workflows/tests.yml'
+  pull_request:
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - '.github/workflows/tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: pytest (backend)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Descargar el repositorio
+        uses: actions/checkout@v7
+
+      - name: Preparar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+
+      - name: Instalar dependencias de desarrollo
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+
+      - name: Verificar consistencia de dependencias
+        run: |
+          set -euo pipefail
+          python -m pip check
+
+      - name: Ejecutar la suite
+        run: |
+          set -euo pipefail
+          {
+            echo "### pytest (backend)"
+            echo '```'
+            python -m pytest -q
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  frontend:
+    name: build (frontend)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Descargar el repositorio
+        uses: actions/checkout@v7
+
+      - name: Preparar Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Instalar dependencias
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+
+      - name: Compilar para producción
+        run: |
+          set -euo pipefail
+          npm run build
