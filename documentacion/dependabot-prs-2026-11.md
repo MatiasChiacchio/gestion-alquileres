@@ -224,3 +224,40 @@ llegando agrupados. Reabrir el bump si se migra el backend y el CI a 3.12+.
 - Backend: `pip check` sin conflictos y `pytest -q` → **308 passed**.
 - Frontend: `npm ci` + `npm run build` → OK; `npm audit --audit-level=high` → exit 0.
 - Sin PRs abiertos de `dependabot[bot]` al cierre de esta revisión.
+
+## Actualización — 16 de noviembre de 2026
+
+Tercera tanda (PRs #13 a #17, creados el 2026-11-14). Los cinco se mergearon
+con squash y las ramas se eliminaron:
+
+| PR | Cambio | Validación |
+| --- | --- | --- |
+| #15 | `axios` 1.21.1, `vite` 8.3.8, `@vitejs/plugin-react` 6.3.0, `tailwindcss`/`@tailwindcss/vite` 4.3.5, `lucide-react` 1.72.0 | `npm run build` OK |
+| #16 | `click` 8.5.1, `PyMySQL` 1.2.4, `resend` 2.53.2 | `pytest -q` → 311 passed |
+| #14 | `actions/upload-artifact` v4 → v7 | tag `v7` del action existe |
+| #13 | `actions/setup-python` v6 → v7 | el workflow de auditoría ya corre en verde con `v7` |
+| #17 | `gunicorn` 26.2.0 → 27.0.0 (mayor, afecta Render) | import + `create_app()` OK |
+
+`gunicorn 27` es un salto mayor, pero sus *breaking changes* son de
+endurecimiento HTTP (rechazo de `Transfer-Encoding` inválido, `Content-Length`
+no numérico, etc.); el WSGI de Flask no se ve afectado.
+
+### Red de seguridad nueva: workflow `Tests`
+
+Hasta esta tanda, un PR de dependencias sólo se validaba con `pip-audit`,
+`npm audit` y el build de Vercel: había CVE pero no regresiones de código. Se
+agregó `.github/workflows/tests.yml` (jobs `pytest (backend)` y
+`build (frontend)`) y `backend/requirements-dev.txt` para que el CI no dependa
+del venv local. Corre en PRs y pushes que toquen `backend/**` o `frontend/**`.
+
+`npm run lint` sigue fuera del CI a propósito, por la deuda de 17 errores de
+React Compiler documentada arriba.
+
+### Pendientes detectados
+
+- **`Dependabot alerts` y `automated security fixes` están desactivados** en el
+  repo: hoy llegan actualizaciones de versión, pero no PRs disparados por un
+  CVE puntual. Activarlos en Settings → Code security and analysis.
+- `main` no tiene protección de rama: el repo es privado en plan Free, GitHub
+  responde 403 a `branch protection` y `rulesets`. Sin eso no se pueden exigir
+  checks obligatorios ni usar auto-merge condicionado.
