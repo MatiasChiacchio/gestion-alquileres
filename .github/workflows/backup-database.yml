@@ -125,7 +125,7 @@ jobs:
           echo "- Archivo: \`$ARCHIVO\` ($TAMANO)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Subir backup como artefacto (30 días)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.dump.outputs.archivo }}
           path: backups/${{ steps.dump.outputs.archivo }}
