@@ -16,6 +16,7 @@ from app.models.cuenta import Cuenta
 from app.models.inquilino import Inquilino
 from app.models.propiedad import Propiedad
 from app.services import alerta_service, pago_service
+from app.utils.fechas import ahora_utc_naive
 
 CANON = Decimal("150000.00")
 INICIO = date(2026, 1, 1)
@@ -99,7 +100,7 @@ def test_cobro_pendiente_identifica_la_unidad(db_session):
     inquilino = _inquilino(db_session, cuenta)
     contrato = _contrato(
         db_session, cuenta, propiedad, inquilino, dia_pago=1,
-        fecha_creacion=datetime.now(),
+        fecha_creacion=ahora_utc_naive(),
     )
 
     resultado = pago_service.listar_cobros_pendientes(cuenta_id=cuenta.id)
@@ -217,3 +218,22 @@ def test_estado_saldo_expone_mora_desde(db_session):
     assert estado["exento_mora_retroactiva"] is True
     assert estado["mora_desde"] == "2026-10-17"
     db_session.expunge_all()
+
+
+def test_mora_onboarding_nocturno_utc_respeta_dia_local_ar(db_session):
+    """Alta a las 01:15 UTC (= 22:15 AR del día previo) conserva 0 días de mora local."""
+    cuenta = _cuenta(db_session, nombre="Cuenta Nocturna UTC")
+    propiedad = _propiedad(db_session, cuenta)
+    inquilino = _inquilino(db_session, cuenta, dni="46464646")
+    # 2026-11-27 01:15 UTC corresponde a 2026-11-26 22:15 en America/Argentina/Buenos_Aires.
+    contrato = _contrato(
+        db_session, cuenta, propiedad, inquilino, dia_pago=1,
+        fecha_creacion=datetime(2026, 11, 27, 1, 15),
+    )
+
+    mora = pago_service.calcular_mora(contrato, "2026-11", date(2026, 11, 26))
+    assert mora["dias_retraso"] == 0
+    assert mora["exento_mora_retroactiva"] is True
+    assert mora["mora_desde"] == date(2026, 11, 26)
+    db_session.expunge_all()
+

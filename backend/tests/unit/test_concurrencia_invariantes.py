@@ -245,3 +245,22 @@ def test_segundo_contrato_activo_sobre_propiedad_alquilada_responde_409(client, 
     )
     assert resp.status_code == 409
     assert "no está disponible" in resp.get_json()["error"].lower()
+
+
+def test_ddl_create_table_omite_auto_id_cache_solo_en_mariadb():
+    """TiDB conserva AUTO_ID_CACHE=1; MariaDB lo omite para evitar OperationalError 1911."""
+    from sqlalchemy.dialects import mysql
+    from sqlalchemy.schema import CreateTable
+
+    tabla = Cuenta.__table__
+
+    dialecto_tidb = mysql.dialect()
+    sql_tidb = str(CreateTable(tabla).compile(dialect=dialecto_tidb))
+    assert "AUTO_ID_CACHE=1" in sql_tidb
+
+    dialecto_mariadb = mysql.dialect()
+    dialecto_mariadb.server_version_info = (10, 11, 8, "MariaDB")
+    dialecto_mariadb.is_mariadb = True
+    sql_mariadb = str(CreateTable(tabla).compile(dialect=dialecto_mariadb))
+    assert "AUTO_ID_CACHE" not in sql_mariadb
+

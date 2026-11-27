@@ -47,6 +47,12 @@ def hoy_local() -> date:
     return datetime.now(zona_horaria_app()).date()
 
 
+def fecha_local_desde_utc(valor: datetime) -> date:
+    """Proyecta un datetime (naive asumido UTC o aware) a la fecha en APP_TIMEZONE."""
+    con_zona = valor.replace(tzinfo=UTC) if valor.tzinfo is None else valor
+    return con_zona.astimezone(zona_horaria_app()).date()
+
+
 def periodo_corriente_local() -> str:
     """Período YYYY-MM correspondiente a `hoy_local()`."""
     hoy = hoy_local()

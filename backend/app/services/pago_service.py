@@ -19,7 +19,12 @@ from app.models.contrato import Contrato
 from app.models.pago import Pago
 from app.utils import cache_ttl
 from app.utils.errores import ConflictoError, NoEncontradoError, ValidacionError
-from app.utils.fechas import ahora_utc_naive, hoy_local, periodo_corriente_local
+from app.utils.fechas import (
+    ahora_utc_naive,
+    fecha_local_desde_utc,
+    hoy_local,
+    periodo_corriente_local,
+)
 from app.utils.formato import formatear_direccion_completa
 from app.utils.validaciones import (
     bloquear_para_escritura,
@@ -353,7 +358,7 @@ def _fecha_creacion_contrato(contrato) -> date | None:
     if creado is None:
         return None
     if isinstance(creado, datetime):
-        return creado.date()
+        return fecha_local_desde_utc(creado)
     if isinstance(creado, date):
         return creado
     if isinstance(creado, str):

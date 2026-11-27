@@ -16,8 +16,10 @@ from app.utils.observabilidad import (
     FormatoObservabilidad,
     registrar_observabilidad,
 )
-from app.utils import cache_ttl
+from app.utils import cache_ttl, db_compat
 from app.utils.sanitizacion import texto_seguro_log
+
+db_compat.activar_compatibilidad_ddl()
 
 db = SQLAlchemy()
 
