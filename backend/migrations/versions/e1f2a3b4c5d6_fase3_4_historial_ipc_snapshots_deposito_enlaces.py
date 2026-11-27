@@ -168,9 +168,4 @@ def downgrade():
         batch_op.drop_column("expensas_snapshot")
         batch_op.drop_column("canon_pactado_snapshot")
 
-    with op.batch_alter_table("contrato_ajustes", schema=None) as batch_op:
-        batch_op.drop_index("ix_contrato_ajustes_cuenta")
-        batch_op.drop_index("ix_contrato_ajustes_contrato_vigencia")
-        batch_op.drop_index("ix_contrato_ajustes_contrato_id")
-        batch_op.drop_index("ix_contrato_ajustes_cuenta_id")
     op.drop_table("contrato_ajustes")
