@@ -122,8 +122,33 @@ def upgrade():
             ondelete="SET NULL",
         )
 
+    bind = op.get_bind()
+    if bind.dialect.name in ("mysql", "mariadb"):
+        indices_actuales = {
+            idx["name"]
+            for idx in sa.inspect(bind).get_indexes("enlaces_cobro_mercadopago")
+        }
+        if "ix_enlaces_mp_cuenta_id" in indices_actuales:
+            op.drop_index("ix_enlaces_mp_cuenta_id", table_name="enlaces_cobro_mercadopago")
+
 
 def downgrade():
+    # MariaDB/InnoDB impide dropear ix_enlaces_mp_cuenta_contrato (Error 1553)
+    # si la FK cuenta_id quedó apuntando a él sin un índice simple explícito.
+    bind = op.get_bind()
+    if bind.dialect.name in ("mysql", "mariadb"):
+        indices_actuales = {
+            idx["name"]
+            for idx in sa.inspect(bind).get_indexes("enlaces_cobro_mercadopago")
+        }
+        if "ix_enlaces_mp_cuenta_id" not in indices_actuales:
+            op.create_index(
+                "ix_enlaces_mp_cuenta_id",
+                "enlaces_cobro_mercadopago",
+                ["cuenta_id"],
+                unique=False,
+            )
+
     with op.batch_alter_table("enlaces_cobro_mercadopago", schema=None) as batch_op:
         batch_op.drop_constraint("fk_enlaces_mp_pago_id", type_="foreignkey")
         batch_op.drop_index("ix_enlaces_mp_cuenta_contrato")
