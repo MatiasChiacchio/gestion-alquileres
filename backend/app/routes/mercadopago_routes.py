@@ -3,25 +3,21 @@
 Vincular/desvincular: solo ADMIN. Generar preferencia: ADMIN y OPERADOR.
 Delega persistencia y llamadas a MP a services/; prohibido usar db/session.
 """
-from decimal import Decimal
-
 from flask import Blueprint, g, jsonify, request
 
 from app.services import (
-    conciliacion_service,
     enlace_cobro_service,
     mercadopago_config_service,
-    mercadopago_service,
-    pago_service,
 )
 from app.utils.auth import jwt_required, roles_required
+from app.utils.errores import codigo_http_para_error
 
 mercadopago_bp = Blueprint("mercadopago", __name__, url_prefix="/api/mercadopago")
 
 
 def _codigo_error(exc: ValueError) -> int:
-    """404 si el recurso no existe, 400 para el resto de reglas de negocio."""
-    return 404 if "no encontrad" in str(exc).lower() else 400
+    """404/409 según ErrorDominio o reglas legacy, 400 el resto."""
+    return codigo_http_para_error(exc)
 
 
 def _cuerpo_json():
@@ -47,7 +43,10 @@ def estado_vinculacion():
 def url_oauth():
     """URL de autorización OAuth para vincular la cuenta."""
     try:
-        url = mercadopago_config_service.url_autorizacion_oauth(getattr(g, "cuenta_id", None))
+        url = mercadopago_config_service.url_autorizacion_oauth(
+            getattr(g, "cuenta_id", None),
+            usuario_id=getattr(g, "usuario_id", None),
+        )
         return jsonify({"data": {"url": url}}), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
@@ -57,13 +56,15 @@ def url_oauth():
 @jwt_required
 @roles_required("ADMIN")
 def callback_oauth():
-    """Intercambia el code OAuth y guarda los tokens cifrados."""
+    """Valida state anti-CSRF, intercambia el code OAuth y guarda tokens cifrados."""
     datos = _cuerpo_json()
     if datos is None:
         return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
     try:
         config = mercadopago_config_service.vincular_con_codigo(
-            datos.get("code"), cuenta_id=getattr(g, "cuenta_id", None)
+            datos.get("code"),
+            cuenta_id=getattr(g, "cuenta_id", None),
+            state=datos.get("state"),
         )
         return jsonify({"data": config.to_dict()}), 201
     except ValueError as exc:
@@ -104,66 +105,18 @@ def desvincular():
 @mercadopago_bp.route("/preferencias", methods=["POST"])
 @jwt_required
 def crear_preferencia():
-    """Genera el link de pago (init_point) para contrato+período (ALQUILER).
-
-    Monto = saldo base + mora estimada a hoy (RF05). Persiste el enlace
-    preference_id -> cuenta/contrato/periodo para rutear el webhook.
-    """
+    """Genera el link de pago (init_point) para contrato+período (ALQUILER)."""
     datos = _cuerpo_json()
     if datos is None:
         return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
     try:
-        contrato_id = datos.get("contrato_id")
-        periodo = datos.get("periodo")
-        cuenta_id = getattr(g, "cuenta_id", None)
-        if cuenta_id is None:
-            return jsonify({"error": "Cuenta de sesión no resuelta."}), 400
-        try:
-            contrato_id = int(contrato_id)
-        except (TypeError, ValueError):
-            return jsonify({"error": "El contrato es inválido."}), 400
-        estado = pago_service.obtener_estado_saldo(contrato_id, periodo, cuenta_id=cuenta_id)
-        if estado["saldo_restante"] is not None and float(estado["saldo_restante"]) <= 0:
-            return jsonify({"error": f"El período {estado['periodo']} ya se encuentra totalmente saldado."}), 400
-        from app.models.contrato import Contrato
-
-        contrato = Contrato.query.filter_by(id=contrato_id, cuenta_id=int(cuenta_id)).first()
-        if contrato is None:
-            return jsonify({"error": f"Contrato con id {contrato_id} no encontrado."}), 404
-        token = mercadopago_config_service.obtener_token_cuenta(int(cuenta_id))
-        total = Decimal(str(estado["saldo_restante"])) + Decimal(str(estado["interes_estimado"]))
-        base = Decimal(str(estado["saldo_restante"]))
-        mora = Decimal(str(estado["interes_estimado"]))
-        preferencia = mercadopago_service.crear_preferencia_cuenta(
-            contrato, total, estado["periodo"], token
+        resultado = enlace_cobro_service.generar_preferencia_cobro(
+            datos.get("contrato_id"),
+            datos.get("periodo"),
+            getattr(g, "cuenta_id", None),
         )
-        enlace = enlace_cobro_service.crear_enlace(
-            int(cuenta_id),
-            contrato.id,
-            estado["periodo"],
-            preferencia["preference_id"],
-            preferencia["init_point"],
-            total,
-            base,
-            mora,
-        )
-        return jsonify(
-            {
-                "data": {
-                    "init_point": preferencia["init_point"],
-                    "preference_id": preferencia["preference_id"],
-                    "external_reference": mercadopago_service.formatear_referencia(
-                        int(cuenta_id), contrato.id, estado["periodo"]
-                    ),
-                    "monto_total": float(total),
-                    "monto_base": float(base),
-                    "interes_estimado": float(mora),
-                    "enlace_id": enlace.id,
-                }
-            }
-        ), 201
+        return jsonify({"data": resultado}), 201
     except ValueError as exc:
-        # Sin vinculación: 409 operativo para que la UI ofrezca vincular.
         if "vinculado" in str(exc).lower():
             return jsonify({"error": str(exc)}), 409
         return jsonify({"error": str(exc)}), _codigo_error(exc)

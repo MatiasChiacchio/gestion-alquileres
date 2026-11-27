@@ -8,7 +8,9 @@ from decimal import Decimal
 from sqlalchemy.exc import IntegrityError
 
 from app import db
+from app.models.contrato import Contrato
 from app.models.enlace_cobro_mercadopago import EnlaceCobroMercadoPago
+from app.utils.errores import ConflictoError, NoEncontradoError, ValidacionError
 
 ESTADOS_ENLACE = ("pendiente", "aprobado", "rechazado", "expirado")
 
@@ -64,7 +66,11 @@ def obtener_por_payment(mp_payment_id: str | None) -> EnlaceCobroMercadoPago | N
 
 
 def marcar_conciliado(
-    enlace: EnlaceCobroMercadoPago, mp_payment_id: str, pago_id: int, estado: str = "aprobado"
+    enlace: EnlaceCobroMercadoPago,
+    mp_payment_id: str,
+    pago_id: int,
+    estado: str = "aprobado",
+    confirmar: bool = True,
 ) -> EnlaceCobroMercadoPago:
     """Marca el enlace como conciliado con el pago local."""
     if estado not in ESTADOS_ENLACE:
@@ -72,9 +78,71 @@ def marcar_conciliado(
     enlace.mp_payment_id = mp_payment_id.strip()
     enlace.pago_id = int(pago_id)
     enlace.estado = estado
-    try:
-        db.session.commit()
-    except Exception:
-        db.session.rollback()
-        raise
+    if confirmar:
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            raise
     return enlace
+
+
+def generar_preferencia_cobro(
+    contrato_id, periodo: str | None, cuenta_id: int | None
+) -> dict:
+    """Orquesta cálculo de saldo/mora, preferencia MP y persistencia del enlace."""
+    from app.services import (
+        mercadopago_config_service,
+        mercadopago_service,
+        pago_service,
+    )
+
+    if cuenta_id is None:
+        raise ValidacionError("Cuenta de sesión no resuelta.")
+    try:
+        cid = int(contrato_id)
+    except (TypeError, ValueError):
+        raise ValidacionError("El contrato es inválido.")
+
+    cuenta = int(cuenta_id)
+    estado = pago_service.obtener_estado_saldo(cid, periodo, cuenta_id=cuenta)
+    if estado["saldo_restante"] is not None and float(estado["saldo_restante"]) <= 0:
+        raise ValidacionError(
+            f"El período {estado['periodo']} ya se encuentra totalmente saldado."
+        )
+    contrato = Contrato.query.filter_by(id=cid, cuenta_id=cuenta).first()
+    if contrato is None:
+        raise NoEncontradoError(f"Contrato con id {cid} no encontrado.")
+    try:
+        token = mercadopago_config_service.obtener_token_cuenta(cuenta)
+    except ValueError as exc:
+        if "vinculado" in str(exc).lower():
+            raise ConflictoError(str(exc)) from exc
+        raise
+    base = Decimal(str(estado["saldo_restante"]))
+    mora = Decimal(str(estado["interes_estimado"]))
+    total = base + mora
+    preferencia = mercadopago_service.crear_preferencia_cuenta(
+        contrato, total, estado["periodo"], token
+    )
+    enlace = crear_enlace(
+        cuenta,
+        contrato.id,
+        estado["periodo"],
+        preferencia["preference_id"],
+        preferencia["init_point"],
+        total,
+        base,
+        mora,
+    )
+    return {
+        "init_point": preferencia["init_point"],
+        "preference_id": preferencia["preference_id"],
+        "external_reference": mercadopago_service.formatear_referencia(
+            cuenta, contrato.id, estado["periodo"]
+        ),
+        "monto_total": float(total),
+        "monto_base": float(base),
+        "interes_estimado": float(mora),
+        "enlace_id": enlace.id,
+    }

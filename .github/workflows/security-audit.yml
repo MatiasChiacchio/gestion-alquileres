@@ -1,16 +1,5 @@
 # ============================================================
-# Auditoría de dependencias (vulnerabilidades conocidas)
-# ============================================================
-# Motivo: en octubre/2026 el proyecto dependía de `certifi` viejo (compromiso
-# de la CA eMudhra) y de Pillow 12.3.0 (35 CVEs), y no había ninguna red que
-# lo detectara antes de que saliera en las noticias. Este workflow corre en
-# cada cambio de dependencias, en cada PR y semanalmente.
-#
-# - pip-audit: resuelve backend/requirements.txt contra OSV/PyPI.
-# - npm audit: lee frontend/package-lock.json (incluye devDependencies, que
-#   es donde estaban las vulnerabilidades de Vite).
-#
-# Falla (exit != 0) si aparece cualquier vulnerabilidad conocida.
+# Auditoría de dependencias y análisis estático de seguridad
 # ============================================================
 name: Auditoría de dependencias
 
@@ -19,12 +8,20 @@ on:
     branches: [main]
     paths:
       - 'backend/requirements.txt'
+      - 'backend/requirements-dev.txt'
+      - 'backend/pyproject.toml'
+      - 'backend/app/**'
+      - 'backend/tests/**'
       - 'frontend/package.json'
       - 'frontend/package-lock.json'
       - '.github/workflows/security-audit.yml'
   pull_request:
     paths:
       - 'backend/requirements.txt'
+      - 'backend/requirements-dev.txt'
+      - 'backend/pyproject.toml'
+      - 'backend/app/**'
+      - 'backend/tests/**'
       - 'frontend/package.json'
       - 'frontend/package-lock.json'
       - '.github/workflows/security-audit.yml'
@@ -42,7 +39,7 @@ concurrency:
 
 jobs:
   backend:
-    name: pip-audit (backend)
+    name: pip-audit + ruff + bandit (backend)
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -55,20 +52,36 @@ jobs:
         with:
           python-version: '3.11'
           cache: pip
-          cache-dependency-path: backend/requirements.txt
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
 
-      - name: Instalar pip-audit
+      - name: Instalar herramientas de auditoría y QA
         run: |
           set -euo pipefail
           python -m pip install --upgrade pip pip-audit
+          python -m pip install -r backend/requirements-dev.txt
 
-      - name: Auditar requirements.txt
+      - name: Auditar requirements.txt y requirements-dev.txt
         run: |
           set -euo pipefail
           {
-            echo "### pip-audit (backend/requirements.txt)"
+            echo "### pip-audit (backend)"
             echo '```'
             pip-audit --requirement backend/requirements.txt --strict --desc
+            pip-audit --requirement backend/requirements-dev.txt --strict --desc
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Análisis estático (ruff + bandit)
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          {
+            echo "### ruff + bandit (backend)"
+            echo '```'
+            python -m ruff check app tests
+            python -m bandit -r app -ll
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -96,12 +109,13 @@ jobs:
           set -euo pipefail
           npm ci --ignore-scripts
 
-      - name: Auditar dependencias
+      - name: Auditar dependencias (prod moderate+ y árbol completo high+)
         run: |
           set -euo pipefail
           {
             echo "### npm audit (frontend)"
             echo '```'
+            npm audit --omit=dev --audit-level=moderate
             npm audit --audit-level=high
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"

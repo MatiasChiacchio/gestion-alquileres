@@ -231,6 +231,27 @@ def test_endpoint_pago_duplicado_409_y_replay_200(app, client, db_session):
     db.session.expunge_all()
 
 
+def test_idempotency_key_distintas_permiten_dos_pagos_parciales_iguales(app, client, db_session):
+    """Dos cobros parciales idénticos con distintas X-Idempotency-Key crean 2 pagos (201); repetir clave da 200."""
+    cuenta = _cuenta(db_session, "Cuenta Idem Distintas")
+    contrato = _contrato(db_session, cuenta, canon=Decimal("200000.00"), dni="77000019", direccion="Calle Idem 19")
+    token = _operador_con_token(db_session, cuenta, "fase1_idem")
+    cuerpo = {
+        "contrato_id": contrato.id, "monto": "50000",
+        "fecha_pago": "2026-09-05", "periodo": PERIODO,
+        "medio_pago": "efectivo",
+    }
+    p1 = client.post("/api/pagos/", json=cuerpo, headers={"Authorization": f"Bearer {token}", "X-Idempotency-Key": "k-a"})
+    p2 = client.post("/api/pagos/", json=cuerpo, headers={"Authorization": f"Bearer {token}", "X-Idempotency-Key": "k-b"})
+    p1_rep = client.post("/api/pagos/", json=cuerpo, headers={"Authorization": f"Bearer {token}", "X-Idempotency-Key": "k-a"})
+    assert p1.status_code == 201
+    assert p2.status_code == 201
+    assert p1.get_json()["data"]["id"] != p2.get_json()["data"]["id"]
+    assert p1_rep.status_code == 200
+    assert p1_rep.get_json()["data"]["id"] == p1.get_json()["data"]["id"]
+    db.session.expunge_all()
+
+
 # ---------------------------------------------------------------------------
 # 3. Índices en columnas calientes
 # ---------------------------------------------------------------------------

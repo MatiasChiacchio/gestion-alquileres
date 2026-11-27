@@ -124,6 +124,6 @@ def test_token_con_cuenta_distinta_se_rechaza(app, client, db_session):
     cabecera = {"Authorization": f"Bearer {token}"}
     propiedades = client.get("/api/propiedades/", headers=cabecera)
     alertas = client.get("/api/alertas/", headers=cabecera)
-    assert propiedades.status_code == 400
-    assert alertas.status_code == 400
+    assert propiedades.status_code == 401
+    assert alertas.status_code == 401
     assert "data" not in propiedades.get_json()

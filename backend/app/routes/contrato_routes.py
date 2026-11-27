@@ -9,18 +9,15 @@ from flask import Blueprint, Response, g, jsonify, request, send_from_directory
 
 from app.services import ajuste_service, contrato_service, pago_service
 from app.utils.auth import jwt_required, roles_required
+from app.utils.errores import codigo_http_para_error
+from app.utils.validaciones import leer_paginacion_query
 
 contrato_bp = Blueprint("contratos", __name__, url_prefix="/api/contratos")
 
 
 def _codigo_error(exc: ValueError) -> int:
-    """404 si el recurso no existe, 409 ante cobro duplicado, 400 el resto."""
-    texto = str(exc).lower()
-    if "no encontrad" in texto:
-        return 404
-    if "duplicad" in texto:
-        return 409
-    return 400
+    """404 si el recurso no existe, 409 ante duplicado/conflicto, 422 regla de negocio."""
+    return codigo_http_para_error(exc)
 
 
 def _cuerpo_json():
@@ -43,15 +40,25 @@ def _entero_query(nombre: str):
 @contrato_bp.route("/", methods=["GET"])
 @jwt_required
 def listar_contratos():
-    """Lista contratos de la cuenta con filtros ?estado=, ?propiedad_id= e ?inquilino_id=."""
+    """Lista contratos de la cuenta con filtros y paginación opcional (?page=&per_page=)."""
     try:
-        contratos = contrato_service.listar_contratos(
+        pag = leer_paginacion_query(request.args)
+        resultado = contrato_service.listar_contratos(
             estado=request.args.get("estado") or None,
             propiedad_id=_entero_query("propiedad_id"),
             inquilino_id=_entero_query("inquilino_id"),
             cuenta_id=getattr(g, "cuenta_id", None),
+            pagina=pag[0] if pag else None,
+            por_pagina=pag[1] if pag else None,
         )
-        return jsonify({"data": [c.to_dict() for c in contratos]}), 200
+        if pag:
+            return jsonify(
+                {
+                    "data": [c.to_dict() for c in resultado["items"]],
+                    "meta": resultado["meta"],
+                }
+            ), 200
+        return jsonify({"data": [c.to_dict() for c in resultado]}), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
 
@@ -205,7 +212,8 @@ def cobrar_deposito(contrato_id: int):
             cuenta_id=getattr(g, "cuenta_id", None),
             clave_idempotencia=clave,
         )
-        return jsonify({"data": pago.to_dict()}), (200 if clave else 201)
+        codigo_http = 200 if getattr(pago, "_es_replay", False) else 201
+        return jsonify({"data": pago.to_dict()}), codigo_http
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
 
@@ -213,10 +221,7 @@ def cobrar_deposito(contrato_id: int):
 @contrato_bp.route("/<int:contrato_id>/deposito", methods=["PUT"])
 @jwt_required
 def actualizar_deposito(contrato_id: int):
-    """Marca el depósito DEVUELTO o RETENIDO (solo desde PAGADO, terminal).
-
-    Cuerpo: {"deposito_estado": "DEVUELTO" | "RETENIDO"}.
-    """
+    """Liquida el depósito: DEVUELTO, RETENIDO o LIQUIDADO_PARCIAL."""
     datos = _cuerpo_json()
     if datos is None:
         return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
@@ -225,6 +230,13 @@ def actualizar_deposito(contrato_id: int):
             contrato_id,
             datos.get("deposito_estado"),
             cuenta_id=getattr(g, "cuenta_id", None),
+            monto_devuelto=datos.get("monto_devuelto"),
+            monto_retenido=datos.get("monto_retenido"),
+            motivo=datos.get("motivo")
+            if "motivo" in datos
+            else datos.get("motivo_liquidacion"),
+            fecha_liquidacion=datos.get("fecha_liquidacion"),
+            usuario_id=getattr(g, "usuario_id", None),
         )
         return jsonify({"data": contrato.to_dict()}), 200
     except ValueError as exc:
@@ -364,6 +376,11 @@ def renovar_contrato(contrato_id: int):
             dia_pago=datos.get("dia_pago"),
             porcentaje_mora_diaria=datos.get("porcentaje_mora_diaria"),
             cuenta_id=getattr(g, "cuenta_id", None),
+            transferir_deposito=datos.get("transferir_deposito", False),
+            deposito_monto=datos.get("deposito_monto"),
+            tipo_ajuste=datos.get("tipo_ajuste"),
+            frecuencia_ajuste_meses=datos.get("frecuencia_ajuste_meses"),
+            usuario_id=getattr(g, "usuario_id", None),
         )
         return jsonify({
             "data": {
@@ -371,6 +388,19 @@ def renovar_contrato(contrato_id: int):
                 "nuevo": resultado["nuevo"].to_dict(),
             }
         }), 201
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@contrato_bp.route("/<int:contrato_id>/ajustes", methods=["GET"])
+@jwt_required
+def listar_ajustes_contrato(contrato_id: int):
+    """Historial cronológico de ajustes IPC aplicados al contrato."""
+    try:
+        ajustes = ajuste_service.listar_ajustes_contrato(
+            contrato_id, cuenta_id=getattr(g, "cuenta_id", None)
+        )
+        return jsonify({"data": [a.to_dict() for a in ajustes]}), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
 
@@ -421,12 +451,11 @@ def aplicar_ajuste(contrato_id: int):
             contrato_id,
             nuevo_monto=datos.get("nuevo_monto"),
             cuenta_id=getattr(g, "cuenta_id", None),
+            usuario_id=getattr(g, "usuario_id", None),
         )
         return jsonify({"data": contrato.to_dict()}), 200
     except ValueError as exc:
-        mensaje = str(exc)
-        codigo = 422 if ("espera" in mensaje.lower() or "no cumplió" in mensaje.lower() or "no coincide" in mensaje.lower()) else _codigo_error(exc)
-        return jsonify({"error": mensaje}), codigo
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
 
 
 @contrato_bp.route("/<int:contrato_id>", methods=["DELETE"])

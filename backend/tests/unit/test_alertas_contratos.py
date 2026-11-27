@@ -6,7 +6,7 @@ solo aparece en `contratos` de `obtener_alertas` si venció dentro de los
 de Alertas. Los contratos por vencer dentro del aviso (<= 60 días) siguen
 alertando, con severidad amarilla.
 """
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -15,6 +15,7 @@ from app.models.cuenta import Cuenta
 from app.models.inquilino import Inquilino
 from app.models.propiedad import Propiedad
 from app.services import alerta_service, contrato_service
+from app.utils.fechas import hoy_local
 
 CANON = Decimal("150000.00")
 
@@ -57,7 +58,7 @@ def _alerta_de(alertas, contrato_id):
 def test_contrato_finalizado_reciente_alerta(db_session):
     """Finalizado dentro de la ventana: alerta roja con los días transcurridos."""
     cuenta = _cuenta(db_session, "Cuenta Alerta Vigencia Reciente")
-    contrato = _contrato(db_session, cuenta, date.today() - timedelta(days=5))
+    contrato = _contrato(db_session, cuenta, hoy_local() - timedelta(days=5))
 
     alertas = alerta_service.obtener_alertas(cuenta_id=cuenta.id)
     item = _alerta_de(alertas, contrato.id)
@@ -71,7 +72,7 @@ def test_contrato_finalizado_reciente_alerta(db_session):
 def test_contrato_finalizado_antiguo_no_alerta(db_session):
     """Finalizado hace más de 30 días: sale del Centro de Alertas."""
     cuenta = _cuenta(db_session, "Cuenta Alerta Vigencia Antigua")
-    contrato = _contrato(db_session, cuenta, date.today() - timedelta(days=45))
+    contrato = _contrato(db_session, cuenta, hoy_local() - timedelta(days=45))
 
     alertas = alerta_service.obtener_alertas(cuenta_id=cuenta.id)
 
@@ -92,7 +93,7 @@ def test_contrato_finalizado_antiguo_no_alerta(db_session):
 def test_borde_ventana_historico(db_session, dias_atras, esperado):
     """El tope es inclusivo en 30 días y excluyente desde 31."""
     cuenta = _cuenta(db_session, f"Cuenta Borde Vigencia {dias_atras}")
-    contrato = _contrato(db_session, cuenta, date.today() - timedelta(days=dias_atras))
+    contrato = _contrato(db_session, cuenta, hoy_local() - timedelta(days=dias_atras))
 
     alertas = alerta_service.obtener_alertas(cuenta_id=cuenta.id)
 
@@ -102,7 +103,7 @@ def test_borde_ventana_historico(db_session, dias_atras, esperado):
 def test_contrato_por_vencer_alerta_amarilla(db_session):
     """Contrato aún vigente próximo a finalizar: alerta amarilla."""
     cuenta = _cuenta(db_session, "Cuenta Alerta Por Vencer")
-    contrato = _contrato(db_session, cuenta, date.today() + timedelta(days=20))
+    contrato = _contrato(db_session, cuenta, hoy_local() + timedelta(days=20))
 
     alertas = alerta_service.obtener_alertas(cuenta_id=cuenta.id)
     item = _alerta_de(alertas, contrato.id)
@@ -115,7 +116,7 @@ def test_contrato_por_vencer_alerta_amarilla(db_session):
 def test_contrato_lejano_no_alerta(db_session):
     """Contrato con vencimiento más allá del aviso (60 días) no alerta."""
     cuenta = _cuenta(db_session, "Cuenta Alerta Lejana")
-    contrato = _contrato(db_session, cuenta, date.today() + timedelta(days=90))
+    contrato = _contrato(db_session, cuenta, hoy_local() + timedelta(days=90))
 
     alertas = alerta_service.obtener_alertas(cuenta_id=cuenta.id)
 

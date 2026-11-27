@@ -5,13 +5,13 @@ Toda la persistencia vive en auth_service/cuenta_service (prohibido
 db/session aquí).
 """
 import json
-from datetime import datetime
 
-from flask import Blueprint, Response, g, jsonify, request
+from flask import Blueprint, Response, current_app, g, jsonify, request
 
 from app.extensions import limiter, security_logger
 from app.services import auth_service, cuenta_service, email_service
 from app.utils.auth import jwt_required, obtener_usuario_autenticado, roles_required
+from app.utils.fechas import hoy_local
 from app.utils.sanitizacion import texto_seguro_log
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
@@ -98,12 +98,9 @@ def cerrar_sesion():
     cuenta deshabilitada, responde igual 200 para que el cliente limpie su
     estado local sin errores de consola (nunca 401 en esta ruta).
     """
-    from app import db
-
     usuario, _error = obtener_usuario_autenticado()
     if usuario is not None:
-        usuario.token_version = (usuario.token_version or 1) + 1
-        db.session.commit()
+        auth_service.revocar_sesion(usuario)
     return jsonify({"message": "Sesión cerrada exitosamente."}), 200
 
 
@@ -125,7 +122,9 @@ def solicitar_recuperacion():
                 token = auth_service.generar_token_recuperacion(usuario)
                 email_service.enviar_correo_recuperacion(usuario.email, usuario.nombre, token)
             except Exception as exc:
-                print(f"Aviso: no se pudo enviar el correo de recuperación: {exc}")
+                current_app.logger.warning(
+                    "Aviso: no se pudo enviar el correo de recuperación: %s", exc
+                )
     return jsonify({"message": MENSAJE_SOLICITUD_GENERICO}), 200
 
 
@@ -241,7 +240,7 @@ def exportar_mi_cuenta():
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 404
     contenido = json.dumps(datos, ensure_ascii=False, indent=2)
-    fecha = datetime.utcnow().strftime("%Y%m%d")
+    fecha = hoy_local().strftime("%Y%m%d")
     nombre = f"rentasimple-datos-cuenta-{cuenta_id}-{fecha}.json"
     return Response(
         contenido,
@@ -288,3 +287,23 @@ def eliminar_mi_cuenta():
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 409
     return jsonify({"message": "Cuenta y datos asociados eliminados."}), 200
+
+
+@auth_bp.route("/mi-cuenta/datos-bancarios", methods=["PUT"])
+@jwt_required
+@roles_required("ADMIN")
+def actualizar_datos_bancarios_cuenta():
+    """Configura los datos bancarios propios del tenant para transferencias."""
+    datos = _cuerpo_json()
+    if datos is None:
+        return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
+    cuenta_id = getattr(g, "cuenta_id", None)
+    if cuenta_id is None:
+        return jsonify({"error": "Sesión sin cuenta asociada."}), 400
+    try:
+        cuenta = cuenta_service.actualizar_datos_bancarios(cuenta_id, datos)
+        return jsonify({"data": cuenta.to_dict()}), 200
+    except ValueError as exc:
+        mensaje = str(exc)
+        codigo = 404 if "no existe" in mensaje.lower() else 400
+        return jsonify({"error": mensaje}), codigo

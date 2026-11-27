@@ -15,7 +15,6 @@ from decimal import Decimal
 import pytest
 from werkzeug.security import generate_password_hash
 
-from app import db
 from app.models.contrato import Contrato
 from app.models.cuenta import Cuenta
 from app.models.inquilino import Inquilino
@@ -388,7 +387,7 @@ def test_motivo_se_limpia_al_pasar_a_disponible(db_session):
 
 
 def test_motivo_se_limpia_al_pasar_a_alquilada(db_session):
-    """El pasaje a alquilada también descarta el motivo de mantenimiento."""
+    """El pasaje a alquilada (con contrato activo) descarta el motivo de mantenimiento."""
     cuenta = _cuenta(db_session)
     propiedad = _propiedad(
         db_session,
@@ -397,6 +396,7 @@ def test_motivo_se_limpia_al_pasar_a_alquilada(db_session):
         motivo_mantenimiento="Reparación de filtraciones",
     )
     db_session.commit()
+    _contrato_activo(db_session, cuenta, propiedad)
 
     actualizada = propiedad_service.actualizar_propiedad(
         propiedad.id, {"estado": "alquilada"}, cuenta_id=cuenta.id
@@ -404,6 +404,30 @@ def test_motivo_se_limpia_al_pasar_a_alquilada(db_session):
 
     assert actualizada.estado == "alquilada"
     assert actualizada.motivo_mantenimiento is None
+    db_session.expunge_all()
+
+
+def test_invariantes_estado_propiedad_con_y_sin_contrato(db_session):
+    """No permite marcar alquilada sin contrato ni mantenimiento con contrato activo."""
+    from app.utils.errores import ConflictoError
+
+    cuenta = _cuenta(db_session)
+    libre = _propiedad(db_session, cuenta, estado="disponible", direccion="Libre 1")
+    alquilada = _propiedad(db_session, cuenta, estado="alquilada", direccion="Ocupada 2")
+    db_session.commit()
+    _contrato_activo(db_session, cuenta, alquilada)
+
+    with pytest.raises(ConflictoError, match="sin un contrato activo"):
+        propiedad_service.actualizar_propiedad(
+            libre.id, {"estado": "alquilada"}, cuenta_id=cuenta.id
+        )
+
+    with pytest.raises(ConflictoError, match="contrato activo"):
+        propiedad_service.actualizar_propiedad(
+            alquilada.id,
+            {"estado": "mantenimiento", "motivo_mantenimiento": "Pintura"},
+            cuenta_id=cuenta.id,
+        )
     db_session.expunge_all()
 
 

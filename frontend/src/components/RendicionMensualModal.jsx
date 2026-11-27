@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { FileText, X } from 'lucide-react';
 import { descargarPdfResumen, getResumenPropietario } from '../api/propietarioService';
+import useDebounce from '../hooks/useDebounce.js';
 import { formatCurrency } from '../utils/formatters.js';
+import DialogoNativo from './ui/DialogoNativo.jsx';
 
 const MESES = [
   { valor: 1, etiqueta: 'Enero' }, { valor: 2, etiqueta: 'Febrero' },
@@ -17,57 +19,83 @@ const CLASE_SELECT =
 
 const nombreMes = (mes) => MESES.find((m) => m.valor === Number(mes))?.etiqueta ?? `Mes ${mes}`;
 
-export default function RendicionMensualModal({ abierto, propietario, onCerrar }) {
-  const hoy = new Date();
-  const [mes, setMes] = useState(hoy.getMonth() + 1);
-  const [anio, setAnio] = useState(hoy.getFullYear());
+function ContenidoRendicion({ propietario, onCerrar }) {
+  const idTitulo = useId();
+  const [mes, setMes] = useState(() => new Date().getMonth() + 1);
+  const [anio, setAnio] = useState(() => String(new Date().getFullYear()));
+  const anioDiferido = useDebounce(anio, 350);
+  const [recargaTick, setRecargaTick] = useState(0);
   const [resumen, setResumen] = useState(null);
-  const [cargando, setCargando] = useState(false);
+  const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
   const [descargandoPdf, setDescargandoPdf] = useState(false);
   const [errorPdf, setErrorPdf] = useState(null);
 
   useEffect(() => {
-    if (abierto) {
-      const ahora = new Date();
-      setMes(ahora.getMonth() + 1);
-      setAnio(ahora.getFullYear());
-      setResumen(null);
-      setError(null);
-      setErrorPdf(null);
+    const anioNum = Number(anioDiferido);
+    if (!propietario?.id || !Number.isInteger(anioNum) || anioNum < 2020 || anioNum > 2100) {
+      return undefined;
     }
-  }, [abierto, propietario?.id]);
+    const controlador = new AbortController();
+    let activo = true;
+    getResumenPropietario(propietario.id, { mes, anio: anioNum }, { signal: controlador.signal })
+      .then((datos) => {
+        if (activo) {
+          setResumen(datos);
+          setError(null);
+        }
+      })
+      .catch((err) => {
+        if (!activo || err?.code === 'ERR_CANCELED') return;
+        console.error('Error al traer rendición:', err);
+        setError(err.response?.data?.error || 'No se pudo cargar la rendición mensual.');
+        setResumen(null);
+      })
+      .finally(() => {
+        if (activo) setCargando(false);
+      });
+    return () => {
+      activo = false;
+      controlador.abort();
+    };
+  }, [propietario?.id, mes, anioDiferido, recargaTick]);
 
-  const cargar = async (mesSel = mes, anioSel = anio) => {
-    if (!propietario?.id) return;
-    try {
+  const alCambiarMes = (nuevoMes) => {
+    setMes(Number(nuevoMes));
+    setCargando(true);
+    setError(null);
+  };
+
+  const alCambiarAnio = (valor) => {
+    setAnio(valor);
+    const num = Number(valor);
+    if (Number.isInteger(num) && num >= 2020 && num <= 2100) {
       setCargando(true);
       setError(null);
-      const datos = await getResumenPropietario(propietario.id, { mes: mesSel, anio: anioSel });
-      setResumen(datos);
-    } catch (err) {
-      console.error('Error al traer rendición:', err);
-      setError(err.response?.data?.error || 'No se pudo cargar la rendición mensual.');
-      setResumen(null);
-    } finally {
-      setCargando(false);
     }
   };
 
-  useEffect(() => {
-    if (abierto && propietario?.id) cargar();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [abierto, propietario?.id, mes, anio]);
+  const consultarManual = () => {
+    const anioNum = Number(anio);
+    if (!Number.isInteger(anioNum) || anioNum < 2020 || anioNum > 2100) {
+      setError('Ingresá un año válido entre 2020 y 2100.');
+      return;
+    }
+    setCargando(true);
+    setError(null);
+    setRecargaTick((t) => t + 1);
+  };
 
   const totales = resumen?.totales;
   const pendiente = resumen?.canon_pendiente;
 
   const descargarPdf = async () => {
-    if (!propietario?.id || descargandoPdf) return;
+    const anioNum = Number(anio);
+    if (!propietario?.id || descargandoPdf || !Number.isInteger(anioNum) || anioNum < 2020 || anioNum > 2100) return;
     try {
       setDescargandoPdf(true);
       setErrorPdf(null);
-      await descargarPdfResumen(propietario.id, { mes, anio });
+      await descargarPdfResumen(propietario.id, { mes, anio: anioNum });
     } catch (err) {
       console.error('Error al descargar PDF:', err);
       setErrorPdf(err.response?.data?.error || 'No se pudo generar el PDF. Intentá de nuevo.');
@@ -76,24 +104,19 @@ export default function RendicionMensualModal({ abierto, propietario, onCerrar }
     }
   };
 
-  if (!abierto) return null;
-
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Rendición mensual"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onCerrar?.();
-      }}
+    <DialogoNativo
+      abierto
+      onCerrar={onCerrar}
+      etiquetaId={idTitulo}
+      className="w-[min(calc(100vw-2rem),48rem)]"
     >
-      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-800/90 bg-slate-900/95 text-sm text-slate-200 shadow-2xl backdrop-blur-xl">
+      <div className="flex max-h-[90vh] w-full flex-col overflow-hidden rounded-2xl border border-slate-800/90 bg-slate-900/95 text-sm text-slate-200 shadow-2xl backdrop-blur-xl">
         <div className="flex items-start justify-between gap-3 border-b border-slate-800/80 p-6">
           <div>
-            <h2 className="m-0 text-lg font-semibold tracking-tight text-slate-100">
+            <h1 id={idTitulo} className="m-0 text-lg font-semibold tracking-tight text-slate-100">
               Rendición mensual — {propietario?.nombre_completo ?? `#${propietario?.id}`}
-            </h2>
+            </h1>
             <p className="mt-1 text-xs text-slate-400">
               Resumen de recaudación por propiedades administradas.
             </p>
@@ -111,7 +134,7 @@ export default function RendicionMensualModal({ abierto, propietario, onCerrar }
         <div className="flex flex-wrap items-end gap-3 border-b border-slate-800/80 p-6">
           <label>
             Mes
-            <select value={mes} onChange={(e) => setMes(Number(e.target.value))} className={`${CLASE_SELECT} mt-1 block`}>
+            <select value={mes} onChange={(e) => alCambiarMes(e.target.value)} className={`${CLASE_SELECT} mt-1 block`}>
               {MESES.map((m) => (
                 <option key={m.valor} value={m.valor}>{m.etiqueta}</option>
               ))}
@@ -124,13 +147,13 @@ export default function RendicionMensualModal({ abierto, propietario, onCerrar }
               min={2020}
               max={2100}
               value={anio}
-              onChange={(e) => setAnio(Number(e.target.value))}
+              onChange={(e) => alCambiarAnio(e.target.value)}
               className={`${CLASE_SELECT} mt-1 block w-28`}
             />
           </label>
           <button
             type="button"
-            onClick={() => cargar(mes, anio)}
+            onClick={consultarManual}
             disabled={cargando}
             className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
           >
@@ -162,8 +185,12 @@ export default function RendicionMensualModal({ abierto, propietario, onCerrar }
               </p>
               <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
                 <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3">
-                  <p className="text-xs text-emerald-300">Total recaudado</p>
-                  <p className="text-lg font-bold tabular-nums text-emerald-200">{formatCurrency(totales?.total_recaudado)}</p>
+                  <p className="text-xs text-emerald-300">
+                    {totales?.total_rendible !== undefined ? 'Total rendible' : 'Total recaudado'}
+                  </p>
+                  <p className="text-lg font-bold tabular-nums text-emerald-200">
+                    {formatCurrency(totales?.total_rendible ?? totales?.total_recaudado)}
+                  </p>
                 </div>
                 <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3">
                   <p className="text-xs text-slate-400">Base</p>
@@ -178,6 +205,14 @@ export default function RendicionMensualModal({ abierto, propietario, onCerrar }
                   <p className="text-lg font-bold tabular-nums text-slate-100">{totales?.cantidad_cobros ?? 0}</p>
                 </div>
               </div>
+
+              {(Number(totales?.depositos_en_custodia) || 0) > 0 && (
+                <p className="mt-3 rounded-xl border border-violet-500/30 bg-violet-500/10 px-3 py-2 text-xs text-violet-200">
+                  Depósitos en garantía en custodia del período:{' '}
+                  <strong className="tabular-nums">{formatCurrency(totales.depositos_en_custodia)}</strong>
+                  {' '}(no integran el total rendible al propietario).
+                </p>
+              )}
 
               {(resumen.desglose_por_concepto ?? []).length > 0 && (
                 <div className="mt-4 flex flex-wrap gap-2">
@@ -194,7 +229,7 @@ export default function RendicionMensualModal({ abierto, propietario, onCerrar }
                 </div>
               )}
 
-              <h3 className="mt-5 text-sm font-semibold text-slate-100">Cobros del mes</h3>
+              <h2 className="mt-5 text-sm font-semibold text-slate-100">Cobros del mes</h2>
               {(resumen.cobros ?? []).length === 0 ? (
                 <p className="mt-1 text-sm text-slate-400">Sin cobros registrados en el período.</p>
               ) : (
@@ -202,11 +237,11 @@ export default function RendicionMensualModal({ abierto, propietario, onCerrar }
                   <table className="w-full text-sm">
                     <thead className="bg-slate-950/40">
                       <tr>
-                        <th className="px-3 py-2 text-left text-xs uppercase text-slate-400">Fecha</th>
-                        <th className="px-3 py-2 text-left text-xs uppercase text-slate-400">Propiedad</th>
-                        <th className="px-3 py-2 text-left text-xs uppercase text-slate-400">Inquilino</th>
-                        <th className="px-3 py-2 text-left text-xs uppercase text-slate-400">Concepto</th>
-                        <th className="px-3 py-2 text-right text-xs uppercase text-slate-400">Total</th>
+                        <th scope="col" className="px-3 py-2 text-left text-xs uppercase text-slate-400">Fecha</th>
+                        <th scope="col" className="px-3 py-2 text-left text-xs uppercase text-slate-400">Propiedad</th>
+                        <th scope="col" className="px-3 py-2 text-left text-xs uppercase text-slate-400">Inquilino</th>
+                        <th scope="col" className="px-3 py-2 text-left text-xs uppercase text-slate-400">Concepto</th>
+                        <th scope="col" className="px-3 py-2 text-right text-xs uppercase text-slate-400">Total</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -229,9 +264,9 @@ export default function RendicionMensualModal({ abierto, propietario, onCerrar }
                 </div>
               )}
 
-              <h3 className="mt-5 text-sm font-semibold text-slate-100">
+              <h2 className="mt-5 text-sm font-semibold text-slate-100">
                 Canon pendiente ({formatCurrency(pendiente?.total_pendiente)})
-              </h3>
+              </h2>
               {(pendiente?.detalle ?? []).length === 0 ? (
                 <p className="mt-1 text-sm text-slate-400">Sin saldos pendientes en el período.</p>
               ) : (
@@ -239,9 +274,9 @@ export default function RendicionMensualModal({ abierto, propietario, onCerrar }
                   <table className="w-full text-sm">
                     <thead className="bg-slate-950/40">
                       <tr>
-                        <th className="px-3 py-2 text-left text-xs uppercase text-slate-400">Contrato</th>
-                        <th className="px-3 py-2 text-left text-xs uppercase text-slate-400">Propiedad</th>
-                        <th className="px-3 py-2 text-right text-xs uppercase text-slate-400">Saldo</th>
+                        <th scope="col" className="px-3 py-2 text-left text-xs uppercase text-slate-400">Contrato</th>
+                        <th scope="col" className="px-3 py-2 text-left text-xs uppercase text-slate-400">Propiedad</th>
+                        <th scope="col" className="px-3 py-2 text-right text-xs uppercase text-slate-400">Saldo</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -262,6 +297,11 @@ export default function RendicionMensualModal({ abierto, propietario, onCerrar }
           )}
         </div>
       </div>
-    </div>
+    </DialogoNativo>
   );
+}
+
+export default function RendicionMensualModal({ abierto, propietario, onCerrar }) {
+  if (!abierto || !propietario) return null;
+  return <ContenidoRendicion key={propietario.id} propietario={propietario} onCerrar={onCerrar} />;
 }

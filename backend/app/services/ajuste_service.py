@@ -13,16 +13,24 @@ Reglas de negocio:
   con cada tasa mensual en tanto por uno. Todo en `Decimal`, sin float.
 Única capa con commit() y rollback() para estos datos.
 """
+import json
 import logging
 import os
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 import requests
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import joinedload
 
 from app import db
+from app.models.contrato_ajuste import ContratoAjuste
 from app.models.indice_economico import IndiceEconomico
+from app.utils import ajustes_calendario
+from app.utils.errores import NoEncontradoError, ReglaNegocioError, ValidacionError
+from app.utils.fechas import hoy_local, sumar_meses
+from app.utils.formato import formatear_direccion_completa
+from app.utils.validaciones import bloquear_para_escritura, convertir_decimal
 
 logger = logging.getLogger(__name__)
 
@@ -98,15 +106,8 @@ class ErrorSincronizacion(ValueError):
         self.codigo_http = codigo_http
 
 
-def _primer_dia_mes(valor: date) -> date:
-    """Normaliza cualquier fecha al primer día de su mes."""
-    return date(valor.year, valor.month, 1)
-
-
-def _sumar_meses(base: date, meses: int) -> date:
-    """Suma meses calendario a una fecha (día preservado si existe)."""
-    total = (base.month - 1) + int(meses)
-    return date(base.year + total // 12, total % 12 + 1, min(base.day, 28) if base.day > 28 else base.day)
+_primer_dia_mes = ajustes_calendario.primer_dia_mes
+_sumar_meses = sumar_meses
 
 
 def _convertir_periodo(valor) -> date:
@@ -127,15 +128,19 @@ def _convertir_periodo(valor) -> date:
 def _convertir_valor_mensual(valor) -> Decimal:
     """Convierte el IPC mensual publicado a Decimal sin usar float."""
     if valor is None or (isinstance(valor, str) and not valor.strip()):
-        raise ValueError("El valor mensual del índice es obligatorio.")
+        raise ValidacionError("El valor mensual del índice es obligatorio.")
+    if isinstance(valor, bool):
+        raise ValidacionError("El valor mensual debe ser un número válido.")
     try:
-        tasa = Decimal(str(valor).replace(",", "."))
+        tasa = Decimal(str(valor).strip().replace(",", "."))
     except (InvalidOperation, ValueError, TypeError, AttributeError):
-        raise ValueError("El valor mensual debe ser un número válido.")
+        raise ValidacionError("El valor mensual debe ser un número válido.")
+    if not tasa.is_finite():
+        raise ValidacionError("El valor mensual debe ser un número válido.")
     if tasa <= Decimal("-100"):
-        raise ValueError("El valor mensual no puede ser menor o igual a -100 %.")
+        raise ValidacionError("El valor mensual no puede ser menor o igual a -100 %.")
     if tasa > Decimal("1000"):
-        raise ValueError("El valor mensual no puede superar 1000 %.")
+        raise ValidacionError("El valor mensual no puede superar 1000 %.")
     return tasa
 
 
@@ -277,7 +282,7 @@ def sincronizar_ipc_datos_argentina(
         # del tramo reciente, así que se acota la consulta con `start_date`
         # (más eficiente y con datos vigentes completos).
         desde = _sumar_meses(
-            _primer_dia_mes(date.today()),
+            _primer_dia_mes(hoy_local()),
             -(limite + MESES_MARGEN_PUBLICACION),
         )
         parametros["start_date"] = desde.isoformat()
@@ -363,25 +368,8 @@ def sincronizar_ipc_datos_argentina(
     }
 
 
-def _base_ajuste(contrato) -> date:
-    """Fecha base del trimestre: último ajuste o inicio si nunca se ajustó."""
-    base = getattr(contrato, "fecha_ultimo_ajuste", None) or getattr(contrato, "fecha_inicio", None)
-    if base is None:
-        raise ValueError("El contrato no tiene fecha de inicio para calcular el ajuste.")
-    if isinstance(base, datetime):
-        base = base.date()
-    return base
-
-
-def _frecuencia_ajuste(contrato) -> int:
-    """Meses entre ajustes (trimestral = 3 por defecto)."""
-    try:
-        frecuencia = int(getattr(contrato, "frecuencia_ajuste_meses", None) or FRECUENCIA_TRIMESTRAL)
-    except (TypeError, ValueError):
-        raise ValueError("La frecuencia de ajuste debe ser un entero entre 1 y 12.")
-    if frecuencia < 1 or frecuencia > 12:
-        raise ValueError("La frecuencia de ajuste debe estar entre 1 y 12 meses.")
-    return frecuencia
+_base_ajuste = ajustes_calendario.base_ajuste
+_frecuencia_ajuste = ajustes_calendario.frecuencia_ajuste
 
 
 def meses_trimestre(contrato) -> list[date]:
@@ -391,98 +379,10 @@ def meses_trimestre(contrato) -> list[date]:
     return [_sumar_meses(base, desplazamiento) for desplazamiento in range(frecuencia)]
 
 
-def _normalizar_fecha_referencia(fecha_referencia=None) -> date:
-    """Resuelve la fecha de referencia del cálculo (hoy por defecto).
-
-    Acepta `date`, `datetime` o `'YYYY-MM-DD'`. Sin valor (o vacío) usa la
-    fecha actual del servidor, de modo que la proyección del próximo ajuste
-    siempre se evalúe contra "hoy".
-    """
-    if isinstance(fecha_referencia, datetime):
-        return fecha_referencia.date()
-    if isinstance(fecha_referencia, date):
-        return fecha_referencia
-    if isinstance(fecha_referencia, str) and fecha_referencia.strip():
-        try:
-            return datetime.strptime(fecha_referencia.strip()[:10], "%Y-%m-%d").date()
-        except ValueError:
-            raise ValueError("La fecha de referencia debe tener formato YYYY-MM-DD.")
-    return date.today()
-
-
-def fecha_ajuste_pendiente(contrato) -> date | None:
-    """Ciclo de ajuste no aplicado más antiguo (base + frecuencia).
-
-    Es la frontera del primer período que el contrato debió ajustar y aún
-    no aplicó. Puede caer en el pasado: eso es precisamente el arrastre de
-    ajustes pendientes. None si el contrato no tiene fecha base.
-    """
-    try:
-        base = _primer_dia_mes(_base_ajuste(contrato))
-    except ValueError:
-        return None
-    return _sumar_meses(base, _frecuencia_ajuste(contrato))
-
-
-def fecha_proximo_ajuste(contrato, fecha_referencia=None) -> date | None:
-    """Próximo ciclo de ajuste proyectado a futuro.
-
-    Avanza la periodicidad del contrato (sumando `frecuencia_ajuste_meses`)
-    tantas veces como sea necesario hasta quedar **estrictamente después** de
-    la fecha de referencia (hoy por defecto). Así un contrato iniciado en
-    2024/2025 con ajuste cuatrimestral o semestral nunca expone fechas
-    pasadas: la columna "Próx. ajuste IPC" muestra el ciclo vigente a futuro.
-    El arrastre (ciclos vencidos sin aplicar) se informa por separado con
-    `estado_ajuste_contrato()`.
-    """
-    pendiente = fecha_ajuste_pendiente(contrato)
-    if pendiente is None:
-        return None
-    hoy = _normalizar_fecha_referencia(fecha_referencia)
-    frecuencia = _frecuencia_ajuste(contrato)
-    proxima = pendiente
-    for _ in range(MAX_CICLOS_PROYECCION):
-        if proxima > hoy:
-            return proxima
-        proxima = _sumar_meses(proxima, frecuencia)
-    return proxima
-
-
-def estado_ajuste_contrato(contrato, fecha_referencia=None) -> dict:
-    """Estado del ciclo de ajuste IPC listo para serializar (fechas ISO).
-
-    Expone:
-    - ``fecha_ajuste_pendiente``: primer ciclo vencido/no aplicado (puede ser
-      pasado si el contrato arrastra ajustes).
-    - ``ajuste_pendiente``: True cuando ese ciclo ya se cumplió (<= hoy).
-    - ``periodos_pendientes``: cantidad de ciclos vencidos sin aplicar.
-    - ``fecha_proximo_ajuste``: ciclo proyectado estrictamente a futuro.
-    """
-    hoy = _normalizar_fecha_referencia(fecha_referencia)
-    pendiente = fecha_ajuste_pendiente(contrato)
-    if pendiente is None:
-        return {
-            "fecha_base": None,
-            "fecha_ajuste_pendiente": None,
-            "ajuste_pendiente": False,
-            "periodos_pendientes": 0,
-            "fecha_proximo_ajuste": None,
-        }
-    frecuencia = _frecuencia_ajuste(contrato)
-    periodos = 0
-    cursor = pendiente
-    for _ in range(MAX_CICLOS_PROYECCION):
-        if cursor > hoy:
-            break
-        periodos += 1
-        cursor = _sumar_meses(cursor, frecuencia)
-    return {
-        "fecha_base": _base_ajuste(contrato).isoformat(),
-        "fecha_ajuste_pendiente": pendiente.isoformat(),
-        "ajuste_pendiente": periodos > 0,
-        "periodos_pendientes": periodos,
-        "fecha_proximo_ajuste": cursor.isoformat(),
-    }
+_normalizar_fecha_referencia = ajustes_calendario.normalizar_fecha_referencia
+fecha_ajuste_pendiente = ajustes_calendario.fecha_ajuste_pendiente
+fecha_proximo_ajuste = ajustes_calendario.fecha_proximo_ajuste
+estado_ajuste_contrato = ajustes_calendario.estado_ajuste_contrato
 
 
 def _expensas_vigentes(contrato) -> Decimal:
@@ -593,20 +493,24 @@ def aplicar_ajuste_contrato(
     nuevo_monto=None,
     cuenta_id: int | None = None,
     fecha_referencia=None,
+    usuario_id: int | None = None,
 ):
-    """Aplica el ajuste trimestral confirmado al canon locativo.
+    """Aplica el ajuste trimestral confirmado al canon locativo e historial.
 
-    Solo toca `monto_mensual` y `fecha_ultimo_ajuste` (al primer día del
-    nuevo período): las expensas y demás conceptos quedan intactos.
-    Exige contrato activo, trimestre cumplido e índices completos.
+    Persiste el registro en `contrato_ajustes` para preservar los cánones
+    vigentes por período histórico sin retroactividad destructiva.
     """
-    from app.services import contrato_service
+    from app.models.contrato import Contrato
 
     if cuenta_id is None:
-        raise ValueError("Cuenta de sesión no resuelta.")
-    contrato = contrato_service.obtener_contrato_por_id(contrato_id, cuenta_id=cuenta_id)
+        raise ValidacionError("Cuenta de sesión no resuelta.")
+    contrato = bloquear_para_escritura(
+        Contrato.query.filter_by(id=contrato_id, cuenta_id=int(cuenta_id))
+    ).first()
+    if contrato is None:
+        raise NoEncontradoError(f"Contrato con id {contrato_id} no encontrado.")
     if contrato.estado != "activo":
-        raise ValueError(
+        raise ReglaNegocioError(
             f"Solo se puede ajustar un contrato activo (estado actual: {contrato.estado})."
         )
     simulacion = calcular_ajuste_contrato(
@@ -614,35 +518,74 @@ def aplicar_ajuste_contrato(
     )
     if not simulacion.get("datos_completos"):
         faltantes = ", ".join(simulacion.get("meses_faltantes", []))
-        raise ValueError(
+        raise ReglaNegocioError(
             "Ajuste en espera: faltan los índices oficiales de "
             f"{faltantes}. Reintentá cuando el INDEC los publique."
         )
     if not simulacion.get("trimestre_cumplido"):
-        raise ValueError(
+        raise ReglaNegocioError(
             "El contrato aún no cumplió el ciclo trimestral "
             f"(próximo ajuste: {simulacion.get('fecha_proximo_ajuste')})."
         )
-    sugerido = Decimal(str(simulacion["monto_nuevo"])).quantize(Decimal("0.01"))
+    sugerido = Decimal(str(simulacion["monto_nuevo"])).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
     if nuevo_monto is None or (isinstance(nuevo_monto, str) and not nuevo_monto.strip()):
         monto = sugerido
     else:
-        try:
-            monto = Decimal(str(nuevo_monto)).quantize(Decimal("0.01"))
-        except (InvalidOperation, ValueError, TypeError, AttributeError):
-            raise ValueError("El nuevo monto debe ser un número válido con hasta 2 decimales.")
-        if monto <= Decimal("0.00"):
-            raise ValueError("El nuevo monto debe ser mayor a cero.")
+        monto = convertir_decimal(
+            nuevo_monto,
+            "El nuevo monto",
+            mensaje_invalido="El nuevo monto debe ser un número válido con hasta 2 decimales.",
+            mensaje_rango="El nuevo monto debe ser mayor a cero.",
+        )
         if abs(monto - sugerido) > Decimal("0.01"):
-            raise ValueError(
+            raise ReglaNegocioError(
                 f"El monto confirmado ({monto:.2f}) no coincide con el ajuste calculado "
                 f"({sugerido:.2f}). Simulá nuevamente el ajuste."
             )
+    monto_anterior = Decimal(str(contrato.monto_mensual)).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    fecha_vigencia = datetime.strptime(
+        simulacion["fecha_proximo_ajuste"], "%Y-%m-%d"
+    ).date()
     try:
+        from app.services import auditoria_service
+
         contrato.monto_mensual = monto
-        contrato.fecha_ultimo_ajuste = datetime.strptime(
-            simulacion["fecha_proximo_ajuste"], "%Y-%m-%d"
-        ).date()
+        contrato.fecha_ultimo_ajuste = fecha_vigencia
+        registro_ajuste = ContratoAjuste(
+            cuenta_id=int(contrato.cuenta_id),
+            contrato_id=contrato.id,
+            fecha_vigencia=fecha_vigencia,
+            monto_anterior=monto_anterior,
+            monto_nuevo=monto,
+            tipo_indice=simulacion["tipo_ajuste"],
+            factor_compuesto=Decimal(str(simulacion["factor_compuesto"])).quantize(
+                Decimal("0.000001"), rounding=ROUND_HALF_UP
+            ),
+            inflacion_acumulada_pct=Decimal(
+                str(simulacion["inflacion_acumulada_pct"])
+            ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+            meses_evaluados_json=json.dumps(simulacion["periodo_evaluado"]["meses"]),
+            aplicado_por_id=usuario_id,
+        )
+        db.session.add(registro_ajuste)
+        auditoria_service.registrar_evento(
+            cuenta_id=int(contrato.cuenta_id),
+            entidad="contrato",
+            entidad_id=contrato.id,
+            accion="APLICAR_AJUSTE_IPC",
+            usuario_id=usuario_id,
+            detalle={
+                "monto_anterior": str(monto_anterior),
+                "monto_nuevo": str(monto),
+                "fecha_vigencia": fecha_vigencia.isoformat(),
+                "inflacion_pct": simulacion.get("inflacion_acumulada_pct"),
+            },
+            confirmar=False,
+        )
         db.session.commit()
     except Exception:
         db.session.rollback()
@@ -652,6 +595,44 @@ def aplicar_ajuste_contrato(
         contrato.id, simulacion["monto_anterior"], float(monto),
     )
     return contrato
+
+
+def listar_ajustes_contrato(
+    contrato_id: int, cuenta_id: int | None = None
+) -> list[ContratoAjuste]:
+    """Lista el historial cronológico de ajustes IPC aplicados a un contrato."""
+    from app.services import contrato_service
+
+    contrato = contrato_service.obtener_contrato_por_id(contrato_id, cuenta_id=cuenta_id)
+    return (
+        ContratoAjuste.query.filter_by(
+            contrato_id=contrato.id, cuenta_id=int(contrato.cuenta_id)
+        )
+        .order_by(ContratoAjuste.fecha_vigencia.asc(), ContratoAjuste.id.asc())
+        .all()
+    )
+
+
+def canon_vigente_para_periodo(contrato, periodo: str) -> Decimal:
+    """Retorna el canon vigente aplicable al período YYYY-MM según el historial IPC."""
+    canon_actual = Decimal(str(getattr(contrato, "monto_mensual", 0) or 0))
+    contrato_id = getattr(contrato, "id", None)
+    if contrato_id is None or not periodo or len(str(periodo)) < 7:
+        return canon_actual
+    try:
+        anio, mes = int(str(periodo)[:4]), int(str(periodo)[5:7])
+        fecha_periodo = date(anio, mes, 1)
+    except (TypeError, ValueError):
+        return canon_actual
+    ajustes = (
+        ContratoAjuste.query.filter_by(contrato_id=int(contrato_id))
+        .order_by(ContratoAjuste.fecha_vigencia.asc(), ContratoAjuste.id.asc())
+        .all()
+    )
+    for ajuste in ajustes:
+        if ajuste.fecha_vigencia > fecha_periodo:
+            return Decimal(str(ajuste.monto_anterior))
+    return canon_actual
 
 
 def contratos_con_ajuste_pendiente(cuenta_id: int | None = None, fecha_referencia=None) -> list[dict]:
@@ -677,7 +658,9 @@ def contratos_con_ajuste_pendiente(cuenta_id: int | None = None, fecha_referenci
         periodos_por_tipo.setdefault(
             (tipo_indice or "").strip().upper(), set()
         ).add(periodo_indice)
-    consulta = Contrato.query.filter_by(estado="activo", cuenta_id=int(cuenta_id))
+    consulta = Contrato.query.filter_by(estado="activo", cuenta_id=int(cuenta_id)).options(
+        joinedload(Contrato.propiedad), joinedload(Contrato.inquilino)
+    )
     pendientes = []
     for contrato in consulta.order_by(Contrato.id.asc()).all():
         try:
@@ -697,10 +680,22 @@ def contratos_con_ajuste_pendiente(cuenta_id: int | None = None, fecha_referenci
                 for mes in meses
                 if mes not in periodos_disponibles
             ]
+            propiedad = getattr(contrato, "propiedad", None)
+            inquilino = getattr(contrato, "inquilino", None)
             pendientes.append({
                 "contrato_id": contrato.id,
                 "propiedad_id": contrato.propiedad_id,
+                "propiedad_direccion": (
+                    formatear_direccion_completa(propiedad)
+                    if propiedad is not None
+                    else f"Propiedad {contrato.propiedad_id}"
+                ),
                 "inquilino_id": contrato.inquilino_id,
+                "inquilino_nombre": (
+                    f"{inquilino.nombre} {inquilino.apellido}".strip()
+                    if inquilino is not None
+                    else f"ID {contrato.inquilino_id}"
+                ),
                 "tipo_ajuste": tipo,
                 "fecha_base": _base_ajuste(contrato).isoformat(),
                 "fecha_proximo_ajuste": proxima.isoformat(),

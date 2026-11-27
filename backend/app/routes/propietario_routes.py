@@ -7,13 +7,24 @@ from flask import Blueprint, g, jsonify, request, send_file
 
 from app.services import pdf_service, propietario_service
 from app.utils.auth import jwt_required, roles_required
+from app.utils.errores import codigo_http_para_error
+from app.utils.validaciones import leer_paginacion_query
 
 propietario_bp = Blueprint("propietarios", __name__, url_prefix="/api/propietarios")
 
 
 def _codigo_error(exc: ValueError) -> int:
-    """404 si el recurso no existe, 400 para el resto de reglas de negocio."""
-    return 404 if "no encontrad" in str(exc).lower() else 400
+    """404 si el recurso no existe, 409 si conflicto/archivado, 400 el resto."""
+    codigo = codigo_http_para_error(exc, default=0)
+    if codigo:
+        return codigo
+    if "no se puede" in str(exc).lower():
+        return 409
+    return 400
+
+
+def _es_verdadero_query(valor: str | None) -> bool:
+    return str(valor or "").strip().lower() in ("1", "true", "si", "sí", "yes")
 
 
 def _cuerpo_json():
@@ -25,13 +36,24 @@ def _cuerpo_json():
 @propietario_bp.route("/", methods=["GET"])
 @jwt_required
 def listar_propietarios():
-    """Lista los propietarios de la cuenta."""
+    """Lista los propietarios de la cuenta (?incluir_inactivos=, ?page=&per_page=)."""
     try:
-        propietarios = propietario_service.listar_propietarios(
-            cuenta_id=getattr(g, "cuenta_id", None)
+        pag = leer_paginacion_query(request.args)
+        resultado = propietario_service.listar_propietarios(
+            cuenta_id=getattr(g, "cuenta_id", None),
+            incluir_inactivos=_es_verdadero_query(request.args.get("incluir_inactivos")),
+            pagina=pag[0] if pag else None,
+            por_pagina=pag[1] if pag else None,
         )
+        if pag:
+            return jsonify(
+                {
+                    "data": [p.to_dict(incluir_cantidad=True) for p in resultado["items"]],
+                    "meta": resultado["meta"],
+                }
+            ), 200
         return jsonify(
-            {"data": [p.to_dict(incluir_cantidad=True) for p in propietarios]}
+            {"data": [p.to_dict(incluir_cantidad=True) for p in resultado]}
         ), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
@@ -100,6 +122,38 @@ def eliminar_propietario(propietario_id: int):
         if "no se puede eliminar" in mensaje.lower():
             return jsonify({"error": mensaje}), 409
         return jsonify({"error": mensaje}), _codigo_error(exc)
+
+
+@propietario_bp.route("/<int:propietario_id>/archivar", methods=["PATCH"])
+@jwt_required
+@roles_required("ADMIN")
+def archivar_propietario(propietario_id: int):
+    """Archiva (baja lógica) un propietario sin propiedades activas."""
+    try:
+        propietario = propietario_service.archivar_propietario(
+            propietario_id,
+            cuenta_id=getattr(g, "cuenta_id", None),
+            usuario_id=getattr(g, "usuario_id", None),
+        )
+        return jsonify({"data": propietario.to_dict(incluir_cantidad=True)}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@propietario_bp.route("/<int:propietario_id>/reactivar", methods=["PATCH"])
+@jwt_required
+@roles_required("ADMIN")
+def reactivar_propietario(propietario_id: int):
+    """Reactiva un propietario archivado."""
+    try:
+        propietario = propietario_service.reactivar_propietario(
+            propietario_id,
+            cuenta_id=getattr(g, "cuenta_id", None),
+            usuario_id=getattr(g, "usuario_id", None),
+        )
+        return jsonify({"data": propietario.to_dict(incluir_cantidad=True)}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
 
 
 @propietario_bp.route("/<int:propietario_id>/resumen", methods=["GET"])

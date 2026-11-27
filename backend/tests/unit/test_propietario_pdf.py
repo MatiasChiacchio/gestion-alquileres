@@ -17,11 +17,11 @@ def _sesion(client, db_session, rol="ADMIN"):
     db_session.add(cuenta)
     db_session.commit()
     auth_service.registrar_usuario(
-        "adminpdf", "Secreta123", "Admin PDF", "pdf@mail.com",
+        "adminpdf", "Secreta123456", "Admin PDF", "pdf@mail.com",
         rol, cuenta_id=cuenta.id,
     )
     respuesta = client.post(
-        "/api/auth/login", json={"username": "adminpdf", "password": "Secreta123"}
+        "/api/auth/login", json={"username": "adminpdf", "password": "Secreta123456"}
     )
     assert respuesta.status_code == 200
     token = respuesta.get_json()["token"]

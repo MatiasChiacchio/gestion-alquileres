@@ -1,4 +1,6 @@
 """Envío de correos (recuperación y recordatorios) vía API HTTP de Resend."""
+from decimal import Decimal
+import concurrent.futures
 import html
 import logging
 import os
@@ -10,15 +12,23 @@ from flask import current_app
 
 from app import db
 from app.models.contrato import Contrato
+from app.models.cuenta import Cuenta
 from app.models.usuario import Usuario
 from app.services.mercadopago_service import crear_orden_pago
 from app.services.pago_service import (
     MEDIOS_PAGO,
+    _total_deposito_cobrado,
     obtener_estado_saldo,
     periodo_corriente,
 )
+from app.utils.fechas import hoy_local
+from app.utils.formato import formatear_direccion_completa
 
 logger = logging.getLogger(__name__)
+_EXECUTOR_CORREO = concurrent.futures.ThreadPoolExecutor(
+    max_workers=4, thread_name_prefix="resend-mail"
+)
+_CANDADO_RESEND = threading.Lock()
 
 # Remitente de prueba de Resend (solo entrega al correo del titular de la
 # cuenta). Se usa cuando no hay remitente definido en la configuración.
@@ -101,28 +111,25 @@ def enviar_correo(
     if texto_plano:
         parametros["text"] = texto_plano
     segundos = _timeout_envio_segundos()
-    desenlace: dict = {}
-    resend.api_key = _api_key_resend()
+    api_key = _api_key_resend()
 
-    def _enviar() -> None:
-        try:
-            desenlace["respuesta"] = resend.Emails.send(parametros)
-        except Exception as exc:  # noqa: BLE001 - se registra y se retorna False
-            desenlace["error"] = exc
+    def _enviar():
+        with _CANDADO_RESEND:
+            resend.api_key = api_key
+            return resend.Emails.send(parametros)
 
-    hilo = threading.Thread(target=_enviar, daemon=True)
-    hilo.start()
-    hilo.join(timeout=segundos)
-    if hilo.is_alive():
+    futuro = _EXECUTOR_CORREO.submit(_enviar)
+    try:
+        respuesta = futuro.result(timeout=segundos) or {}
+    except concurrent.futures.TimeoutError:
         logger.warning(
             "Timeout de %ss enviando correo a %s vía Resend (se aborta la espera).",
             segundos, destinatario,
         )
         return False
-    if "error" in desenlace:
-        logger.error("No se pudo enviar el correo a %s vía Resend: %s", destinatario, desenlace["error"])
+    except Exception as exc:  # noqa: BLE001 - se registra y se retorna False
+        logger.error("No se pudo enviar el correo a %s vía Resend: %s", destinatario, exc)
         return False
-    respuesta = desenlace.get("respuesta") or {}
     try:
         identificador = respuesta.get("id")
     except AttributeError:
@@ -245,25 +252,33 @@ def _fecha_legible(fecha_iso: str) -> str:
 
 
 def _direccion_completa(propiedad) -> str:
-    """Dirección con detalle de departamento cuando corresponde."""
+    """Dirección con detalle de unidad cuando corresponde."""
     if propiedad is None:
         return "Propiedad no disponible"
-    direccion = (propiedad.direccion or "").strip() or "Propiedad sin dirección"
-    if str(getattr(propiedad, "tipo", "") or "").lower() == "departamento":
-        piso = getattr(propiedad, "piso", None)
-        depto = getattr(propiedad, "numero_depto", None)
-        extras = []
-        if piso not in (None, ""):
-            extras.append(f"Piso {piso}")
-        if depto not in (None, ""):
-            extras.append(f"Dpto. {depto}")
-        if extras:
-            direccion += f" — {', '.join(extras)}"
-    return direccion
+    return formatear_direccion_completa(propiedad) or "Propiedad sin dirección"
 
 
-def _datos_bancarios() -> dict:
-    """Lee Alias/CBU/Banco/Titular opcionales desde la configuración."""
+def _datos_bancarios(cuenta_id: int | None = None) -> dict:
+    """Lee Alias/CBU/Banco/Titular propios del tenant (nunca filtra de otro).
+
+    Si la cuenta tiene datos bancarios configurados, usa esos. Solo la cuenta
+    principal legacy (id=1) cae a las variables TRANSFER_* del entorno si
+    sus campos propios están vacíos.
+    """
+    datos = {"banco": "", "cbu": "", "alias": "", "titular": ""}
+    if cuenta_id is not None:
+        cuenta = db.session.get(Cuenta, int(cuenta_id))
+        if cuenta is not None:
+            datos = {
+                "banco": (getattr(cuenta, "transfer_banco", None) or "").strip(),
+                "cbu": (getattr(cuenta, "transfer_cbu", None) or "").strip(),
+                "alias": (getattr(cuenta, "transfer_alias", None) or "").strip(),
+                "titular": (getattr(cuenta, "transfer_titular", None) or "").strip(),
+            }
+    if any(datos.values()):
+        return datos
+    if cuenta_id is not None and int(cuenta_id) != 1:
+        return datos
     return {
         "banco": (current_app.config.get("TRANSFER_BANCO") or "").strip(),
         "cbu": (current_app.config.get("TRANSFER_CBU") or "").strip(),
@@ -453,7 +468,7 @@ def enviar_recordatorio_vencimiento(contrato_id: int, periodo: str | None = None
         link_pago = None
     else:
         link_pago = crear_orden_pago(contrato, estado["saldo_restante"], estado["periodo"], cuenta_id)
-    texto_plano, html = _plantillas_recordatorio(datos, link_pago, _datos_bancarios())
+    texto_plano, html = _plantillas_recordatorio(datos, link_pago, _datos_bancarios(cuenta_cobro))
 
     asunto = (
         f"[RentaSimple] Recordatorio de alquiler · {datos['periodo_legible']}"
@@ -473,8 +488,6 @@ def enviar_aviso_vencimiento_contrato(contrato) -> str:
     Lanza ValueError si el inquilino no tiene email válido y RuntimeError
     ante falta de RESEND_API_KEY o fallos de la API de Resend.
     """
-    from datetime import date
-
     if not _api_key_resend():
         raise RuntimeError("Falta configurar RESEND_API_KEY en el .env.")
     inquilino = getattr(contrato, "inquilino", None)
@@ -491,7 +504,7 @@ def enviar_aviso_vencimiento_contrato(contrato) -> str:
         )
 
     fecha_fin = contrato.fecha_fin
-    hoy = date.today()
+    hoy = hoy_local()
     dias_restantes = (fecha_fin - hoy).days if fecha_fin is not None else 0
     fin_legible = _fecha_legible(fecha_fin.isoformat()) if fecha_fin is not None else "-"
     direccion = _direccion_completa(getattr(contrato, "propiedad", None))
@@ -588,7 +601,19 @@ def enviar_aviso_liquidacion_deposito(contrato) -> str:
         contactos.append(f"Teléfono: {telefono}")
     contacto_legible = " · ".join(contactos) if contactos else "Sin contacto registrado"
     direccion = _direccion_completa(getattr(contrato, "propiedad", None))
-    monto = formatear_moneda(getattr(contrato, "deposito_monto", 0) or 0)
+    pactado = Decimal(str(getattr(contrato, "deposito_monto", 0) or 0))
+    cobrado = Decimal("0.00")
+    if getattr(contrato, "id", None) is not None:
+        try:
+            cobrado = _total_deposito_cobrado(contrato.id)
+        except Exception:
+            cobrado = Decimal("0.00")
+    if cobrado > Decimal("0.00"):
+        monto = formatear_moneda(cobrado)
+        if pactado > cobrado:
+            monto += f" (cobro parcial de {formatear_moneda(pactado)} pactados)"
+    else:
+        monto = formatear_moneda(pactado)
     estado = str(getattr(contrato, "estado", "") or "").lower()
     if estado == "rescindido" and getattr(contrato, "fecha_rescision", None) is not None:
         fin_legible = _fecha_legible(contrato.fecha_rescision.isoformat())

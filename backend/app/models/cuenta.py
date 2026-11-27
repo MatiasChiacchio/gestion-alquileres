@@ -1,7 +1,6 @@
 """Modelo de dominio Cuenta (propietario / tenant)."""
-from datetime import datetime
-
 from app import db
+from app.utils.fechas import ahora_utc_naive
 
 
 class Cuenta(db.Model):
@@ -16,7 +15,12 @@ class Cuenta(db.Model):
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
     nombre = db.Column(db.String(120), nullable=False)
     activo = db.Column(db.Boolean, nullable=False, default=True)
-    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    # Datos bancarios de transferencia propios del tenant (evita fugas entre cuentas).
+    transfer_banco = db.Column(db.String(100), nullable=True)
+    transfer_cbu = db.Column(db.String(50), nullable=True)
+    transfer_alias = db.Column(db.String(100), nullable=True)
+    transfer_titular = db.Column(db.String(150), nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=ahora_utc_naive)
 
     # Relaciones uno a muchos con cada entidad del tenant.
     # Cascada a nivel ORM: al eliminar la cuenta se borra todo su grafo
@@ -55,6 +59,18 @@ class Cuenta(db.Model):
         lazy="select",
         cascade="all, delete-orphan",
     )
+    auditoria_eventos = db.relationship(
+        "AuditoriaEvento",
+        back_populates="cuenta",
+        lazy="select",
+        cascade="all, delete-orphan",
+    )
+    contrato_ajustes = db.relationship(
+        "ContratoAjuste",
+        back_populates="cuenta",
+        lazy="select",
+        cascade="all, delete-orphan",
+    )
 
     def __repr__(self) -> str:
         """Representación legible de la cuenta."""
@@ -66,5 +82,9 @@ class Cuenta(db.Model):
             "id": self.id,
             "nombre": self.nombre,
             "activo": self.activo,
+            "transfer_banco": self.transfer_banco,
+            "transfer_cbu": self.transfer_cbu,
+            "transfer_alias": self.transfer_alias,
+            "transfer_titular": self.transfer_titular,
             "created_at": self.created_at.isoformat() if self.created_at else None,
         }

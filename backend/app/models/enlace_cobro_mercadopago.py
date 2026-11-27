@@ -1,7 +1,6 @@
 """Modelo de dominio EnlaceCobroMercadoPago (preferencia -> tenant/contrato/período)."""
-from datetime import datetime
-
 from app import db
+from app.utils.fechas import ahora_utc_naive
 
 
 class EnlaceCobroMercadoPago(db.Model):
@@ -15,7 +14,10 @@ class EnlaceCobroMercadoPago(db.Model):
     # TiDB reserva AUTO_INCREMENT en lotes de 30000 por defecto; con 1 los ids
     # son estrictamente consecutivos. Solo afecta a CREATE TABLE futuros (y se
     # ignora en SQLite); las tablas existentes se migran con el swap dedicado.
-    __table_args__ = {"mysql_auto_id_cache": "1"}
+    __table_args__ = (
+        db.Index("ix_enlaces_mp_cuenta_contrato", "cuenta_id", "contrato_id"),
+        {"mysql_auto_id_cache": "1"},
+    )
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
     cuenta_id = db.Column(db.Integer, db.ForeignKey("cuentas.id"), nullable=False)
@@ -28,8 +30,10 @@ class EnlaceCobroMercadoPago(db.Model):
     interes_estimado = db.Column(db.Numeric(12, 2), nullable=False, default=0)
     estado = db.Column(db.String(20), nullable=False, default="pendiente")
     mp_payment_id = db.Column(db.String(64), nullable=True, unique=True)
-    pago_id = db.Column(db.Integer, nullable=True)
-    fecha_creacion = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    pago_id = db.Column(
+        db.Integer, db.ForeignKey("pagos.id", ondelete="SET NULL"), nullable=True
+    )
+    fecha_creacion = db.Column(db.DateTime, nullable=False, default=ahora_utc_naive)
 
     # Tenant propietario: aislamiento estricto por cuenta.
     cuenta = db.relationship("Cuenta", back_populates="enlaces_cobro_mercadopago", lazy="select")

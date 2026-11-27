@@ -7,6 +7,7 @@ from flask import Flask, jsonify, request
 from flask_sqlalchemy import SQLAlchemy
 from flask_cors import CORS
 from sqlalchemy import text
+from werkzeug.middleware.proxy_fix import ProxyFix
 from app.config import Config
 from app.extensions import compress, limiter, migrate, security_logger
 from app.middlewares import registrar_manejadores_errores
@@ -72,24 +73,34 @@ def _ejecutar_bootstrap_esquema(app):
             auth_service.asegurar_esquema_usuarios()
             auth_service.asegurar_esquema_cuentas()
             auth_service.asegurar_usuario_inicial()
-            from app.services import contrato_service, pago_service, propiedad_service
-            from app.services import propietario_service
-            from app.services import mercadopago_config_service
+            from app.services import (
+                contrato_service,
+                inquilino_service,
+                mercadopago_config_service,
+                pago_service,
+                propiedad_service,
+                propietario_service,
+            )
 
             contrato_service.asegurar_esquema_contratos()
             pago_service.asegurar_esquema_pagos()
             propiedad_service.asegurar_esquema_propiedades()
             propietario_service.asegurar_esquema_propietarios()
+            inquilino_service.asegurar_esquema_inquilinos()
             mercadopago_config_service.asegurar_esquema_mercadopago()
             # Backfill final por si alguna tabla histórica aún tiene NULL.
             auth_service.asegurar_esquema_cuentas()
         except Exception as exc:
-            print(f"Aviso: no se pudo inicializar la base de datos: {exc}")
+            app.logger.warning("Aviso: no se pudo inicializar la base de datos: %s", exc)
 
 
 def create_app(config_class=Config):
     app = Flask(__name__)
     app.config.from_object(config_class)
+
+    hops = int(app.config.get("TRUST_PROXY_HOPS", 0) or 0)
+    if hops > 0:
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=hops, x_proto=hops, x_host=hops)
 
     db.init_app(app)
     limiter.init_app(app)
@@ -129,7 +140,7 @@ def create_app(config_class=Config):
     if os.getenv("RENTASIMPLE_SKIP_BOOTSTRAP") != "1":
         _ejecutar_bootstrap_esquema(app)
     else:
-        print("Bootstrap de esquema omitido (RENTASIMPLE_SKIP_BOOTSTRAP=1).")
+        app.logger.info("Bootstrap de esquema omitido (RENTASIMPLE_SKIP_BOOTSTRAP=1).")
 
     @app.route("/api/health", methods=["GET"])
     @limiter.exempt

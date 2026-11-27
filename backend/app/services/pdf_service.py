@@ -4,12 +4,14 @@ Construye el documento en memoria con reportlab a partir de la
 instancia del modelo Pago (con relaciones contrato/inquilino/propiedad).
 """
 import hashlib
+import hmac
 import io
 import re
 from datetime import date, datetime
 from decimal import Decimal
 from xml.sax.saxutils import escape as escapar_xml
 
+from flask import current_app, has_app_context
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
@@ -19,6 +21,8 @@ from sqlalchemy import func, or_
 
 from app import db
 from app.models.pago import Pago
+from app.utils.fechas import hoy_local
+from app.utils.formato import formatear_direccion_completa
 
 _MESES = [
     "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
@@ -29,6 +33,7 @@ _MEDIOS_LEGIBLES = {
     "efectivo": "Efectivo",
     "transferencia": "Transferencia",
     "deposito": "Depósito",
+    "mercadopago": "Mercado Pago",
 }
 
 _PATRON_PERIODO = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
@@ -84,50 +89,19 @@ def _enmascarar_dni(valor) -> str:
     return f"**.***.{digitos[-3:]}"
 
 
-def _expensas_propiedad(propiedad) -> Decimal:
-    """Expensas vigentes de la propiedad (None/ausente → $0.00)."""
-    bruto = getattr(propiedad, "expensas", None) if propiedad is not None else None
-    if bruto is None:
-        return Decimal("0.00")
-    try:
-        valor = Decimal(str(bruto))
-    except Exception:
-        return Decimal("0.00")
-    return valor if valor > Decimal("0.00") else Decimal("0.00")
+def _desglose_recibo(pago, contrato) -> tuple:
+    """Obtiene (canon, expensas, total) desde snapshot o cálculo de vigencia."""
+    if getattr(pago, "total_pactado_snapshot", None) is not None:
+        canon = Decimal(str(getattr(pago, "canon_pactado_snapshot", None) or 0))
+        expensas_periodo = Decimal(str(getattr(pago, "expensas_snapshot", None) or 0))
+        total_pactado = Decimal(str(pago.total_pactado_snapshot))
+        return canon, expensas_periodo, total_pactado
+    from app.services import pago_service
 
-
-def _desglose_pactado_pdf(contrato, propiedad, periodo) -> tuple:
-    """Retorna (canon, expensas, total) del período con proporcional si alta.
-
-    Replica la regla de `pago_service`: si el inicio cae después del día 1
-    dentro de su mes de alta, cada componente se prorratea por días
-    ocupados (`dias_ocupados = dias_mes - fecha_inicio.day + 1` con
-    `round(componente / dias_mes * dias_ocupados, 2)`).
-    """
-    from calendar import monthrange
-
-    canon_mensual = Decimal(str(getattr(contrato, "monto_mensual", 0) or 0))
-    expensas_mensuales = _expensas_propiedad(propiedad)
-    try:
-        inicio = getattr(contrato, "fecha_inicio", None)
-        if isinstance(inicio, datetime):
-            inicio = inicio.date()
-        elif isinstance(inicio, str):
-            inicio = datetime.strptime(inicio.strip(), "%Y-%m-%d").date()
-    except Exception:
-        return canon_mensual, expensas_mensuales, canon_mensual + expensas_mensuales
-    if inicio is None or str(periodo or "") != inicio.strftime("%Y-%m"):
-        return canon_mensual, expensas_mensuales, canon_mensual + expensas_mensuales
-    if inicio.day <= 1:
-        return canon_mensual, expensas_mensuales, canon_mensual + expensas_mensuales
-    dias_mes = monthrange(inicio.year, inicio.month)[1]
-    dias_ocupados = (dias_mes - inicio.day) + 1
-    canon_prop = (canon_mensual / dias_mes * dias_ocupados).quantize(Decimal("0.01"))
-    if expensas_mensuales > Decimal("0.00"):
-        expensas_prop = (expensas_mensuales / dias_mes * dias_ocupados).quantize(Decimal("0.01"))
-    else:
-        expensas_prop = Decimal("0.00")
-    return canon_prop, expensas_prop, canon_prop + expensas_prop
+    desglose = pago_service._desglose_pactado_periodo(
+        contrato, pago.periodo, usar_snapshot_vigente=False
+    )
+    return desglose["monto_canon"], desglose["monto_expensas"], desglose["total"]
 
 
 def generar_recibo_pdf_bytes(pago, enmascarar_dni: bool = False) -> io.BytesIO:
@@ -140,13 +114,18 @@ def generar_recibo_pdf_bytes(pago, enmascarar_dni: bool = False) -> io.BytesIO:
     contrato = getattr(pago, "contrato", None)
     inquilino = getattr(contrato, "inquilino", None) if contrato else None
     propiedad = getattr(contrato, "propiedad", None) if contrato else None
+    cuenta = getattr(pago, "cuenta", None) or (getattr(contrato, "cuenta", None) if contrato else None)
 
+    nombre_administracion = _texto_plano(
+        getattr(cuenta, "nombre", None), "Administración de Alquileres"
+    )
     nombre_locatario = _texto_plano(
         f"{inquilino.nombre} {inquilino.apellido}" if inquilino else "-"
     )
     dni_valor = getattr(inquilino, "dni", None)
     dni = _texto_plano(_enmascarar_dni(dni_valor) if enmascarar_dni else dni_valor)
-    direccion = _texto_plano(getattr(propiedad, "direccion", None))
+    direccion_str = formatear_direccion_completa(propiedad) if propiedad else None
+    direccion = _texto_plano(direccion_str)
     tipo = _texto_plano(getattr(propiedad, "tipo", None), "Sin categoría")
     medio = _texto_plano(_MEDIOS_LEGIBLES.get(pago.medio_pago, str(pago.medio_pago or "-")))
 
@@ -164,6 +143,7 @@ def generar_recibo_pdf_bytes(pago, enmascarar_dni: bool = False) -> io.BytesIO:
                     Pago.contrato_id == pago.contrato_id,
                     Pago.concepto == "DEPOSITO",
                     Pago.id <= pago.id,
+                    or_(Pago.estado == "VIGENTE", Pago.estado.is_(None)),
                 )
                 .scalar()
             )
@@ -190,9 +170,7 @@ def generar_recibo_pdf_bytes(pago, enmascarar_dni: bool = False) -> io.BytesIO:
         )
         estado_comprobante = "Cobro de depósito en garantía"
     else:
-        canon, expensas_periodo, pactado_total = _desglose_pactado_pdf(
-            contrato, propiedad, pago.periodo
-        )
+        canon, expensas_periodo, pactado_total = _desglose_recibo(pago, contrato)
         total_acumulado = Decimal(str(pago.monto or 0)) - Decimal(str(pago.interes_mora or 0))
         if getattr(pago, "contrato_id", None) and pago.periodo and getattr(pago, "id", None):
             suma = (
@@ -202,6 +180,7 @@ def generar_recibo_pdf_bytes(pago, enmascarar_dni: bool = False) -> io.BytesIO:
                     Pago.periodo == pago.periodo,
                     Pago.id <= pago.id,
                     or_(Pago.concepto == "ALQUILER", Pago.concepto.is_(None)),
+                    or_(Pago.estado == "VIGENTE", Pago.estado.is_(None)),
                 )
                 .scalar()
             )
@@ -246,11 +225,26 @@ def generar_recibo_pdf_bytes(pago, enmascarar_dni: bool = False) -> io.BytesIO:
             if saldo_restante <= Decimal("0.00")
             else f"Saldo restante del período: {_formato_moneda(saldo_restante)}"
         )
-    base_validacion = f"{pago.id}|{pago.monto}|{pago.fecha_pago}|{pago.periodo}"
-    codigo_validacion = (
-        f"REC-{str(pago.id).zfill(6)}-"
-        f"{hashlib.sha256(base_validacion.encode('utf-8')).hexdigest()[:8].upper()}"
+    clave_firma = ""
+    if has_app_context():
+        clave_firma = str(current_app.config.get("SECRET_KEY") or "")
+    base_validacion = (
+        f"{pago.id}|{getattr(pago, 'cuenta_id', '')}|"
+        f"{pago.monto}|{pago.fecha_pago}|{pago.periodo}"
     )
+    if clave_firma:
+        firma_hex = (
+            hmac.new(
+                clave_firma.encode("utf-8"),
+                base_validacion.encode("utf-8"),
+                hashlib.sha256,
+            )
+            .hexdigest()[:8]
+            .upper()
+        )
+    else:
+        firma_hex = hashlib.sha256(base_validacion.encode("utf-8")).hexdigest()[:8].upper()
+    codigo_validacion = f"REC-{str(pago.id).zfill(6)}-{firma_hex}"
 
     buffer = io.BytesIO()
     documento = SimpleDocTemplate(
@@ -313,7 +307,7 @@ def generar_recibo_pdf_bytes(pago, enmascarar_dni: bool = False) -> io.BytesIO:
         Paragraph(f"Fecha de emisión: {_fecha_legible(pago.fecha_pago)}", centrado),
         Spacer(1, 6 * mm),
         Paragraph("<b>Datos de las partes</b>", normal),
-        Paragraph("Locador / Administración: Administración de Alquileres", normal),
+        Paragraph(f"Locador / Administración: {nombre_administracion}", normal),
         Paragraph(f"Locatario (Inquilino): {nombre_locatario} - DNI: {dni}", normal),
         Paragraph(f"Inmueble arrendado: {direccion} ({tipo})", normal),
         Spacer(1, 5 * mm),
@@ -354,7 +348,7 @@ def generar_pdf_rendicion_propietario(resumen: dict) -> io.BytesIO:
     cobros = resumen.get("cobros") or []
     pendiente = resumen.get("canon_pendiente") or {}
     detalle_pendiente = pendiente.get("detalle") or []
-    emision = date.today().strftime("%d/%m/%Y")
+    emision = hoy_local().strftime("%d/%m/%Y")
 
     buffer = io.BytesIO()
     documento = SimpleDocTemplate(
@@ -375,7 +369,6 @@ def generar_pdf_rendicion_propietario(resumen: dict) -> io.BytesIO:
     celda = ParagraphStyle("CeldaRendicion", parent=estilos["Normal"], fontSize=7, leading=9)
     celda_cab = ParagraphStyle("CeldaCabRendicion", parent=estilos["Normal"], fontSize=7, leading=9, textColor="#ffffff")
     seccion = ParagraphStyle("SeccionRendicion", parent=estilos["Heading2"], fontSize=11, leading=14)
-    pie = ParagraphStyle("PieRendicion", parent=estilos["Normal"], fontSize=8, leading=11, textColor="#6b7280", alignment=1)
 
     def _parrafo(valor, estilo=celda, reemplazo="-"):
         return Paragraph(_texto_plano(valor, reemplazo), estilo)
@@ -431,7 +424,7 @@ def generar_pdf_rendicion_propietario(resumen: dict) -> io.BytesIO:
         ],
     ], colWidths=[42 * mm, 42 * mm, 42 * mm, 42 * mm])
     tabla_totales.setStyle(estilo_tabla)
-    elementos += [
+    lineas_resumen_totales = [
         tabla_totales,
         Paragraph(
             f"Cantidad de cobros: {int(totales.get('cantidad_cobros') or 0)}"
@@ -439,6 +432,19 @@ def generar_pdf_rendicion_propietario(resumen: dict) -> io.BytesIO:
             f" &nbsp;&nbsp;|&nbsp;&nbsp; Contratos: {int(totales.get('cantidad_contratos') or 0)}",
             normal,
         ),
+    ]
+    if Decimal(str(totales.get("depositos_en_custodia") or 0)) > Decimal("0.00"):
+        lineas_resumen_totales.append(
+            Paragraph(
+                f"Recaudación rendible (alquiler + mora): "
+                f"{_formato_moneda(totales.get('total_rendible') or 0)}"
+                f" &nbsp;&nbsp;|&nbsp;&nbsp; Depósitos en custodia: "
+                f"{_formato_moneda(totales.get('depositos_en_custodia') or 0)}",
+                normal,
+            )
+        )
+    elementos += [
+        *lineas_resumen_totales,
         Spacer(1, 5 * mm),
         Paragraph("<b>Cobros Efectivizados</b>", seccion),
     ]

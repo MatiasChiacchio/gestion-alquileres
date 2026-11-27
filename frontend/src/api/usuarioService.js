@@ -1,8 +1,10 @@
 import api from './client';
 
 // Trae todos los usuarios (solo ADMIN)
-export const getUsuarios = async () => {
-  const response = await api.get('/usuarios/');
+export const getUsuarios = async (opciones = {}) => {
+  const response = await api.get('/usuarios/', {
+    ...(opciones.signal ? { signal: opciones.signal } : {}),
+  });
   return response.data.data;
 };
 

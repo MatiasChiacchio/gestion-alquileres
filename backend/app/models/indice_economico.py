@@ -1,7 +1,6 @@
 """Modelo de dominio IndiceEconomico (IPC mensual INDEC)."""
-from datetime import datetime
-
 from app import db
+from app.utils.fechas import ahora_utc_naive
 
 
 class IndiceEconomico(db.Model):
@@ -26,7 +25,7 @@ class IndiceEconomico(db.Model):
     periodo = db.Column(db.Date, nullable=False)
     valor_mensual = db.Column(db.Numeric(8, 4), nullable=False)
     fecha_publicacion = db.Column(db.Date, nullable=True)
-    fecha_creacion = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    fecha_creacion = db.Column(db.DateTime, nullable=False, default=ahora_utc_naive)
 
     def __repr__(self) -> str:
         """Representación legible del índice."""

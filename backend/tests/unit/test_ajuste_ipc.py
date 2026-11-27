@@ -320,7 +320,9 @@ def test_to_dict_expone_proximo_ajuste_futuro_y_pendiente(db_session):
     )
 
     datos = contrato.to_dict()
-    hoy = date.today()
+    from app.utils.fechas import hoy_local
+
+    hoy = hoy_local()
 
     assert datos["ajuste_pendiente"] is True
     assert datos["fecha_ajuste_pendiente"] == "2024-04-01"

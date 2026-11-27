@@ -236,13 +236,17 @@ def test_formato_invalido_no_mata_al_worker(llamada_falsa, cuerpo, db_session):
 
 @pytest.fixture()
 def entorno_sync(app, client, db_session):
-    """Cuenta, administrador y token Bearer para los tests HTTP.
+    """Cuenta plataforma (id=1), administrador y token Bearer para los tests HTTP.
 
-    La escritura de la serie IPC es global y exige rol ADMIN.
+    La escritura de la serie IPC es global y exige rol ADMIN de plataforma.
     """
     from app.services import auth_service
 
-    cuenta = _cuenta(db_session, "Cuenta Sync HTTP")
+    cuenta = db.session.get(Cuenta, 1)
+    if cuenta is None:
+        cuenta = Cuenta(id=1, nombre="Plataforma", activo=True)
+        db_session.add(cuenta)
+        db_session.commit()
     token = auth_service.generar_token(
         _usuario(db_session, cuenta, "sync_http", rol="ADMIN")
     )
@@ -288,10 +292,14 @@ def test_get_indices_permite_operador(app, client, db_session):
 
 
 def test_post_registrar_indice_como_admin(app, client, db_session):
-    """Un ADMIN puede cargar manualmente el IPC (201)."""
+    """Un ADMIN de plataforma (cuenta 1) puede cargar manualmente el IPC (201)."""
     from app.services import auth_service
 
-    cuenta = _cuenta(db_session, "Cuenta IPC Admin")
+    cuenta = db.session.get(Cuenta, 1)
+    if cuenta is None:
+        cuenta = Cuenta(id=1, nombre="Plataforma", activo=True)
+        db_session.add(cuenta)
+        db_session.commit()
     token = auth_service.generar_token(
         _usuario(db_session, cuenta, "ipc_admin", rol="ADMIN")
     )
@@ -302,6 +310,25 @@ def test_post_registrar_indice_como_admin(app, client, db_session):
     )
     assert respuesta.status_code == 201
     assert respuesta.get_json()["data"]["valor_mensual"] == 2.0
+
+
+def test_post_rechaza_admin_tenant_cliente_403(app, client, db_session):
+    """Un ADMIN de una inmobiliaria cliente (cuenta != 1) no puede mutar IPC global (403)."""
+    from app.services import auth_service
+
+    cuenta_cliente = _cuenta(db_session, "Inmobiliaria Cliente")
+    assert cuenta_cliente.id != 1
+    token = auth_service.generar_token(
+        _usuario(db_session, cuenta_cliente, "ipc_cliente_admin", rol="ADMIN")
+    )
+    assert client.post(
+        "/api/indices/",
+        json={"periodo": "2026-01-01", "valor_mensual": "2.0"},
+        headers=_cabecera(token),
+    ).status_code == 403
+    assert client.post(
+        "/api/indices/sincronizar", json={}, headers=_cabecera(token)
+    ).status_code == 403
 
 
 @mock.patch("app.services.ajuste_service.requests.get")

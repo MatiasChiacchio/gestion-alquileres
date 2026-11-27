@@ -77,6 +77,7 @@ export default function ConfirmModal({
           <button
             type="submit"
             value="cancel"
+            autoFocus
             disabled={loading}
             className="rounded-xl border border-slate-800/80 bg-slate-900/60 px-4 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/60 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
           >

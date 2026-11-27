@@ -62,28 +62,75 @@ def guardar(clave, valor) -> None:
         _ALMACEN[clave] = (time.monotonic() + ttl, valor)
 
 
-def invalidar() -> None:
-    """Vacía la caché (llamada tras cualquier commit de la sesión)."""
+def invalidar(cuenta_id: int | None = None) -> None:
+    """Vacía la caché global o únicamente las claves del tenant indicado."""
     with _CANDADO:
-        _ALMACEN.clear()
+        if cuenta_id is None:
+            _ALMACEN.clear()
+            return
+        try:
+            objetivo = int(cuenta_id)
+        except (TypeError, ValueError):
+            _ALMACEN.clear()
+            return
+        claves_objetivo = [
+            clave
+            for clave in _ALMACEN
+            if isinstance(clave, tuple) and len(clave) >= 2 and clave[1] == objetivo
+        ]
+        for clave in claves_objetivo:
+            _ALMACEN.pop(clave, None)
 
 
 def registrar_invalidacion_por_sesion() -> None:
-    """Invalida la caché ante cualquier commit (una sola vez por proceso).
-
-    Un único punto de enganche con SQLAlchemy cubre todas las escrituras
-    presentes y futuras sin dispersar llamadas de invalidación por los
-    servicios. La marca módulo evita registrar el listener N veces cuando
-    ``create_app`` se invoca en cada test.
-    """
+    """Invalida la caché por tenant (o global si toca datos globales) al hacer commit."""
     global _INVALIDACION_REGISTRADA
     if _INVALIDACION_REGISTRADA:
         return
     from sqlalchemy import event
     from sqlalchemy.orm import Session
 
+    @event.listens_for(Session, "before_commit")
+    def _registrar_cuentas_afectadas(session) -> None:
+        cuentas: set[int] = set()
+        toca_global = False
+        objetos = list(session.new) + list(session.dirty) + list(session.deleted)
+        for obj in objetos:
+            cid = getattr(obj, "cuenta_id", None)
+            if cid is not None:
+                try:
+                    cuentas.add(int(cid))
+                    continue
+                except (TypeError, ValueError):
+                    toca_global = True
+                    break
+            if obj.__class__.__name__ == "Cuenta" and getattr(obj, "id", None) is not None:
+                try:
+                    cuentas.add(int(obj.id))
+                    continue
+                except (TypeError, ValueError):
+                    pass
+            toca_global = True
+            break
+        if toca_global or not cuentas:
+            session.info["_cache_invalidar_cuentas"] = None
+        else:
+            previo = session.info.get("_cache_invalidar_cuentas")
+            if "_cache_invalidar_cuentas" in session.info and previo is None:
+                return
+            session.info["_cache_invalidar_cuentas"] = (previo or set()) | cuentas
+
     @event.listens_for(Session, "after_commit")
-    def _invalidar_tras_commit(session) -> None:  # noqa: ARG001 (firma obligatoria)
-        invalidar()
+    def _invalidar_tras_commit(session) -> None:
+        cuentas = session.info.pop("_cache_invalidar_cuentas", None)
+        if not cuentas:
+            invalidar(None)
+            return
+        for cid in cuentas:
+            invalidar(cid)
+
+    @event.listens_for(Session, "after_rollback")
+    def _limpiar_marca_rollback(session) -> None:
+        session.info.pop("_cache_invalidar_cuentas", None)
 
     _INVALIDACION_REGISTRADA = True

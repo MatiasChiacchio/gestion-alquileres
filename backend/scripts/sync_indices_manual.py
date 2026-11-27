@@ -28,6 +28,8 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import quote_plus
 
+import certifi
+
 # No tocar el esquema en la sincronización: solo upsert de índices. El
 # workflow de CI también lo fija (`RENTASIMPLE_SKIP_BOOTSTRAP=1`).
 os.environ.setdefault("RENTASIMPLE_SKIP_BOOTSTRAP", "1")
@@ -58,13 +60,13 @@ def resolver_database_url(entorno=None) -> str | None:
         return None
     clave = entorno.get("TIDB_PASSWORD") or ""
     puerto = (entorno.get("TIDB_PORT") or "").strip() or "4000"
-    # TiDB Serverless exige TLS en todas las conexiones (equivale a
-    # --ssl-mode=REQUIRED del volcado de backup). Si el CA de ISRG Root X1
-    # está presente (backend/certs/, descargado por el workflow), se verifica
-    # el certificado; si no, se cifra sin pinning de CA.
+    # TiDB Serverless exige TLS en todas las conexiones. Priorizamos el CA
+    # explícito (TIDB_SSL_CA o backend/certs/isrgrootx1.pem) y si no existe
+    # usamos el bundle verificado de certifi antes de caer a ssl=true.
     ca_candidatos = [
         (entorno.get("TIDB_SSL_CA") or "").strip(),
         str(RAIZ_BACKEND / "certs" / "isrgrootx1.pem"),
+        certifi.where(),
     ]
     ca = next((ruta for ruta in ca_candidatos if ruta and Path(ruta).exists()), None)
     tls = (

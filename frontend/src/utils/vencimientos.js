@@ -1,25 +1,27 @@
-// "2026-09-01" -> true si la fecha de fin ya pasó (comparación por
-// cadena ISO a 10 chars, sin conversiones de zona horaria).
+import { fechaLocalISO } from './pagos.js';
+
+// "2026-09-01" -> true si la fecha de fin ya pasó (comparación calendario local
+// sin conversiones de zona horaria).
 export const estaVencido = (fechaFinISO) => {
   if (!fechaFinISO) return false;
   const fin = String(fechaFinISO).slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fin)) return false;
-  const ahora = new Date();
-  const hoy = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}-${String(ahora.getDate()).padStart(2, '0')}`;
-  return fin < hoy;
+  return fin < fechaLocalISO();
 };
 
-// "2026-09-01" -> true si cae entre hoy y hoy + `dias` (comparación por
-// cadena ISO a 10 chars, sin conversiones de zona horaria).
+// "2026-09-01" -> true si cae entre hoy y hoy + `dias`.
 export const estaProximoAVencer = (fechaFinISO, dias = 30) => {
   if (!fechaFinISO) return false;
   const fin = String(fechaFinISO).slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fin)) return false;
+  if (typeof globalThis.Temporal !== 'undefined') {
+    const hoyT = globalThis.Temporal.Now.plainDateISO();
+    const limiteT = hoyT.add({ days: dias });
+    return fin >= hoyT.toString() && fin <= limiteT.toString();
+  }
   const ahora = new Date();
-  const aISO = (d) =>
-    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const hoy = aISO(ahora);
+  const hoy = fechaLocalISO(ahora);
   const limite = new Date(ahora);
   limite.setDate(limite.getDate() + dias);
-  return fin >= hoy && fin <= aISO(limite);
+  return fin >= hoy && fin <= fechaLocalISO(limite);
 };

@@ -5,13 +5,24 @@ validación de tipos, conversión monetaria a Decimal y control de
 contratos activos antes de eliminar. Es la única capa que ejecuta
 commit() y rollback().
 """
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import joinedload
 
 from app import db
 from app.models.contrato import Contrato
 from app.models.propiedad import Propiedad
+from app.utils.errores import ConflictoError, ValidacionError
+from app.utils.fechas import ahora_utc_naive
+from app.utils.formato import formatear_direccion_completa
+from app.utils.validaciones import (
+    convertir_decimal,
+    exigir_cuenta_existente,
+    paginar_consulta,
+    resolver_cuenta_creacion,
+)
 
 ESTADOS_PROPIEDAD = ("disponible", "alquilada", "mantenimiento")
 
@@ -26,28 +37,26 @@ _TIPOS_PROPIEDAD_NORMALIZADOS = {t.strip().lower(): t for t in TIPOS_PROPIEDAD}
 
 def _convertir_precio(valor) -> Decimal:
     """Convierte un valor monetario a Decimal(12, 2) sin usar float."""
-    if valor is None:
-        raise ValueError("El precio base es obligatorio.")
-    try:
-        precio = Decimal(str(valor)).quantize(Decimal("0.01"))
-    except (InvalidOperation, ValueError, TypeError, AttributeError):
-        raise ValueError("El precio base debe ser un número válido con hasta 2 decimales.")
-    if precio < Decimal("0.00"):
-        raise ValueError("El precio base no puede ser negativo.")
-    return precio
+    return convertir_decimal(
+        valor,
+        "El precio base",
+        permitir_cero=True,
+        mensaje_obligatorio="El precio base es obligatorio.",
+        mensaje_invalido="El precio base debe ser un número válido con hasta 2 decimales.",
+        mensaje_rango="El precio base no puede ser negativo.",
+    )
 
 
 def _convertir_expensas(valor):
     """Convierte expensas a Decimal(12, 2); acepta vacío/None como None."""
-    if valor is None or (isinstance(valor, str) and not valor.strip()):
-        return None
-    try:
-        expensas = Decimal(str(valor)).quantize(Decimal("0.01"))
-    except (InvalidOperation, ValueError, TypeError, AttributeError):
-        raise ValueError("Las expensas deben ser un número válido con hasta 2 decimales.")
-    if expensas < Decimal("0.00"):
-        raise ValueError("Las expensas no pueden ser negativas.")
-    return expensas
+    return convertir_decimal(
+        valor,
+        "Las expensas",
+        obligatorio=False,
+        permitir_cero=True,
+        mensaje_invalido="Las expensas deben ser un número válido con hasta 2 decimales.",
+        mensaje_rango="Las expensas no pueden ser negativas.",
+    )
 
 
 def _normalizar_motivo_mantenimiento(valor):
@@ -92,35 +101,8 @@ def _texto(valor) -> str:
 
 
 def direccion_completa(propiedad, incluir_ubicacion: bool = False) -> str:
-    """Dirección legible con la unidad (piso / dpto. / torre) de la propiedad.
-
-    Permite distinguir cada unidad de un mismo edificio (ej. "Moreno 1090"):
-    los inmuebles de un mismo domicilio base se vuelven unívocos al anexar
-    piso, número de departamento y torre cuando existen. Con
-    ``incluir_ubicacion`` agrega localidad y provincia.
-
-    Es una función de solo lectura y tolerante a filas históricas sin
-    datos de unidad: en ese caso retorna únicamente la dirección base.
-    """
-    if propiedad is None:
-        return ""
-    base = _texto(getattr(propiedad, "direccion", None)) or "—"
-    piso = _texto(getattr(propiedad, "piso", None))
-    numero = _texto(getattr(propiedad, "numero_depto", None))
-    torre = _texto(getattr(propiedad, "torre", None))
-    partes = []
-    if piso:
-        partes.append(f"Piso {piso}")
-    if numero:
-        partes.append(f"Dpto. {numero}")
-    if torre:
-        partes.append(f"Torre {torre}")
-    nucleo = f"{base} — {', '.join(partes)}" if partes else base
-    if not incluir_ubicacion:
-        return nucleo
-    localidad = _texto(getattr(propiedad, "localidad", None))
-    provincia = _texto(getattr(propiedad, "provincia", None))
-    return ", ".join(parte for parte in (nucleo, localidad, provincia) if parte)
+    """Dirección legible con la unidad (piso / dpto. / torre) de la propiedad."""
+    return formatear_direccion_completa(propiedad, incluir_ubicacion=incluir_ubicacion)
 
 
 def _exigir_datos_departamento(tipo, piso, numero_depto) -> None:
@@ -247,33 +229,14 @@ def _exigir_propietario_misma_cuenta(propietario_id, cuenta_id: int) -> None:
         raise ValueError(
             f"Propietario con id {propietario_id} no encontrado en su cuenta."
         )
+    if propietario.activo is False:
+        raise ValueError(
+            "El propietario seleccionado está archivado. Reactivelo antes de asignarlo."
+        )
 
 
-def _resolver_cuenta_creacion(cuenta_id) -> int:
-    """Cuenta para altas: explícita o g.cuenta_id (fail-closed sin fallback)."""
-    if cuenta_id is not None:
-        try:
-            return int(cuenta_id)
-        except (TypeError, ValueError):
-            raise ValueError("La cuenta es inválida.")
-    try:
-        from flask import g, has_app_context
-
-        if has_app_context():
-            valor = getattr(g, "cuenta_id", None)
-            if valor is not None:
-                return int(valor)
-    except (TypeError, ValueError, RuntimeError):
-        pass
-    raise ValueError("Cuenta de sesión no resuelta.")
-
-
-def _exigir_cuenta_existente(cuenta_id: int) -> None:
-    """Lanza ValueError si la cuenta propietaria no existe."""
-    from app.models.cuenta import Cuenta
-
-    if db.session.get(Cuenta, int(cuenta_id)) is None:
-        raise ValueError(f"Cuenta con id {cuenta_id} no encontrada.")
+_resolver_cuenta_creacion = resolver_cuenta_creacion
+_exigir_cuenta_existente = exigir_cuenta_existente
 
 
 def _error_persistencia(accion: str, exc: SQLAlchemyError) -> ValueError:
@@ -289,18 +252,39 @@ def _error_persistencia(accion: str, exc: SQLAlchemyError) -> ValueError:
     return ValueError(f"No se pudo {accion} la propiedad: {detalle}")
 
 
-def listar_propiedades(estado: str | None = None, cuenta_id: int | None = None) -> list[Propiedad]:
-    """Lista propiedades, opcionalmente filtradas por estado y cuenta."""
+def listar_propiedades(
+    estado: str | None = None,
+    cuenta_id: int | None = None,
+    incluir_inactivos: bool = False,
+    tipo: str | None = None,
+    pagina: int | None = None,
+    por_pagina: int | None = None,
+):
+    """Lista propiedades con filtros en SQL, preload de propietario y paginación opcional."""
     if cuenta_id is None:
-        raise ValueError("Cuenta de sesión no resuelta.")
-    consulta = Propiedad.query
-    if cuenta_id is not None:
-        consulta = consulta.filter_by(cuenta_id=int(cuenta_id))
+        raise ValidacionError("Cuenta de sesión no resuelta.")
+    consulta = Propiedad.query.filter_by(cuenta_id=int(cuenta_id))
+    if not incluir_inactivos:
+        consulta = consulta.filter(
+            or_(Propiedad.activo.is_(True), Propiedad.activo.is_(None))
+        )
     if estado is not None:
         if estado not in ESTADOS_PROPIEDAD:
-            raise ValueError(f"Estado inválido. Permitidos: {', '.join(ESTADOS_PROPIEDAD)}.")
+            raise ValidacionError(
+                f"Estado inválido. Permitidos: {', '.join(ESTADOS_PROPIEDAD)}."
+            )
         consulta = consulta.filter_by(estado=estado)
-    return consulta.order_by(Propiedad.id.desc()).all()
+    if tipo is not None and str(tipo).strip():
+        texto_tipo = str(tipo).strip()
+        canonico = _TIPOS_PROPIEDAD_NORMALIZADOS.get(texto_tipo.lower(), texto_tipo)
+        consulta = consulta.filter_by(tipo=canonico)
+    consulta = consulta.options(joinedload(Propiedad.propietario)).order_by(
+        Propiedad.id.desc()
+    )
+    if pagina is not None or por_pagina is not None:
+        items, meta = paginar_consulta(consulta, int(pagina or 1), int(por_pagina or 50))
+        return {"items": items, "meta": meta}
+    return consulta.all()
 
 
 def obtener_propiedad_por_id(propiedad_id: int, cuenta_id: int | None = None) -> Propiedad:
@@ -404,15 +388,23 @@ def actualizar_propiedad(propiedad_id: int, datos: dict, cuenta_id: int | None =
             normalizados.get("propietario_id"),
             cuenta_id if cuenta_id is not None else propiedad.cuenta_id,
         )
-    # Impedir marcar como disponible una propiedad con contrato activo.
-    if normalizados.get("estado") == "disponible":
-        consulta_activo = Contrato.query.filter_by(propiedad_id=propiedad.id, estado="activo")
+    # Invariantes de estado entre Propiedad y Contrato activo.
+    estado_solicitado = normalizados.get("estado")
+    if estado_solicitado in ("disponible", "mantenimiento", "alquilada"):
+        consulta_activo = Contrato.query.filter_by(
+            propiedad_id=propiedad.id, estado="activo"
+        )
         if cuenta_id is not None:
             consulta_activo = consulta_activo.filter_by(cuenta_id=int(cuenta_id))
         activo = consulta_activo.first()
-        if activo is not None:
-            raise ValueError(
-                "No se puede marcar como disponible: la propiedad tiene un contrato activo."
+        if estado_solicitado in ("disponible", "mantenimiento") and activo is not None:
+            etiqueta = "disponible" if estado_solicitado == "disponible" else "en mantenimiento"
+            raise ConflictoError(
+                f"No se puede marcar como {etiqueta}: la propiedad tiene un contrato activo."
+            )
+        if estado_solicitado == "alquilada" and activo is None:
+            raise ConflictoError(
+                "No se puede marcar como alquilada sin un contrato activo."
             )
     for campo, valor in normalizados.items():
         setattr(propiedad, campo, valor)
@@ -474,7 +466,8 @@ def eliminar_propiedad(propiedad_id: int, cuenta_id: int | None = None) -> None:
     historial = consulta_base.first()
     if historial is not None:
         raise ValueError(
-            "No se puede eliminar: la propiedad tiene contratos asociados en el historial."
+            "No se puede eliminar: la propiedad tiene contratos asociados en el historial. "
+            "Podés archivarla para ocultarla de la operación diaria."
         )
     try:
         db.session.delete(propiedad)
@@ -487,6 +480,79 @@ def eliminar_propiedad(propiedad_id: int, cuenta_id: int | None = None) -> None:
     except Exception:
         db.session.rollback()
         raise
+
+
+def archivar_propiedad(
+    propiedad_id: int,
+    cuenta_id: int | None = None,
+    usuario_id: int | None = None,
+) -> Propiedad:
+    """Baja lógica de propiedad: bloquea si tiene contrato activo; admite historial."""
+    propiedad = obtener_propiedad_por_id(propiedad_id, cuenta_id=cuenta_id)
+    if propiedad.activo is False:
+        raise ValueError("La propiedad ya se encuentra archivada.")
+    activo = Contrato.query.filter_by(
+        propiedad_id=propiedad.id,
+        cuenta_id=propiedad.cuenta_id,
+        estado="activo",
+    ).first()
+    if activo is not None:
+        raise ValueError(
+            "No se puede archivar: la propiedad tiene un contrato activo."
+        )
+    propiedad.activo = False
+    propiedad.archivado_en = ahora_utc_naive()
+    try:
+        from app.services import auditoria_service
+
+        auditoria_service.registrar_evento(
+            cuenta_id=int(propiedad.cuenta_id),
+            entidad="propiedad",
+            entidad_id=propiedad.id,
+            accion="ARCHIVAR",
+            usuario_id=usuario_id,
+            detalle={"direccion": propiedad.direccion},
+            confirmar=False,
+        )
+        db.session.commit()
+    except SQLAlchemyError as exc:
+        raise _error_persistencia("archivar", exc)
+    except Exception:
+        db.session.rollback()
+        raise
+    return propiedad
+
+
+def reactivar_propiedad(
+    propiedad_id: int,
+    cuenta_id: int | None = None,
+    usuario_id: int | None = None,
+) -> Propiedad:
+    """Reactiva una propiedad previamente archivada."""
+    propiedad = obtener_propiedad_por_id(propiedad_id, cuenta_id=cuenta_id)
+    if propiedad.activo is not False:
+        return propiedad
+    propiedad.activo = True
+    propiedad.archivado_en = None
+    try:
+        from app.services import auditoria_service
+
+        auditoria_service.registrar_evento(
+            cuenta_id=int(propiedad.cuenta_id),
+            entidad="propiedad",
+            entidad_id=propiedad.id,
+            accion="REACTIVAR",
+            usuario_id=usuario_id,
+            detalle={"direccion": propiedad.direccion},
+            confirmar=False,
+        )
+        db.session.commit()
+    except SQLAlchemyError as exc:
+        raise _error_persistencia("reactivar", exc)
+    except Exception:
+        db.session.rollback()
+        raise
+    return propiedad
 
 
 def _asegurar_columna_tipo_garage() -> None:
@@ -554,6 +620,15 @@ def asegurar_esquema_propiedades() -> None:
         "propietario_id": "ADD COLUMN propietario_id INTEGER NULL"
         if es_sqlite
         else "ADD COLUMN propietario_id INT NULL",
+        "activo": "ADD COLUMN activo BOOLEAN DEFAULT 1"
+        if es_sqlite
+        else "ADD COLUMN activo TINYINT(1) NOT NULL DEFAULT 1",
+        "archivado_en": "ADD COLUMN archivado_en DATETIME"
+        if es_sqlite
+        else "ADD COLUMN archivado_en DATETIME NULL",
+        "actualizado_en": "ADD COLUMN actualizado_en DATETIME"
+        if es_sqlite
+        else "ADD COLUMN actualizado_en DATETIME NULL",
     }
     for columna, clausula in agregados.items():
         if columna not in existentes:

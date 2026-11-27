@@ -11,7 +11,6 @@ Reglas cubiertas:
 from datetime import date, datetime
 from decimal import Decimal
 
-from app import db
 from app.models.contrato import Contrato
 from app.models.cuenta import Cuenta
 from app.models.inquilino import Inquilino

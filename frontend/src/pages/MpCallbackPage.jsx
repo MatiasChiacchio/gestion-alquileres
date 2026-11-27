@@ -1,17 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { LoaderCircle } from 'lucide-react';
 import { vincularConCodigo } from '../api/mercadopagoService.js';
 
 // Retorno de Mercado Pago tras autorizar (redirect_uri OAuth): canjea el
-// código por única vez y vuelve a la bandeja de cobranzas con el resultado.
+// código junto con el state firmado anti-CSRF por única vez.
 export default function MpCallbackPage() {
   const [parametros] = useSearchParams();
   const navegar = useNavigate();
   const [mensaje, setMensaje] = useState('Conectando tu cuenta...');
+  const ejecutadoRef = useRef(false);
 
   useEffect(() => {
+    if (ejecutadoRef.current) return;
+    ejecutadoRef.current = true;
     let vigente = true;
+
     const completar = async () => {
       const denegado = parametros.get('error');
       if (denegado) {
@@ -22,15 +26,16 @@ export default function MpCallbackPage() {
         return;
       }
       const codigo = (parametros.get('code') || '').trim();
-      if (!codigo) {
+      const state = (parametros.get('state') || '').trim();
+      if (!codigo || !state) {
         navegar('/pagos', {
           replace: true,
-          state: { avisoCobro: { tipo: 'error', mensaje: 'Volvimos sin autorización de Mercado Pago. Probá de nuevo.' } },
+          state: { avisoCobro: { tipo: 'error', mensaje: 'La autorización de Mercado Pago está incompleta o expiró. Probá de nuevo.' } },
         });
         return;
       }
       try {
-        await vincularConCodigo(codigo);
+        await vincularConCodigo(codigo, state);
         if (!vigente) return;
         setMensaje('¡Listo! Volviendo...');
         navegar('/pagos', {

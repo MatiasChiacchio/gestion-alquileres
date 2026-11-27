@@ -182,12 +182,20 @@ def test_registrar_pago_total_parcial_imputa_mora_y_resto_capital(db_session):
 
 
 def test_registrar_pago_total_menor_a_mora_bonifica_recargo(db_session):
-    """Si el total no alcanza la mora, se bonifica y se imputa a capital."""
+    """Con incluir_mora=True exige cubrir la mora; incluir_mora=False bonifica explícitamente."""
+    import pytest
+
     contrato = _contrato_mora(db_session)
+
+    with pytest.raises(ValueError, match="no alcanza a cubrir el recargo por mora"):
+        pago_service.registrar_pago(
+            contrato.id, None, date(2026, 9, 15), PERIODO, "efectivo",
+            cuenta_id=contrato.cuenta_id, monto_total="5000", incluir_mora=True,
+        )
 
     pago = pago_service.registrar_pago(
         contrato.id, None, date(2026, 9, 15), PERIODO, "efectivo",
-        cuenta_id=contrato.cuenta_id, monto_total="5000",
+        cuenta_id=contrato.cuenta_id, monto_total="5000", incluir_mora=False,
     )
 
     assert Decimal(str(pago.interes_mora)) == Decimal("0.00")
@@ -199,8 +207,10 @@ def test_registrar_pago_total_menor_a_mora_bonifica_recargo(db_session):
     assert estado["saldo_capital_pendiente"] == 145000.00
 
 
-def test_actualizar_pago_recalkula_mora_sobre_saldo(db_session):
-    """Editar fecha/monto recalcula la mora sobre el saldo sin el propio pago."""
+def test_actualizar_pago_respeta_inmutabilidad_y_edita_medio(db_session):
+    """Por integridad contable, monto/fecha/período son inmutables; solo medio_pago es editable."""
+    import pytest
+
     contrato = _contrato_mora(db_session)
     pago_service.registrar_pago(
         contrato.id, "50000", date(2026, 9, 5), PERIODO, "efectivo",
@@ -212,13 +222,18 @@ def test_actualizar_pago_recalkula_mora_sobre_saldo(db_session):
     )
     assert Decimal(str(tardio.interes_mora)) == Decimal("5000.00")
 
+    with pytest.raises(ValueError, match="inmutables"):
+        pago_service.actualizar_pago(
+            tardio.id, {"fecha_pago": "2026-09-10", "medio_pago": "efectivo"},
+            cuenta_id=contrato.cuenta_id,
+        )
+
     editado = pago_service.actualizar_pago(
-        tardio.id, {"fecha_pago": "2026-09-10"},
+        tardio.id, {"medio_pago": "transferencia"},
         cuenta_id=contrato.cuenta_id,
     )
-
-    assert editado.dias_retraso == 0
-    assert Decimal(str(editado.interes_mora)) == Decimal("0.00")
+    assert editado.medio_pago == "transferencia"
+    assert Decimal(str(editado.interes_mora)) == Decimal("5000.00")
 
 
 def test_estado_saldo_acepta_fecha_cadena_y_desglose(db_session):

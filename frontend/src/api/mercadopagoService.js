@@ -12,9 +12,9 @@ export const getOAuthUrl = async () => {
   return response.data.data;
 };
 
-// Intercambia el code OAuth y guarda tokens cifrados (solo ADMIN).
-export const vincularConCodigo = async (code) => {
-  const response = await api.post('/mercadopago/oauth/callback', { code });
+// Intercambia el code OAuth (validando state anti-CSRF) y guarda tokens cifrados (solo ADMIN).
+export const vincularConCodigo = async (code, state) => {
+  const response = await api.post('/mercadopago/oauth/callback', { code, state });
   return response.data.data;
 };
 

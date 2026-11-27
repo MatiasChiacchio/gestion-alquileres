@@ -9,6 +9,8 @@ por lo que no puede generar importaciones circulares.
 from flask import jsonify
 from werkzeug.exceptions import HTTPException
 
+from app.utils.errores import ErrorDominio
+
 
 def jsonify_error(mensaje):
     """Cuerpo de error estándar del proyecto: {"error": mensaje}."""
@@ -16,7 +18,11 @@ def jsonify_error(mensaje):
 
 
 def registrar_manejadores_errores(app):
-    """Registra en `app` los manejadores 400/404/429/500 y Exception."""
+    """Registra en `app` los manejadores 400/404/429/500, ErrorDominio y Exception."""
+
+    @app.errorhandler(ErrorDominio)
+    def error_dominio(error):
+        return jsonify_error(str(error)), error.codigo_http
 
     @app.errorhandler(400)
     def solicitud_invalida(error):

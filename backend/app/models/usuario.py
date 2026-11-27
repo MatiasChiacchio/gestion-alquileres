@@ -1,7 +1,6 @@
 """Modelo de dominio Usuario (acceso corporativo con roles y baja lógica)."""
-from datetime import datetime
-
 from app import db
+from app.utils.fechas import ahora_utc_naive
 
 ROLES_VALIDOS = ("ADMIN", "OPERADOR")
 
@@ -26,7 +25,7 @@ class Usuario(db.Model):
     # Versión de credenciales: se incrementa al cambiar la clave o deshabilitar
     # la cuenta para revocar JWT y tokens de recupero emitidos previamente.
     token_version = db.Column(db.Integer, nullable=False, default=1)
-    creado_en = db.Column(db.DateTime, nullable=True, default=datetime.utcnow)
+    creado_en = db.Column(db.DateTime, nullable=True, default=ahora_utc_naive)
 
     # Tenant propietario: aislamiento estricto por cuenta.
     cuenta = db.relationship("Cuenta", back_populates="usuarios", lazy="select")

@@ -1,16 +1,11 @@
-# ============================================================
+# ============================================================================
 # Sincronización mensual de índices IPC (INDEC) -> TiDB Serverless
-# ============================================================
+# ============================================================================
 # La serie del IPC es global (tabla indices_economicos) y alimenta el ajuste
 # trimestral por IPC de cada contrato. Este workflow la mantiene al día:
 #   - Programado: día 15 de cada mes a las 18:00 UTC (tras la publicación
 #     mensual del INDEC, que suele salir en la primera quincena).
 #   - Manual: workflow_dispatch, con ventana y año configurables.
-#
-# Root cause que motivó el job: la API de Datos Argentina devuelve por
-# defecto solo las primeras 100 observaciones (2016-12 en adelante); sin
-# `limit`/`start_date` el tramo reciente (y el año en curso) nunca llegaba a
-# la base, y el modal de ajuste reportaba "no se publicaron los índices".
 #
 # Credenciales: nunca se versionan. Se leen de los secrets del repositorio
 # (Settings > Secrets and variables > Actions):
@@ -19,8 +14,9 @@
 #
 # El script (backend/scripts/sync_indices_manual.py) corre con
 # RENTASIMPLE_SKIP_BOOTSTRAP=1: no toca el esquema, solo hace upsert de
-# índices (idempotente por tipo + período).
-# ============================================================
+# índices (idempotente por tipo + período), verificando TLS contra
+# TIDB_SSL_CA o el bundle confiable de certifi.
+# ============================================================================
 name: Sincronizar índices IPC
 
 on:
@@ -83,16 +79,6 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r backend/requirements.txt
 
-      - name: Preparar CA de TiDB (ISRG Root X1)
-        run: |
-          set -euo pipefail
-          # TiDB Cloud exige TLS. El CA no se versiona (.gitignore excluye
-          # *.pem); se descarga acá y el script lo usa para verificar.
-          mkdir -p backend/certs
-          curl -fsSL https://letsencrypt.org/certs/isrgrootx1.pem \
-            -o backend/certs/isrgrootx1.pem
-          test -s backend/certs/isrgrootx1.pem
-
       - name: Validar credenciales
         run: |
           set -euo pipefail
@@ -110,13 +96,14 @@ jobs:
         env:
           LIMITE_MESES: ${{ github.event.inputs.limite_meses || '24' }}
           ANIO: ${{ github.event.inputs.anio }}
+          USAR_SEMILLA: ${{ github.event.inputs.usar_semilla || 'false' }}
         run: |
           set -euo pipefail
           args=(--limite-meses "${LIMITE_MESES}")
           if [ -n "${ANIO}" ]; then
             args+=(--anio "${ANIO}")
           fi
-          if [ "${{ github.event.inputs.usar_semilla }}" = "true" ]; then
+          if [ "${USAR_SEMILLA}" = "true" ]; then
             args+=(--semilla)
           fi
           echo "### Sincronización de índices IPC" >> "$GITHUB_STEP_SUMMARY"

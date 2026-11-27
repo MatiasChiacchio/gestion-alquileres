@@ -1,8 +1,15 @@
 import api from './client';
 
-// Función para traer la lista de propiedades desde Flask
-export const getPropiedades = async () => {
-  const response = await api.get('/propiedades/');
+// Trae la lista de propiedades desde Flask (?incluir_inactivos= opcional)
+export const getPropiedades = async (filtros = {}, opciones = {}) => {
+  const params = {};
+  if (filtros.incluir_inactivos) params.incluir_inactivos = 'true';
+  if (filtros.estado) params.estado = filtros.estado;
+  if (filtros.tipo) params.tipo = filtros.tipo;
+  const response = await api.get('/propiedades/', {
+    params,
+    ...(opciones.signal ? { signal: opciones.signal } : {}),
+  });
   return response.data.data;
 };
 
@@ -22,6 +29,18 @@ export const updatePropiedad = async (id, data) => {
 // Impacta en cobros futuros/pendientes; no altera pagos ya registrados.
 export const updateExpensasPropiedad = async (id, expensas) => {
   const response = await api.patch(`/propiedades/${id}/expensas`, { expensas });
+  return response.data.data;
+};
+
+// Archiva lógicamente una propiedad sin contrato activo (solo ADMIN)
+export const archivarPropiedad = async (id) => {
+  const response = await api.patch(`/propiedades/${id}/archivar`);
+  return response.data.data;
+};
+
+// Reactiva una propiedad archivada (solo ADMIN)
+export const reactivarPropiedad = async (id) => {
+  const response = await api.patch(`/propiedades/${id}/reactivar`);
   return response.data.data;
 };
 

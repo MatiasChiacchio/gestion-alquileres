@@ -4,23 +4,16 @@ import { useEffect, useRef } from 'react';
  * Diálogo modal nativo (`<dialog>`).
  *
  * Delega en el navegador la capa superior, el foco atrapado, el cierre con
- * Escape/gesto de retroceso y el retorno de foco al invocador. Por eso no se
- * agrega `role="dialog"`, `aria-modal`, trampas de foco ni bloqueo de scroll
- * del `body`.
- *
- * @param {boolean}  abierto            Controla `showModal()` / `close()`.
- * @param {Function} onCerrar           Se invoca ante cualquier cierre.
- * @param {string}   etiquetaId         id del título visible (`aria-labelledby`).
- * @param {string}   [descripcionId]    id del texto descriptivo.
- * @param {string}   [rol]              Rol alternativo (p. ej. `alertdialog`).
- * @param {boolean}  [bloquearCierre]   Impide cerrar mientras hay una acción en curso.
- * @param {boolean}  [cerrarAlClicFuera] Habilita light dismiss (`closedby="any"`).
+ * Escape/gesto de retroceso y el retorno de foco al invocador. Nunca agrega
+ * `role="dialog"` ni `aria-modal` al nodo nativo.
  */
 export default function DialogoNativo({
   abierto = false,
   onCerrar,
+  onSolicitudCierre,
   etiquetaId,
   descripcionId,
+  etiquetaAria,
   rol,
   bloquearCierre = false,
   cerrarAlClicFuera = true,
@@ -39,27 +32,33 @@ export default function DialogoNativo({
     }
   }, [abierto]);
 
-  // Mientras la acción está en curso, Escape no debe cerrar el diálogo.
+  // Intercepta Escape/cancel para bloquear cierre en curso o pedir confirmación de descarte.
   useEffect(() => {
     const dialogo = referencia.current;
     if (!dialogo) return undefined;
     const alSolicitarCierre = (evento) => {
-      if (bloquearCierre) evento.preventDefault();
+      if (bloquearCierre) {
+        evento.preventDefault();
+        return;
+      }
+      if (typeof onSolicitudCierre === 'function') {
+        evento.preventDefault();
+        onSolicitudCierre();
+      }
     };
     dialogo.addEventListener('cancel', alSolicitarCierre);
     return () => dialogo.removeEventListener('cancel', alSolicitarCierre);
-  }, [bloquearCierre]);
+  }, [bloquearCierre, onSolicitudCierre]);
 
-  // `closedby` todavía no es Baseline (Safari): replicamos el clic fuera solo
-  // donde la plataforma no lo soporta, para conservar la paridad de UX.
+  // `closedby` aún no es Baseline en Safari: replicamos light dismiss midiendo
+  // puntero fuera del rectángulo cuando no está soportado nativamente.
   useEffect(() => {
     const dialogo = referencia.current;
     if (!dialogo || !abierto || !cerrarAlClicFuera || bloquearCierre) return undefined;
-    if ('closedBy' in HTMLDialogElement.prototype) return undefined;
+    const soportaClosedBy = 'closedBy' in HTMLDialogElement.prototype;
+    if (soportaClosedBy && typeof onSolicitudCierre !== 'function') return undefined;
 
     let presionFuera = false;
-    // Se compara la posición del puntero, no `event.target`: el propio <dialog>
-    // también es target de sus márgenes internos.
     const fueraDelDialogo = (evento) => {
       const rect = dialogo.getBoundingClientRect();
       return (
@@ -75,7 +74,8 @@ export default function DialogoNativo({
     const alSoltar = (evento) => {
       if (presionFuera && fueraDelDialogo(evento)) {
         presionFuera = false;
-        onCerrar?.();
+        if (typeof onSolicitudCierre === 'function') onSolicitudCierre();
+        else onCerrar?.();
       }
     };
     dialogo.addEventListener('pointerdown', alPresionar);
@@ -84,7 +84,9 @@ export default function DialogoNativo({
       dialogo.removeEventListener('pointerdown', alPresionar);
       dialogo.removeEventListener('pointerup', alSoltar);
     };
-  }, [abierto, cerrarAlClicFuera, bloquearCierre, onCerrar]);
+  }, [abierto, cerrarAlClicFuera, bloquearCierre, onCerrar, onSolicitudCierre]);
+
+  const usarClosedByNone = bloquearCierre || !cerrarAlClicFuera || typeof onSolicitudCierre === 'function';
 
   return (
     <dialog
@@ -92,9 +94,12 @@ export default function DialogoNativo({
       className={`dialogo-app ${className}`}
       aria-labelledby={etiquetaId}
       aria-describedby={descripcionId}
+      aria-label={etiquetaId ? undefined : etiquetaAria}
       role={rol}
-      closedby={cerrarAlClicFuera && !bloquearCierre ? 'any' : 'closerequest'}
+      closedby={usarClosedByNone ? 'none' : 'any'}
       onClose={() => {
+        const dialogo = referencia.current;
+        if (dialogo) dialogo.returnValue = '';
         if (!bloquearCierre) onCerrar?.();
       }}
     >

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { updatePago } from '../api/pagoService';
 import { formatCurrency } from '../utils/formatters.js';
 import {
@@ -6,61 +6,33 @@ import {
   claseCampoPago,
   conceptoLegible,
   esDeposito,
-  fechaHoy,
-  filtrarMontoPositivo,
-  validarPago,
+  formatearFecha,
+  medioLegible,
+  periodoLegible,
 } from '../utils/pagos.js';
 import ConfirmModal from './ConfirmModal.jsx';
 import ModalAlerta from './ModalAlerta.jsx';
+import DialogoNativo from './ui/DialogoNativo.jsx';
 
 // Modal de edición de pago compartido (mes en curso e historial).
-// Props: pago (registro a editar), onClose, onGuardado (refrescar listas).
-// El checkbox de mora refleja el comprobante original (tildado si se cobró
-// recargo, destildado si estaba bonificado) y viaja como `incluir_mora`;
-// solo alterna el flag, nunca reescribe el monto tipeado.
+// Por integridad contable, monto, fecha y período de un recibo emitido son
+// inmutables: solo se permite corregir el medio de pago (rol ADMIN).
 export default function ModalEditarPago({ pago, onClose, onGuardado }) {
-  const diasAtraso = Number(pago?.dias_retraso) || 0;
-  const moraRegistrada = Number(pago?.interes_mora) || 0;
-  // La garantía es inmutable en período y nunca devenga mora: solo se
-  // editan monto/fecha/medio y el backend refresca el saldo del depósito.
+  const idTitulo = useId();
   const esDepositoEdicion = esDeposito(pago);
-  const [formulario, setFormulario] = useState({
-    monto: pago?.monto ?? '',
-    fecha_pago: pago?.fecha_pago ?? fechaHoy(),
-    periodo: pago?.periodo ?? '',
-    medio_pago: pago?.medio_pago ?? '',
-  });
-  const [incluirMora, setIncluirMora] = useState(moraRegistrada > 0);
-  const incluirMoraInicial = moraRegistrada > 0;
-  const [errores, setErrores] = useState({});
+  const [medioPago, setMedioPago] = useState(pago?.medio_pago ?? '');
+  const [errorMedio, setErrorMedio] = useState('');
   const [alerta, setAlerta] = useState(null);
   const [guardando, setGuardando] = useState(false);
   const [confirmarGuardado, setConfirmarGuardado] = useState(false);
   const [descartePendiente, setDescartePendiente] = useState(false);
 
-  // Sin pago no hay nada que editar: evita romper el árbol.
   if (!pago) return null;
 
-  const actualizarCampo = (campo) => (evento) => {
-    let valor = evento.target.value;
-    if (campo === 'monto') valor = filtrarMontoPositivo(valor);
-    setFormulario((previo) => ({ ...previo, [campo]: valor }));
-    setErrores((previo) => {
-      if (!previo[campo]) return previo;
-      const copia = { ...previo };
-      delete copia[campo];
-      return copia;
-    });
-  };
-
-  const hayCambios =
-    String(formulario.monto ?? '') !== String(pago.monto ?? '') ||
-    (formulario.fecha_pago ?? '') !== (pago.fecha_pago ?? '') ||
-    (!esDepositoEdicion && String(formulario.periodo ?? '').trim() !== String(pago.periodo ?? '').trim()) ||
-    (formulario.medio_pago ?? '') !== (pago.medio_pago ?? '') ||
-    incluirMora !== incluirMoraInicial;
+  const hayCambios = (medioPago ?? '') !== (pago.medio_pago ?? '');
 
   const solicitarCerrar = () => {
+    if (guardando) return;
     if (!hayCambios) onClose();
     else setDescartePendiente(true);
   };
@@ -68,10 +40,15 @@ export default function ModalEditarPago({ pago, onClose, onGuardado }) {
   const manejarEnvio = (evento) => {
     evento.preventDefault();
     setAlerta(null);
-    const fallos = validarPago({ ...formulario, contrato_id: pago.contrato_id ?? 'edicion', concepto: pago.concepto });
-    if (fallos.contrato_id) delete fallos.contrato_id;
-    setErrores(fallos);
-    if (Object.keys(fallos).length > 0) return;
+    if (!medioPago || !MEDIOS_PAGO.includes(medioPago)) {
+      setErrorMedio('Seleccioná un medio de pago válido.');
+      return;
+    }
+    if (!hayCambios) {
+      onClose();
+      return;
+    }
+    setErrorMedio('');
     setConfirmarGuardado(true);
   };
 
@@ -79,16 +56,7 @@ export default function ModalEditarPago({ pago, onClose, onGuardado }) {
     setAlerta(null);
     try {
       setGuardando(true);
-      await updatePago(pago.id, {
-        monto: formulario.monto,
-        fecha_pago: formulario.fecha_pago,
-        medio_pago: formulario.medio_pago,
-        // El período de la garantía es inmutable y jamás lleva mora.
-        ...(esDepositoEdicion ? {} : {
-          periodo: String(formulario.periodo).trim(),
-          incluir_mora: incluirMora,
-        }),
-      });
+      await updatePago(pago.id, { medio_pago: medioPago });
       onGuardado();
     } catch (err) {
       console.error('Error al actualizar pago:', err);
@@ -105,91 +73,59 @@ export default function ModalEditarPago({ pago, onClose, onGuardado }) {
 
   return (
     <>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Editar pago ${pago.id}`}
-        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
-        onClick={(e) => { if (e.target === e.currentTarget) solicitarCerrar(); }}
+      <DialogoNativo
+        abierto={Boolean(pago)}
+        onCerrar={onClose}
+        onSolicitudCierre={solicitarCerrar}
+        etiquetaId={idTitulo}
+        bloquearCierre={guardando}
       >
         <form
           onSubmit={manejarEnvio}
-          className="grid w-full max-w-md gap-3 rounded-2xl border border-slate-800/90 bg-slate-900/95 p-6 text-sm text-slate-200 shadow-2xl backdrop-blur-xl"
+          className="grid w-full gap-3 rounded-2xl border border-slate-800/90 bg-slate-900/95 p-6 text-sm text-slate-200 shadow-2xl backdrop-blur-xl"
         >
-          <h2 className="m-0 text-lg font-semibold tracking-tight text-slate-100">Editar pago #{pago.id}</h2>
-          {esDepositoEdicion && (
-            <p role="status" className="m-0 rounded-xl border border-violet-800/60 bg-violet-950/30 px-3 py-2.5 text-sm text-violet-200">
-              Concepto: {conceptoLegible('DEPOSITO')} · sin período mensual ni mora.
-            </p>
-          )}
-          <label>
-            Monto
-            <input
-              type="text"
-              inputMode="decimal"
-              value={formulario.monto}
-              onChange={actualizarCampo('monto')}
-              aria-invalid={!!errores.monto}
-              className={claseCampoPago(!!errores.monto)}
-            />
-            {errores.monto && <p className="text-xs text-red-500 mt-1">{errores.monto}</p>}
-          </label>
-          <label>
-            Fecha de pago
-            <input
-              type="date"
-              value={formulario.fecha_pago}
-              onChange={actualizarCampo('fecha_pago')}
-              aria-invalid={!!errores.fecha_pago}
-              className={claseCampoPago(!!errores.fecha_pago)}
-            />
-            {errores.fecha_pago && <p className="text-xs text-red-500 mt-1">{errores.fecha_pago}</p>}
-          </label>
-          {!esDepositoEdicion && (
-          <label>
-            Período (YYYY-MM)
-            <input
-              type="month"
-              value={formulario.periodo}
-              onChange={actualizarCampo('periodo')}
-              aria-invalid={!!errores.periodo}
-              className={claseCampoPago(!!errores.periodo)}
-            />
-            {errores.periodo && <p className="text-xs text-red-500 mt-1">{errores.periodo}</p>}
-          </label>
-          )}
+          <h1 id={idTitulo} className="m-0 text-lg font-semibold tracking-tight text-slate-100">Editar pago #{pago.id}</h1>
+          <p role="note" className="m-0 rounded-xl border border-amber-800/50 bg-amber-950/25 px-3 py-2 text-xs leading-relaxed text-amber-200">
+            Por integridad contable, el monto, la fecha y el período son inmutables. Para corregir esos datos, anulá este pago y registrá uno nuevo.
+          </p>
+          <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-800/70 bg-slate-950/50 p-3 text-xs">
+            <div>
+              <span className="block text-slate-500">Concepto</span>
+              <span className="font-medium text-slate-200">{conceptoLegible(pago.concepto)}</span>
+            </div>
+            <div>
+              <span className="block text-slate-500">Importe total</span>
+              <span className="font-semibold text-slate-100">{formatCurrency(pago.monto)}</span>
+            </div>
+            <div>
+              <span className="block text-slate-500">Fecha de pago</span>
+              <span className="font-medium text-slate-200">{formatearFecha(pago.fecha_pago)}</span>
+            </div>
+            {!esDepositoEdicion && (
+              <div>
+                <span className="block text-slate-500">Período</span>
+                <span className="font-medium text-slate-200">{periodoLegible(pago.periodo)}</span>
+              </div>
+            )}
+          </div>
           <label>
             Medio de pago
             <select
-              value={formulario.medio_pago}
-              onChange={actualizarCampo('medio_pago')}
-              aria-invalid={!!errores.medio_pago}
-              className={claseCampoPago(!!errores.medio_pago)}
+              value={medioPago}
+              onChange={(e) => {
+                setMedioPago(e.target.value);
+                if (errorMedio) setErrorMedio('');
+              }}
+              aria-invalid={!!errorMedio}
+              className={claseCampoPago(!!errorMedio)}
             >
               <option value="">Seleccionar...</option>
               {MEDIOS_PAGO.map((medio) => (
-                <option key={medio} value={medio}>{medio}</option>
+                <option key={medio} value={medio}>{medioLegible(medio)}</option>
               ))}
             </select>
-            {errores.medio_pago && <p className="text-xs text-red-500 mt-1">{errores.medio_pago}</p>}
+            {errorMedio && <p className="mt-1 text-xs text-red-500">{errorMedio}</p>}
           </label>
-          {diasAtraso > 0 && (
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-amber-800/60 bg-amber-950/30 px-3 py-2.5">
-              <input
-                type="checkbox"
-                checked={incluirMora}
-                onChange={(e) => setIncluirMora(e.target.checked)}
-                className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-600"
-              />
-              <span className="text-sm font-medium text-slate-200">
-                Incluir recargo por mora
-                <span className="block text-xs font-normal text-slate-400">
-                  {diasAtraso} d de atraso · registrado +{formatCurrency(moraRegistrada)}.
-                  Al guardar se recalcula; sin tildar, el interés se bonifica.
-                </span>
-              </span>
-            </label>
-          )}
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -208,12 +144,12 @@ export default function ModalEditarPago({ pago, onClose, onGuardado }) {
             </button>
           </div>
         </form>
-      </div>
+      </DialogoNativo>
 
       <ConfirmModal
         isOpen={confirmarGuardado}
-        title="¿Guardar cambios?"
-        message="Se actualizará la información del registro en el sistema."
+        title="¿Actualizar medio de pago?"
+        message={`Se actualizará el medio de pago a ${medioLegible(medioPago)} y quedará registrado en auditoría.`}
         confirmText="Guardar"
         cancelText="Seguir revisando"
         variant="primary"

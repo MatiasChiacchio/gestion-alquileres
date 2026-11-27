@@ -48,7 +48,7 @@ app = None
 
 def run_seed():
     with app.app_context():
-        print("🌱 Iniciando carga de datos iniciales...")
+        print("🌱 Iniciando carga de datos iniciales (sugerido en multi-tenant: flask poblar-demo)...")
 
         # 0. Limpieza previa para evitar colisiones por DNI único o IDs
         Pago.query.delete()
@@ -69,21 +69,21 @@ def run_seed():
             "torre": "1",
             "expensas": Decimal("35000.00"),
             "precio_base": Decimal("280000.00")
-        })
+        }, cuenta_id=1)
         p2 = propiedad_service.crear_propiedad({
             "provincia": "Formosa",
             "localidad": "Formosa",
             "direccion": "Calle España 1120",
             "tipo": "Casa",
             "precio_base": Decimal("450000.00")
-        })
+        }, cuenta_id=1)
         p3 = propiedad_service.crear_propiedad({
             "provincia": "Formosa",
             "localidad": "Clorinda",
             "direccion": "Av. Gutnisky 2100, Local 4",
             "tipo": "Local Comercial",
             "precio_base": Decimal("350000.00")
-        })
+        }, cuenta_id=1)
         print("✅ 3 propiedades creadas.")
 
         # 2. Crear Inquilinos (recibe diccionario data)
@@ -93,14 +93,14 @@ def run_seed():
             "dni": "34567890",
             "telefono": "3704123456",
             "email": "carlos.fernandez@example.com"
-        })
+        }, cuenta_id=1)
         i2 = inquilino_service.crear_inquilino({
             "nombre": "Laura",
             "apellido": "Gómez",
             "dni": "38901234",
             "telefono": "3704987654",
             "email": "laura.gomez@example.com"
-        })
+        }, cuenta_id=1)
         print("✅ 2 inquilinos creados.")
 
         # 3. Crear Contrato (recibe parámetros individuales)
@@ -109,7 +109,8 @@ def run_seed():
             inquilino_id=i1.id,
             fecha_inicio="2026-08-01",
             fecha_fin="2028-07-31",
-            monto_mensual=Decimal("280000.00")
+            monto_mensual=Decimal("280000.00"),
+            cuenta_id=1,
         )
         print(f"✅ Contrato #{c1.id} creado (Propiedad #{p1.id} pasó a alquilada).")
 
@@ -119,14 +120,16 @@ def run_seed():
             monto=Decimal("280000.00"),
             fecha_pago="2026-08-05",
             periodo="2026-08",
-            medio_pago="transferencia"
+            medio_pago="transferencia",
+            cuenta_id=1,
         )
         pago_service.registrar_pago(
             contrato_id=c1.id,
             monto=Decimal("280000.00"),
             fecha_pago="2026-09-04",
             periodo="2026-09",
-            medio_pago="transferencia"
+            medio_pago="transferencia",
+            cuenta_id=1,
         )
         print(f"✅ 2 pagos registrados para el contrato #{c1.id}.")
         print("🚀 Carga completada con éxito.")

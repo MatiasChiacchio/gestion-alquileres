@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { FileText, MessageCircle, X } from 'lucide-react';
 import api from '../api/client';
 import { obtenerEnlaceRecibo } from '../api/pagoService';
 import BotonCopiarEnlace from './ui/BotonCopiarEnlace.jsx';
+import DialogoNativo from './ui/DialogoNativo.jsx';
 import {
   conceptoLegible,
   esDeposito,
+  esPagoAnulado,
   formatearFecha,
   medioLegible,
   normalizarTelefonoAR,
@@ -16,81 +18,93 @@ import { formatoMonedaRecibo, periodoLegibleRecibo } from '../utils/pdfGenerator
 import { formatearDireccionCompleta } from '../utils/propiedades.js';
 
 // Comprobante de pago compartido (mes en curso e historial): vista previa,
-// compartir por WhatsApp y descarga del PDF oficial del backend.
+// compartir por WhatsApp, copiar enlace público y descarga del PDF oficial.
 export default function ModalComprobante({ pago, contrato = null, inquilino, propiedad, onClose }) {
+  const idTitulo = useId();
   const telefonoNormalizado = normalizarTelefonoAR(inquilino?.telefono);
-  // La garantía emite "Recibo de depósito en garantía" (título del PDF
-  // oficial del backend); el canon emite el recibo de alquiler mensual.
   const esDepositoComprobante = esDeposito(pago);
-  // Enlace público firmado (token de un solo propósito): el inquilino lo abre
-  // en el navegador del celular sin iniciar sesión. Se genera al abrir el modal.
-  const [enlaceRecibo, setEnlaceRecibo] = useState(null);
-  const [errorEnlace, setErrorEnlace] = useState(false);
+  const estaAnulado = esPagoAnulado(pago);
+  const [estadoEnlace, setEstadoEnlace] = useState({ pagoId: null, url: null, error: false });
+  const [errorPdf, setErrorPdf] = useState('');
 
   useEffect(() => {
+    if (!pago?.id || estaAnulado) return undefined;
+    const controlador = new AbortController();
     let activo = true;
-    setEnlaceRecibo(null);
-    setErrorEnlace(false);
-    if (!pago?.id) {
-      setErrorEnlace(true);
-      return () => { activo = false; };
-    }
-    obtenerEnlaceRecibo(pago.id)
-      .then((datos) => { if (activo) setEnlaceRecibo(datos?.url ?? null); })
-      .catch(() => { if (activo) setErrorEnlace(true); });
-    return () => { activo = false; };
-  }, [pago?.id]);
+    obtenerEnlaceRecibo(pago.id, { signal: controlador.signal })
+      .then((datos) => {
+        if (activo) {
+          setEstadoEnlace({ pagoId: pago.id, url: datos?.url ?? null, error: !datos?.url });
+        }
+      })
+      .catch((err) => {
+        if (!activo || err?.code === 'ERR_CANCELED') return;
+        setEstadoEnlace({ pagoId: pago.id, url: null, error: true });
+      });
+    return () => {
+      activo = false;
+      controlador.abort();
+    };
+  }, [pago?.id, estaAnulado]);
 
-  // Sin pago no hay nada que mostrar: evita romper el árbol.
   if (!pago) return null;
 
-  // Discriminación canon vs expensas (solo ALQUILER con expensas > 0).
-  // El backend liquida canon + expensas en la base; el comprobante lo
-  // transparenta con el pactado mensual de referencia.
-  const expensasNumero = Number(propiedad?.expensas ?? contrato?.expensas_mensuales ?? 0);
+  const enlaceActual = estadoEnlace.pagoId === pago.id ? estadoEnlace.url : null;
+  const errorEnlaceActual = estadoEnlace.pagoId === pago.id ? estadoEnlace.error : false;
+  const cargandoEnlace = !estaAnulado && estadoEnlace.pagoId !== pago.id;
+
+  // Snapshot histórico primero (congela canon y expensas vigentes al cobrar);
+  // fallback a contrato/propiedad para recibos anteriores a la migración.
+  const expensasSnapshot = pago?.expensas_snapshot != null ? Number(pago.expensas_snapshot) : null;
+  const canonSnapshot = pago?.canon_pactado_snapshot != null ? Number(pago.canon_pactado_snapshot) : null;
+  const expensasNumero = expensasSnapshot != null && Number.isFinite(expensasSnapshot)
+    ? expensasSnapshot
+    : Number(propiedad?.expensas ?? contrato?.expensas_mensuales ?? 0);
   const tieneExpensasRecibo = !esDepositoComprobante && Number.isFinite(expensasNumero) && expensasNumero > 0;
-  const canonNumero = Number(contrato?.monto_mensual);
-  const canonReferencia = Number.isFinite(canonNumero) && canonNumero > 0 ? canonNumero : null;
-  const baseComprobante = (Number(pago?.monto) || 0) - (Number(pago?.interes_mora) || 0);
+  const canonCandidato = canonSnapshot != null && Number.isFinite(canonSnapshot)
+    ? canonSnapshot
+    : Number(contrato?.monto_mensual);
+  const canonReferencia = Number.isFinite(canonCandidato) && canonCandidato > 0 ? canonCandidato : null;
   const moraComprobante = Number(pago?.interes_mora) || 0;
+  const baseComprobante = Math.max(0, (Number(pago?.monto) || 0) - moraComprobante);
 
   const mensajeWhatsApp = esDepositoComprobante
     ? `Hola ${inquilino?.nombre ?? `Contrato #${pago?.contrato_id ?? '—'}`}, confirmamos la recepción de tu depósito en garantía de ` +
       `$${formatoMonedaRecibo(pago?.monto)} (Contrato #${pago?.contrato_id ?? '—'}).\n\n` +
-      `Puedes ver y descargar tu recibo oficial en el siguiente enlace:\n${enlaceRecibo}\n\n¡Muchas gracias!`
+      `Puedes ver y descargar tu recibo oficial en el siguiente enlace:\n${enlaceActual}\n\n¡Muchas gracias!`
     : `Hola ${inquilino?.nombre ?? `Contrato #${pago?.contrato_id ?? '—'}`}, confirmamos la recepción de tu pago de ` +
       `$${formatoMonedaRecibo(pago?.monto)} correspondiente al período ${periodoLegibleRecibo(pago?.periodo)}.\n\n` +
-      `Puedes ver y descargar tu recibo oficial en el siguiente enlace:\n${enlaceRecibo}\n\n¡Muchas gracias!`;
+      `Puedes ver y descargar tu recibo oficial en el siguiente enlace:\n${enlaceActual}\n\n¡Muchas gracias!`;
 
   const compartirWhatsApp = () => {
-    if (!telefonoNormalizado || !enlaceRecibo) return;
-    window.open(`https://wa.me/${telefonoNormalizado}?text=${encodeURIComponent(mensajeWhatsApp)}`, '_blank');
+    if (!telefonoNormalizado || !enlaceActual || estaAnulado) return;
+    window.open(
+      `https://wa.me/${telefonoNormalizado}?text=${encodeURIComponent(mensajeWhatsApp)}`,
+      '_blank',
+      'noopener,noreferrer',
+    );
   };
 
-  // Descarga el PDF con el token (el interceptor lo adjunta) y lo abre en pestaña nueva.
+  // Descarga el PDF autenticado como Blob, lo abre seguro y revoca el ObjectURL.
   const verReciboPdf = async () => {
-    if (!pago?.id) {
-      alert('No se pudo abrir el recibo.');
+    setErrorPdf('');
+    if (!pago?.id || estaAnulado) {
+      setErrorPdf(estaAnulado ? 'El pago fue anulado y su recibo fue revocado.' : 'No se pudo abrir el recibo.');
       return;
     }
     try {
       const respuesta = await api.get(`/pagos/${pago.id}/recibo`, { responseType: 'blob' });
       const url = URL.createObjectURL(new Blob([respuesta.data], { type: 'application/pdf' }));
-      window.open(url, '_blank', 'noopener');
+      window.open(url, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch {
-      alert('No se pudo abrir el recibo.');
+      setErrorPdf('No se pudo abrir el recibo PDF. Intentá nuevamente.');
     }
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Comprobante de pago ${pago.id}`}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-    >
-      <div className="relative w-full max-w-md rounded-2xl border border-slate-800/90 bg-slate-900/95 p-6 text-slate-100 shadow-2xl backdrop-blur-xl">
+    <DialogoNativo abierto={Boolean(pago)} onCerrar={onClose} etiquetaId={idTitulo}>
+      <div className="relative w-full rounded-2xl border border-slate-800/90 bg-slate-900/95 p-6 text-slate-100 shadow-2xl backdrop-blur-xl">
         <button
           type="button"
           onClick={onClose}
@@ -100,12 +114,19 @@ export default function ModalComprobante({ pago, contrato = null, inquilino, pro
         >
           <X size={18} />
         </button>
-        <p className="text-center text-lg font-bold tracking-wide text-slate-100">
+        <h1 id={idTitulo} className="text-center text-lg font-bold tracking-wide text-slate-100">
           {esDepositoComprobante ? 'COMPROBANTE DE DEPÓSITO EN GARANTÍA' : 'COMPROBANTE DE PAGO DE ALQUILER'}
-        </p>
+        </h1>
         <p className="mt-1 text-center text-sm text-slate-400">
           Transacción #{pago.id} · Emitido el {formatearFecha(pago.fecha_pago)}
         </p>
+
+        {estaAnulado && (
+          <div role="status" className="mt-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+            <strong className="font-semibold uppercase">Pago anulado</strong>
+            {pago.motivo_anulacion ? ` — ${pago.motivo_anulacion}` : ' — El comprobante y su enlace público fueron revocados.'}
+          </div>
+        )}
 
         <div className="mt-4 rounded-xl border border-slate-800/80 bg-slate-950/40 p-4">
           <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Locatario</p>
@@ -128,16 +149,16 @@ export default function ModalComprobante({ pago, contrato = null, inquilino, pro
             <dd className="font-medium text-slate-100">{conceptoLegible(pago.concepto)}{esDepositoComprobante ? ` — Contrato #${pago.contrato_id}` : ''}</dd>
           </div>
           {!esDepositoComprobante && (
-          <div className="flex justify-between gap-3">
-            <dt className="text-slate-400">Período cancelado</dt>
-            <dd className="font-medium text-slate-100">{periodoLegible(pago.periodo)}</dd>
-          </div>
+            <div className="flex justify-between gap-3">
+              <dt className="text-slate-400">Período cancelado</dt>
+              <dd className="font-medium text-slate-100">{periodoLegible(pago.periodo)}</dd>
+            </div>
           )}
           {tieneExpensasRecibo && (
             <>
               {canonReferencia !== null && (
                 <div className="flex justify-between gap-3">
-                  <dt className="text-slate-400">Canon mensual</dt>
+                  <dt className="text-slate-400">Canon pactado</dt>
                   <dd className="font-medium tabular-nums text-slate-100">{formatCurrency(canonReferencia)}</dd>
                 </div>
               )}
@@ -147,21 +168,23 @@ export default function ModalComprobante({ pago, contrato = null, inquilino, pro
               </div>
               {canonReferencia !== null && (
                 <div className="flex justify-between gap-3">
-                  <dt className="text-slate-400">Total pactado mensual</dt>
+                  <dt className="text-slate-400">Total pactado</dt>
                   <dd className="font-medium tabular-nums text-slate-100">{formatCurrency(canonReferencia + expensasNumero)}</dd>
                 </div>
               )}
-              <div className="flex justify-between gap-3">
-                <dt className="text-slate-400">Base de este comprobante</dt>
-                <dd className="font-medium tabular-nums text-slate-100">{formatCurrency(baseComprobante)}</dd>
-              </div>
-              {moraComprobante > 0 && (
-                <div className="flex justify-between gap-3">
-                  <dt className="text-slate-400">Mora incluida</dt>
-                  <dd className="font-medium tabular-nums text-amber-300">+{formatCurrency(moraComprobante)}</dd>
-                </div>
-              )}
             </>
+          )}
+          {!esDepositoComprobante && (moraComprobante > 0 || tieneExpensasRecibo) && (
+            <div className="flex justify-between gap-3">
+              <dt className="text-slate-400">Base de este comprobante</dt>
+              <dd className="font-medium tabular-nums text-slate-100">{formatCurrency(baseComprobante)}</dd>
+            </div>
+          )}
+          {moraComprobante > 0 && (
+            <div className="flex justify-between gap-3">
+              <dt className="text-slate-400">Mora incluida</dt>
+              <dd className="font-medium tabular-nums text-amber-300">+{formatCurrency(moraComprobante)}</dd>
+            </div>
           )}
           <div className="flex justify-between gap-3">
             <dt className="text-slate-400">Monto abonado</dt>
@@ -173,22 +196,25 @@ export default function ModalComprobante({ pago, contrato = null, inquilino, pro
           </div>
         </dl>
 
-        {!telefonoNormalizado && (
-          <p className="mt-3 text-sm text-amber-400">Sin teléfono registrado: no se puede compartir por WhatsApp.</p>
+        {!estaAnulado && !telefonoNormalizado && (
+          <p className="mt-3 text-sm text-amber-400">Sin teléfono registrado: podés copiar el enlace público manualmente.</p>
         )}
-        {telefonoNormalizado && !enlaceRecibo && !errorEnlace && (
+        {!estaAnulado && cargandoEnlace && (
           <p className="mt-3 text-sm text-slate-400">Generando el enlace del recibo…</p>
         )}
-        {telefonoNormalizado && errorEnlace && (
-          <p className="mt-3 text-sm text-amber-400">No se pudo generar el enlace del recibo. Intentá de nuevo.</p>
+        {!estaAnulado && errorEnlaceActual && (
+          <p role="alert" className="mt-3 text-sm text-amber-400">No se pudo generar el enlace del recibo. Intentá de nuevo.</p>
+        )}
+        {errorPdf && (
+          <p role="alert" className="mt-3 text-sm text-rose-400">{errorPdf}</p>
         )}
 
         <div className="mt-4 space-y-2">
           <button
             type="button"
             onClick={compartirWhatsApp}
-            disabled={!telefonoNormalizado || !enlaceRecibo}
-            title={!telefonoNormalizado ? 'Sin teléfono registrado' : (!enlaceRecibo ? 'Generando el enlace del recibo…' : 'Enviar por WhatsApp')}
+            disabled={estaAnulado || !telefonoNormalizado || !enlaceActual}
+            title={estaAnulado ? 'Pago anulado' : (!telefonoNormalizado ? 'Sin teléfono registrado' : (!enlaceActual ? 'Generando el enlace del recibo…' : 'Enviar por WhatsApp'))}
             className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <MessageCircle size={16} /> Enviar por WhatsApp
@@ -196,14 +222,15 @@ export default function ModalComprobante({ pago, contrato = null, inquilino, pro
           <button
             type="button"
             onClick={verReciboPdf}
-            title="Ver o descargar el recibo oficial generado por el backend"
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-800/80 bg-slate-900/60 px-4 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80"
+            disabled={estaAnulado}
+            title={estaAnulado ? 'Recibo revocado por anulación' : 'Ver o descargar el recibo oficial generado por el backend'}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-800/80 bg-slate-900/60 px-4 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <FileText size={16} /> Ver / Descargar PDF
           </button>
           <BotonCopiarEnlace
-            textoACopiar={enlaceRecibo ?? ''}
-            deshabilitado={!telefonoNormalizado || !enlaceRecibo}
+            textoACopiar={enlaceActual ?? ''}
+            deshabilitado={estaAnulado || !enlaceActual}
           />
           <button
             type="button"
@@ -214,6 +241,6 @@ export default function ModalComprobante({ pago, contrato = null, inquilino, pro
           </button>
         </div>
       </div>
-    </div>
+    </DialogoNativo>
   );
 }

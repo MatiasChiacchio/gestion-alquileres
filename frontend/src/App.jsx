@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback } from 'react';
 import { BrowserRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import ErrorBoundary from './components/ErrorBoundary.jsx';
 import Layout from './components/Layout';
 import ProtectedRoute from './components/ProtectedRoute';
 import RoleRoute from './components/RoleRoute';
@@ -56,9 +57,10 @@ function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
-        <VigilanteInactividad />
-        <Suspense fallback={<CargadorRuta />}>
-          <Routes>
+        <ErrorBoundary>
+          <VigilanteInactividad />
+          <Suspense fallback={<CargadorRuta />}>
+            <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
@@ -98,8 +100,9 @@ function App() {
               />
             </Route>
             <Route path="*" element={<NotFoundPage />} />
-          </Routes>
-        </Suspense>
+            </Routes>
+          </Suspense>
+        </ErrorBoundary>
       </BrowserRouter>
     </AuthProvider>
   );

@@ -71,9 +71,9 @@ def _opciones_engine(uri: str) -> dict:
 
 class Config:
     SECRET_KEY = _secret
-    
+
     SQLALCHEMY_DATABASE_URI = os.getenv(
-        "DATABASE_URL", 
+        "DATABASE_URL",
         "mysql+pymysql://root:@localhost:3306/gestion_alquileres_db"
     )
     SQLALCHEMY_TRACK_MODIFICATIONS = False
@@ -191,9 +191,34 @@ class Config:
     MP_FERNET_KEY = os.getenv("MP_FERNET_KEY", "")
     BACKEND_URL = os.getenv("BACKEND_URL", "").rstrip("/")
 
-    # Datos bancarios para transferencia como alternativa de pago.
+    # Datos bancarios para transferencia como alternativa de pago (legacy cuenta 1).
     # Opcionales: si están vacíos, el correo indica coordinar con la administración.
     TRANSFER_BANCO = os.getenv("TRANSFER_BANCO", "")
     TRANSFER_CBU = os.getenv("TRANSFER_CBU", "")
     TRANSFER_ALIAS = os.getenv("TRANSFER_ALIAS", "")
     TRANSFER_TITULAR = os.getenv("TRANSFER_TITULAR", "")
+
+    # Gobierno multi-tenant y proxy inverso (Render / Nginx).
+    try:
+        PLATAFORMA_CUENTA_ID = max(int(os.getenv("PLATAFORMA_CUENTA_ID", "1") or 1), 1)
+    except (TypeError, ValueError):
+        PLATAFORMA_CUENTA_ID = 1
+
+    try:
+        _default_hops = "1" if (_is_prod or os.getenv("RENDER")) else "0"
+        TRUST_PROXY_HOPS = max(int(os.getenv("TRUST_PROXY_HOPS", _default_hops) or 0), 0)
+    except (TypeError, ValueError):
+        TRUST_PROXY_HOPS = 1 if (_is_prod or os.getenv("RENDER")) else 0
+
+    try:
+        MP_WEBHOOK_MAX_AGE_SEGUNDOS = max(
+            int(os.getenv("MP_WEBHOOK_MAX_AGE_SEGUNDOS", "300") or 0), 0
+        )
+    except (TypeError, ValueError):
+        MP_WEBHOOK_MAX_AGE_SEGUNDOS = 300
+
+    # Zona horaria de negocio (vencimientos, mora y período corriente).
+    APP_TIMEZONE = (
+        os.getenv("APP_TIMEZONE", "America/Argentina/Buenos_Aires").strip()
+        or "America/Argentina/Buenos_Aires"
+    )

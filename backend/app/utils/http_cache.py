@@ -28,7 +28,7 @@ def json_cacheable(datos, max_age: int = 300):
         separators=(",", ":"),
         default=str,
     )
-    etiqueta = hashlib.md5(cuerpo.encode("utf-8")).hexdigest()
+    etiqueta = hashlib.sha256(cuerpo.encode("utf-8")).hexdigest()
     respuesta = jsonify(datos)
     respuesta.headers["Cache-Control"] = f"private, max-age={int(max_age)}"
     respuesta.headers.add("Vary", "Authorization")

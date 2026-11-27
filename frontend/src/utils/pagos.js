@@ -25,10 +25,28 @@ export const esDeposito = (valor) => {
   return String(concepto ?? 'ALQUILER').toUpperCase() === 'DEPOSITO';
 };
 
-export const fechaHoy = () => new Date().toISOString().slice(0, 10);
+export const esPagoAnulado = (pago) =>
+  String(pago?.estado ?? 'VIGENTE').toUpperCase() === 'ANULADO';
 
-// Período del mes en curso ("YYYY-MM") según la fecha del sistema.
+// Fecha calendario local YYYY-MM-DD (sin conversión UTC para evitar saltos de día a la noche en AR).
+export const fechaLocalISO = (fecha) => {
+  if (fecha === undefined && typeof globalThis.Temporal !== 'undefined') {
+    return globalThis.Temporal.Now.plainDateISO().toString();
+  }
+  const d = fecha instanceof Date ? fecha : new Date();
+  const anio = d.getFullYear();
+  const mes = String(d.getMonth() + 1).padStart(2, '0');
+  const dia = String(d.getDate()).padStart(2, '0');
+  return `${anio}-${mes}-${dia}`;
+};
+
+export const fechaHoy = () => fechaLocalISO();
+
+// Período del mes en curso ("YYYY-MM") según la fecha calendario local.
 export const periodoMesCorriente = () => {
+  if (typeof globalThis.Temporal !== 'undefined') {
+    return globalThis.Temporal.Now.plainDateISO().toPlainYearMonth().toString();
+  }
   const ahora = new Date();
   return `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}`;
 };
@@ -68,9 +86,11 @@ export const claseCampoPago = (hayError) =>
     ? `${CLASE_INPUT_BASE_PAGO} border-red-500 focus:border-red-500 focus:ring-red-500/30`
     : `${CLASE_INPUT_BASE_PAGO} border-slate-800 focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50`;
 
-// YYYY-MM-DD -> DD/MM/YYYY (sin desfase de zona horaria).
+// YYYY-MM-DD (o ISO) -> DD/MM/YYYY (sin desfase de zona horaria).
 export const formatearFecha = (fecha) => {
-  const [anio, mes, dia] = String(fecha ?? '').split('-');
+  if (!fecha) return '-';
+  const base = String(fecha).slice(0, 10);
+  const [anio, mes, dia] = base.split('-');
   if (!anio || !mes || !dia) return String(fecha ?? '-');
   return `${dia}/${mes}/${anio}`;
 };
@@ -110,11 +130,10 @@ export const etiquetaContrato = (contrato, inquilinoPorId = {}, propiedadPorId =
   return `Contrato #${contrato.id} - ${nombre} - ${direccion}`;
 };
 
-// RF05: acumulado por (contrato, período) -> { [pagoId]: { acumulado, canon } }.
-// Los cobros de depósito (DEPOSITO) se excluyen: la garantía nunca
-// integra el saldo del canon mensual. El canon incluye expensas a cargo
-// del inquilino (contrato.expensas_mensuales o propiedad.expensas) para
-// que "Total vs A cuenta" compare contra el total exigible.
+// RF05: acumulado de bases imputadas por (contrato, período) -> { [pagoId]: { acumulado, canon } }.
+// - Excluye pagos ANULADOS y depósitos (DEPOSITO).
+// - Descuenta `interes_mora` del monto total porque la mora punitoria no cancela capital.
+// - Respeta snapshots históricos (`canon_pactado_snapshot` + `expensas_snapshot`) cuando existen.
 export const calcularEstadoPagos = (listaPagos, contratos, propiedades = null) => {
   const resultado = {};
   const acumulados = {};
@@ -122,7 +141,7 @@ export const calcularEstadoPagos = (listaPagos, contratos, propiedades = null) =
   const propiedadPorId = Array.isArray(propiedades)
     ? Object.fromEntries(propiedades.filter(Boolean).map((p) => [p.id, p]))
     : (propiedades && typeof propiedades === 'object' ? propiedades : {});
-  const canonPorContrato = Object.fromEntries(
+  const canonActualPorContrato = Object.fromEntries(
     listaContratos.map((c) => {
       const base = Number(c.monto_mensual) || 0;
       const expDirecta = Number(c.expensas_mensuales);
@@ -133,34 +152,45 @@ export const calcularEstadoPagos = (listaPagos, contratos, propiedades = null) =
         if (Number.isFinite(valor) && valor > 0) expensas = valor;
       }
       return [c.id, base + expensas];
-    })
+    }),
   );
+
+  const canonSnapshotDePago = (pago) => {
+    const snapCanon = Number(pago?.canon_pactado_snapshot);
+    if (pago?.canon_pactado_snapshot != null && Number.isFinite(snapCanon) && snapCanon > 0) {
+      const snapExp = Number(pago?.expensas_snapshot);
+      return snapCanon + (Number.isFinite(snapExp) && snapExp > 0 ? snapExp : 0);
+    }
+    return canonActualPorContrato[pago.contrato_id] || 0;
+  };
+
   [...(Array.isArray(listaPagos) ? listaPagos : [])]
     .filter(Boolean)
     .sort((a, b) => ((a?.id) ?? 0) - ((b?.id) ?? 0))
     .forEach((pago) => {
-      if (!pago || esDeposito(pago)) return;
+      if (!pago || esDeposito(pago) || esPagoAnulado(pago)) return;
       const clave = `${pago.contrato_id}|${pago.periodo}`;
-      const canon = canonPorContrato[pago.contrato_id] || 0;
-      acumulados[clave] = (acumulados[clave] || 0) + (Number(pago.monto) || 0);
+      const montoBruto = Number(pago.monto) || 0;
+      const mora = Number(pago.interes_mora) || 0;
+      const baseImputada = Math.max(0, montoBruto - mora);
+      const canon = canonSnapshotDePago(pago);
+      acumulados[clave] = (acumulados[clave] || 0) + baseImputada;
       resultado[pago.id] = { acumulado: acumulados[clave], canon };
     });
   return resultado;
 };
 
 export const esPeriodoSaldado = (estadoPagoPorId, pagoId) => {
-  const estado = estadoPagoPorId[pagoId];
-  return Boolean(estado && estado.canon > 0 && estado.acumulado >= estado.canon);
+  const estado = (estadoPagoPorId ?? {})[pagoId];
+  return Boolean(estado && estado.canon > 0 && estado.acumulado >= estado.canon - 0.005);
 };
 
 // Desglose canon vs expensas de un cobro pendiente o liquidación.
-// Tolera filas sin los campos nuevos (backend anterior): expensas 0.
 export const desgloseExpensasCobro = (item) => {
   if (!item || esDeposito(item)) return null;
   const canon = Number(item?.monto_canon);
   const expensas = Number(item?.monto_expensas);
-  const tieneDesglose =
-    Number.isFinite(canon) || Number.isFinite(expensas);
+  const tieneDesglose = Number.isFinite(canon) || Number.isFinite(expensas);
   if (!tieneDesglose) return null;
   const canonSeguro = Number.isFinite(canon) ? canon : 0;
   const expensasSeguro = Number.isFinite(expensas) && expensas > 0 ? expensas : 0;
@@ -176,10 +206,7 @@ export const desgloseExpensasCobro = (item) => {
   };
 };
 
-// Dirección de un cobro pendiente con la unidad (piso/dpto/torre) para
-// distinguir departamentos de un mismo domicilio base (ej. "Moreno 1090").
-// Usa `propiedad_direccion` del backend y, solo si faltan, anexa los campos
-// de unidad (normaliza para no duplicar lo ya incluido en la dirección).
+// Dirección de un cobro pendiente con la unidad (piso/dpto/torre).
 export const formatearDireccionCobro = (item) => {
   const base = String(item?.propiedad_direccion ?? '').trim() || 'Propiedad sin dirección';
   const piso = String(item?.propiedad_piso ?? '').trim();
@@ -196,8 +223,7 @@ export const formatearDireccionCobro = (item) => {
   return partes.length > 0 ? `${base} — ${partes.join(', ')}` : base;
 };
 
-// Expensas vigentes de un contrato vía su propiedad (mapa propiedadPorId)
-// o vía los campos calculados del contrato (`expensas_mensuales`).
+// Expensas vigentes de un contrato vía su propiedad o vía `expensas_mensuales`.
 export const expensasDeContrato = (contrato, propiedadPorId = {}) => {
   const directa = Number(contrato?.expensas_mensuales);
   if (Number.isFinite(directa) && directa > 0) return directa;
@@ -205,8 +231,8 @@ export const expensasDeContrato = (contrato, propiedadPorId = {}) => {
   const valor = Number(propiedad?.expensas);
   return Number.isFinite(valor) && valor > 0 ? valor : 0;
 };
+
 // Búsqueda textual por locatario, DNI, dirección, #recibo (y período si se pide).
-// Tolera listas con huecos y registros incompletos: nunca lanza.
 export const filtrarPagosPorTexto = (lista, texto, mapas, conPeriodo = false) => {
   const termino = String(texto ?? '').trim().toLowerCase();
   const listaSegura = Array.isArray(lista) ? lista.filter(Boolean) : [];

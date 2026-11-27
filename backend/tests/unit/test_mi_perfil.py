@@ -139,17 +139,26 @@ def test_cambiar_clave_emite_token_nuevo_y_revoca_el_anterior(app, client):
 
 
 def test_cambiar_clave_rechaza_clave_corta(app, client):
-    """La nueva contraseña respeta el mínimo de 6 caracteres."""
-    _cuenta, usuario = _crear_cuenta_con_usuario(password="clave-perfil-123456")
-
-    respuesta = client.put(
+    """La nueva contraseña exige mínimo 12 chars para ADMIN y 8 para OPERADOR."""
+    _cuenta, admin = _crear_cuenta_con_usuario(password="clave-perfil-123456", rol="ADMIN")
+    respuesta_admin = client.put(
         "/api/auth/mi-perfil/password",
-        headers=_autorizacion(usuario),
-        json={"password_actual": "clave-perfil-123456", "new_password": "123"},
+        headers=_autorizacion(admin),
+        json={"password_actual": "clave-perfil-123456", "new_password": "corta1234"},
     )
+    assert respuesta_admin.status_code == 400
+    assert "12 caracteres" in respuesta_admin.get_json()["error"]
 
-    assert respuesta.status_code == 400
-    assert "6 caracteres" in respuesta.get_json()["error"]
+    _cuenta2, op = _crear_cuenta_con_usuario(
+        username="perfil_op_clave", password="clave-op-123456", rol="OPERADOR"
+    )
+    respuesta_op = client.put(
+        "/api/auth/mi-perfil/password",
+        headers=_autorizacion(op),
+        json={"password_actual": "clave-op-123456", "new_password": "1234567"},
+    )
+    assert respuesta_op.status_code == 400
+    assert "8 caracteres" in respuesta_op.get_json()["error"]
 
 
 def test_cambiar_clave_exige_password_actual(app, client):

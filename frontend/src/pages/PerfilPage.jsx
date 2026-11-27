@@ -99,12 +99,13 @@ export default function PerfilPage() {
     evento.preventDefault();
     setMensajeClave('');
     setErrorClave('');
+    const longitudMinima = isAdmin ? 12 : 8;
     if (!claves.actual) {
       setErrorClave('Ingresá tu contraseña actual.');
       return;
     }
-    if (claves.nueva.length < 6) {
-      setErrorClave('La nueva contraseña debe tener al menos 6 caracteres.');
+    if (claves.nueva.length < longitudMinima) {
+      setErrorClave(`La nueva contraseña debe tener al menos ${longitudMinima} caracteres.`);
       return;
     }
     if (claves.nueva !== claves.repetir) {
@@ -323,7 +324,7 @@ export default function PerfilPage() {
                 value={claves.nueva}
                 onChange={actualizarCampoClave('nueva')}
                 disabled={guardandoClave}
-                minLength={6}
+                minLength={isAdmin ? 12 : 8}
                 className={entradaClase}
               />
             </div>
@@ -338,7 +339,7 @@ export default function PerfilPage() {
                 value={claves.repetir}
                 onChange={actualizarCampoClave('repetir')}
                 disabled={guardandoClave}
-                minLength={6}
+                minLength={isAdmin ? 12 : 8}
                 className={entradaClase}
               />
             </div>

@@ -1,7 +1,6 @@
 """Modelo de dominio Inquilino."""
-from datetime import datetime
-
 from app import db
+from app.utils.fechas import ahora_utc_naive
 
 
 class Inquilino(db.Model):
@@ -25,7 +24,10 @@ class Inquilino(db.Model):
     dni = db.Column(db.String(20), nullable=False)
     telefono = db.Column(db.String(50), nullable=True)
     email = db.Column(db.String(120), nullable=True)
-    fecha_creacion = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    activo = db.Column(db.Boolean, nullable=False, default=True, index=True)
+    archivado_en = db.Column(db.DateTime, nullable=True)
+    actualizado_en = db.Column(db.DateTime, nullable=True, onupdate=ahora_utc_naive)
+    fecha_creacion = db.Column(db.DateTime, nullable=False, default=ahora_utc_naive)
 
     # Relación uno a muchos con contratos.
     contratos = db.relationship("Contrato", back_populates="inquilino", lazy="select")
@@ -46,5 +48,7 @@ class Inquilino(db.Model):
             "dni": self.dni,
             "telefono": self.telefono,
             "email": self.email,
+            "activo": True if self.activo is None else bool(self.activo),
+            "archivado_en": self.archivado_en.isoformat() if self.archivado_en else None,
             "fecha_creacion": self.fecha_creacion.isoformat() if self.fecha_creacion else None,
         }

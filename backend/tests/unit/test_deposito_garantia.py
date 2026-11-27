@@ -201,7 +201,7 @@ def test_devolucion_y_retencion_solo_desde_pagado(db_session):
 
 
 def test_registro_generico_concepto_deposito_y_edicion(db_session):
-    """POST genérico con concepto=DEPOSITO deriva al cobro sin mora."""
+    """POST genérico con concepto=DEPOSITO deriva al cobro sin mora; edición respeta inmutabilidad."""
     contrato = _alta(db_session)
     pago = pago_service.registrar_pago(
         contrato.id, "60000", date(2026, 9, 3), None, "efectivo",
@@ -211,10 +211,14 @@ def test_registro_generico_concepto_deposito_y_edicion(db_session):
     assert pago.dias_retraso == 0
 
     editado = pago_service.actualizar_pago(
-        pago.id, {"monto": "80000"}, cuenta_id=contrato.cuenta_id
+        pago.id, {"medio_pago": "transferencia"}, cuenta_id=contrato.cuenta_id
     )
     assert Decimal(str(editado.interes_mora)) == Decimal("0.00")
-    assert Decimal(str(editado.monto)) == Decimal("80000.00")
+    assert editado.medio_pago == "transferencia"
+    with pytest.raises(ValueError, match="inmutables"):
+        pago_service.actualizar_pago(
+            pago.id, {"monto": "80000", "medio_pago": "transferencia"}, cuenta_id=contrato.cuenta_id
+        )
     with pytest.raises(ValueError, match="período"):
         pago_service.actualizar_pago(
             pago.id, {"periodo": "2026-10"}, cuenta_id=contrato.cuenta_id

@@ -3,22 +3,33 @@
 Delega toda la persistencia a pago_service; prohibido usar
 db/session en esta capa. Serializa con .to_dict().
 """
-from flask import Blueprint, g, jsonify, request, send_file, url_for
+from flask import Blueprint, current_app, g, jsonify, request, send_file, url_for
 
 from app.services import auth_service, email_service, pago_service, pdf_service
 from app.utils.auth import jwt_required, obtener_usuario_autenticado, roles_required
+from app.utils.errores import codigo_http_para_error
+from app.utils.validaciones import leer_paginacion_query
 
 pago_bp = Blueprint("pagos", __name__, url_prefix="/api/pagos")
 
 
 def _codigo_error(exc: ValueError) -> int:
-    """404 si el recurso no existe, 409 ante cobro duplicado, 400 el resto."""
+    """404 si no existe, 409 ante conflicto/inmutabilidad, 400 el resto."""
+    codigo = codigo_http_para_error(exc, default=0)
+    if codigo:
+        return codigo
     texto = str(exc).lower()
-    if "no encontrad" in texto:
-        return 404
-    if "duplicad" in texto:
+    if any(
+        marca in texto
+        for marca in ("anulado", "conciliado", "no activo")
+    ):
         return 409
     return 400
+
+
+def _es_verdadero_query(valor: str | None) -> bool:
+    """Interpreta flags booleanos de query string."""
+    return str(valor or "").strip().lower() in ("1", "true", "si", "sí", "yes")
 
 
 def _cuerpo_json():
@@ -55,13 +66,24 @@ def listar_pagos():
                 return jsonify({"error": "Los parámetros 'mes' (1-12) y 'anio' (2000-2100) están fuera de rango."}), 400
             periodo = f"{anio_entero:04d}-{mes_entero:02d}"
     try:
-        pagos = pago_service.listar_pagos(
+        pag = leer_paginacion_query(request.args)
+        resultado = pago_service.listar_pagos(
             contrato_id=contrato_id,
             periodo=periodo,
             cuenta_id=getattr(g, "cuenta_id", None),
             concepto=request.args.get("concepto") or None,
+            incluir_anulados=_es_verdadero_query(request.args.get("incluir_anulados")),
+            pagina=pag[0] if pag else None,
+            por_pagina=pag[1] if pag else None,
         )
-        return jsonify({"data": [p.to_dict() for p in pagos]}), 200
+        if pag:
+            return jsonify(
+                {
+                    "data": [p.to_dict() for p in resultado["items"]],
+                    "meta": resultado["meta"],
+                }
+            ), 200
+        return jsonify({"data": [p.to_dict() for p in resultado]}), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
 
@@ -112,8 +134,10 @@ def registrar_pago():
             cuenta_id=getattr(g, "cuenta_id", None),
             concepto=datos.get("concepto"),
             clave_idempotencia=clave,
+            usuario_id=getattr(g, "usuario_id", None),
         )
-        return jsonify({"data": pago.to_dict()}), (200 if clave else 201)
+        codigo_http = 200 if getattr(pago, "_es_replay", False) else 201
+        return jsonify({"data": pago.to_dict()}), codigo_http
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
 
@@ -153,14 +177,18 @@ def generar_enlace_recibo(pago_id: int):
             pago_id, cuenta_id=getattr(g, "cuenta_id", None)
         )
         token = auth_service.generar_token_recibo(pago_id)
-        esquema = (
-            (request.headers.get("X-Forwarded-Proto") or request.scheme or "https")
-            .split(",")[0]
-            .strip()
-            or "https"
-        )
         ruta = url_for("pagos.descargar_recibo", pago_id=pago_id)
-        url = f"{esquema}://{request.host}{ruta}?token={token}"
+        backend_url = (current_app.config.get("BACKEND_URL") or "").strip().rstrip("/")
+        if backend_url:
+            url = f"{backend_url}{ruta}?token={token}"
+        else:
+            esquema = (
+                (request.headers.get("X-Forwarded-Proto") or request.scheme or "https")
+                .split(",")[0]
+                .strip()
+                or "https"
+            )
+            url = f"{esquema}://{request.host}{ruta}?token={token}"
         return jsonify({"data": {"token": token, "url": url}}), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
@@ -197,33 +225,37 @@ def descargar_recibo(pago_id: int):
         buffer = pdf_service.generar_recibo_pdf_bytes(
             pago, enmascarar_dni=(usuario is None)
         )
-        return send_file(
+        respuesta = send_file(
             buffer,
             mimetype="application/pdf",
             as_attachment=False,
             download_name=f"Recibo-Pago-{pago.id}.pdf",
             max_age=0,
         )
+        respuesta.headers["Cache-Control"] = "no-store, private"
+        return respuesta
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
 
 
 @pago_bp.route("/<int:pago_id>", methods=["PUT"])
 @jwt_required
+@roles_required("ADMIN")
 def actualizar_pago(pago_id: int):
-    """Actualiza monto, fecha_pago, periodo y medio_pago de un pago de la cuenta.
+    """Actualiza solo `medio_pago` de un pago vigente manual (solo ADMIN).
 
-    Acepta además "incluir_mora" opcional (default True): en False bonifica
-    el interés punitorio al recalcular, conservando los días de atraso.
-    El concepto es inmutable; en cobros de depósito el período tampoco
-    se puede cambiar y jamás se calcula mora.
+    Monto, fecha, período y mora son inmutables por integridad contable;
+    intentar cambiarlos responde 409.
     """
     datos = _cuerpo_json()
     if datos is None:
         return jsonify({"error": "Cuerpo JSON inválido o ausente."}), 400
     try:
         pago = pago_service.actualizar_pago(
-            pago_id, datos, cuenta_id=getattr(g, "cuenta_id", None)
+            pago_id,
+            datos,
+            cuenta_id=getattr(g, "cuenta_id", None),
+            usuario_id=getattr(g, "usuario_id", None),
         )
         return jsonify({"data": pago.to_dict()}), 200
     except ValueError as exc:
@@ -231,12 +263,29 @@ def actualizar_pago(pago_id: int):
 
 
 @pago_bp.route("/<int:pago_id>", methods=["DELETE"])
+@pago_bp.route("/<int:pago_id>/anular", methods=["POST"])
 @jwt_required
 @roles_required("ADMIN")
 def eliminar_pago(pago_id: int):
-    """Anula un pago de la cuenta eliminándolo por id."""
+    """Anula lógicamente un pago de la cuenta (conserva trazabilidad y revoca recibo)."""
+    datos = _cuerpo_json() or {}
+    motivo = datos.get("motivo") if "motivo" in datos else datos.get("motivo_anulacion")
     try:
-        pago_service.eliminar_pago(pago_id, cuenta_id=getattr(g, "cuenta_id", None))
-        return jsonify({"data": {"id": pago_id, "eliminado": True}}), 200
+        pago = pago_service.eliminar_pago(
+            pago_id,
+            cuenta_id=getattr(g, "cuenta_id", None),
+            motivo=motivo,
+            usuario_id=getattr(g, "usuario_id", None),
+        )
+        return jsonify(
+            {
+                "data": {
+                    "id": pago_id,
+                    "eliminado": True,
+                    "anulado": True,
+                    "pago": pago.to_dict(),
+                }
+            }
+        ), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)

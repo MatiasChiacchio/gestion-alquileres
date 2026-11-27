@@ -1,8 +1,15 @@
 import api from './client';
 
 // Trae la lista de contratos desde Flask
-export const getContratos = async () => {
-  const response = await api.get('/contratos/');
+export const getContratos = async (filtros = {}, opciones = {}) => {
+  const params = {};
+  if (filtros.estado) params.estado = filtros.estado;
+  if (filtros.propiedad_id) params.propiedad_id = filtros.propiedad_id;
+  if (filtros.inquilino_id) params.inquilino_id = filtros.inquilino_id;
+  const response = await api.get('/contratos/', {
+    params,
+    ...(opciones.signal ? { signal: opciones.signal } : {}),
+  });
   return response.data.data;
 };
 
@@ -21,11 +28,16 @@ export const cambiarEstadoContrato = async (id, nuevoEstado, extras = {}) => {
 
 // Saldo del período (RF05): canon, acumulado, restante y estado parcial/completo.
 // Con fecha 'YYYY-MM-DD' liquida la mora a ese día (?fecha=); sin fecha usa
-// el día corriente. Incluye el desglose sobre saldo insoluto (monto_original,
-// total_pagado, saldo_capital_pendiente, dias_retraso, mora_calculada, total_a_pagar).
-export const getEstadoSaldo = async (contratoId, periodo, fecha) => {
+// el día corriente.
+export const getEstadoSaldo = async (contratoId, periodo, fecha, opciones = {}) => {
   const params = fecha ? { fecha } : {};
-  const response = await api.get(`/contratos/${contratoId}/periodo/${encodeURIComponent(periodo)}/estado-saldo`, { params });
+  const response = await api.get(
+    `/contratos/${contratoId}/periodo/${encodeURIComponent(periodo)}/estado-saldo`,
+    {
+      params,
+      ...(opciones.signal ? { signal: opciones.signal } : {}),
+    },
+  );
   return response.data.data;
 };
 
@@ -42,32 +54,35 @@ export const procesarVencimientosContratos = async () => {
 };
 
 // Depósito en garantía: estado (monto, cobrado, saldo), cobro sin mora
-// (emite comprobante por el canal habitual de recibos) y cierre
-// terminal DEVUELTO | RETENIDO (solo desde PAGADO).
-export const getDeposito = async (id) => {
-  const response = await api.get(`/contratos/${id}/deposito`);
+// y cierre terminal DEVUELTO | RETENIDO | LIQUIDADO_PARCIAL.
+export const getDeposito = async (id, opciones = {}) => {
+  const response = await api.get(`/contratos/${id}/deposito`, {
+    ...(opciones.signal ? { signal: opciones.signal } : {}),
+  });
   return response.data.data;
 };
 
-export const actualizarDeposito = async (id, depositoEstado) => {
-  const response = await api.put(`/contratos/${id}/deposito`, { deposito_estado: depositoEstado });
+export const actualizarDeposito = async (id, depositoOpciones) => {
+  const payload =
+    typeof depositoOpciones === 'string'
+      ? { deposito_estado: depositoOpciones }
+      : { ...(depositoOpciones ?? {}) };
+  const response = await api.put(`/contratos/${id}/deposito`, payload);
   return response.data.data;
 };
 
-// Depósitos en custodia de contratos no activos pendientes de
-// liquidación (Dashboard: badge, tarjeta de alertas y total en custodia).
-export const getDepositosPendientes = async () => {
-  const response = await api.get('/contratos/depositos-pendientes');
+// Depósitos en custodia de contratos no activos pendientes de liquidación.
+export const getDepositosPendientes = async (opciones = {}) => {
+  const response = await api.get('/contratos/depositos-pendientes', {
+    ...(opciones.signal ? { signal: opciones.signal } : {}),
+  });
   return response.data.data;
 };
 
-// Adjunto digitalizado: subida multipart y descarga autenticada por blob
-// (el JWT viaja en el header, así que la pestaña nueva se abre desde un
-// object URL en lugar de la URL cruda del endpoint).
+// Adjunto digitalizado: subida multipart y descarga autenticada por blob.
 export const subirAdjuntoContrato = async (id, file) => {
   const form = new FormData();
   form.append('archivo', file);
-  // Sin boundary manual: axios lo retira y fetch lo fija con el boundary.
   const response = await api.post(`/contratos/${id}/adjunto`, form, {
     headers: { 'Content-Type': 'multipart/form-data' },
   });
@@ -86,18 +101,26 @@ export const deleteContrato = async (id) => {
 };
 
 // Ajuste trimestral por IPC del canon locativo (solo el alquiler, sin expensas).
-// Simula el nuevo canon (200 con aviso de espera si faltan índices oficiales).
-export const simularAjuste = async (id, fecha) => {
+export const simularAjuste = async (id, fecha, opciones = {}) => {
   const params = fecha ? { fecha } : {};
-  const response = await api.get(`/contratos/${id}/simular-ajuste`, { params });
+  const response = await api.get(`/contratos/${id}/simular-ajuste`, {
+    params,
+    ...(opciones.signal ? { signal: opciones.signal } : {}),
+  });
   return response.data.data;
 };
 
-// Aplica la actualización confirmada (422 si el trimestre no está cumplido
-// o faltan índices oficiales). Con nuevoMonto verifica la coincidencia.
 export const aplicarAjuste = async (id, nuevoMonto) => {
   const response = await api.post(`/contratos/${id}/aplicar-ajuste`, {
     ...(nuevoMonto !== undefined && nuevoMonto !== null ? { nuevo_monto: nuevoMonto } : {}),
+  });
+  return response.data.data;
+};
+
+// Historial cronológico de ajustes IPC aplicados al contrato.
+export const getAjustesContrato = async (id, opciones = {}) => {
+  const response = await api.get(`/contratos/${id}/ajustes`, {
+    ...(opciones.signal ? { signal: opciones.signal } : {}),
   });
   return response.data.data;
 };

@@ -1,7 +1,6 @@
 """Modelo de dominio ConfiguracionMercadoPago (credenciales OAuth por tenant)."""
-from datetime import datetime
-
 from app import db
+from app.utils.fechas import ahora_utc_naive
 
 
 class ConfiguracionMercadoPago(db.Model):
@@ -25,9 +24,9 @@ class ConfiguracionMercadoPago(db.Model):
     public_key = db.Column(db.String(128), nullable=True)
     expira_en = db.Column(db.DateTime, nullable=True)
     activa = db.Column(db.Boolean, nullable=False, default=True)
-    fecha_creacion = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    fecha_creacion = db.Column(db.DateTime, nullable=False, default=ahora_utc_naive)
     fecha_actualizacion = db.Column(
-        db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow
+        db.DateTime, nullable=False, default=ahora_utc_naive, onupdate=ahora_utc_naive
     )
 
     # Tenant propietario: aislamiento estricto por cuenta.

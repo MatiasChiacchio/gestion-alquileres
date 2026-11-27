@@ -6,11 +6,14 @@ commit() y rollback().
 """
 import re
 
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 
 from app import db
 from app.models.contrato import Contrato
 from app.models.inquilino import Inquilino
+from app.utils.fechas import ahora_utc_naive
+from app.utils.validaciones import exigir_cuenta_existente, resolver_cuenta_creacion
 
 _PATRON_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -89,41 +92,31 @@ def _exigir_dni_unico(dni: str, excluir_id: int | None = None, cuenta_id: int | 
         raise ValueError(f"Ya existe un inquilino con DNI {dni}.")
 
 
-def _resolver_cuenta_creacion(cuenta_id) -> int:
-    """Cuenta para altas: explícita o g.cuenta_id (fail-closed sin fallback)."""
-    if cuenta_id is not None:
-        try:
-            return int(cuenta_id)
-        except (TypeError, ValueError):
-            raise ValueError("La cuenta es inválida.")
-    try:
-        from flask import g, has_app_context
-
-        if has_app_context():
-            valor = getattr(g, "cuenta_id", None)
-            if valor is not None:
-                return int(valor)
-    except (TypeError, ValueError, RuntimeError):
-        pass
-    raise ValueError("Cuenta de sesión no resuelta.")
+_resolver_cuenta_creacion = resolver_cuenta_creacion
+_exigir_cuenta_existente = exigir_cuenta_existente
 
 
-def _exigir_cuenta_existente(cuenta_id: int) -> None:
-    """Lanza ValueError si la cuenta propietaria no existe."""
-    from app.models.cuenta import Cuenta
-
-    if db.session.get(Cuenta, int(cuenta_id)) is None:
-        raise ValueError(f"Cuenta con id {cuenta_id} no encontrada.")
-
-
-def listar_inquilinos(cuenta_id: int | None = None) -> list[Inquilino]:
-    """Lista inquilinos ordenados por id, filtrados por cuenta si se indica."""
+def listar_inquilinos(
+    cuenta_id: int | None = None,
+    incluir_inactivos: bool = False,
+    pagina: int | None = None,
+    por_pagina: int | None = None,
+):
+    """Lista inquilinos de la cuenta ordenados por id descendente."""
     if cuenta_id is None:
         raise ValueError("Cuenta de sesión no resuelta.")
-    consulta = Inquilino.query
-    if cuenta_id is not None:
-        consulta = consulta.filter_by(cuenta_id=int(cuenta_id))
-    return consulta.order_by(Inquilino.id.desc()).all()
+    consulta = Inquilino.query.filter_by(cuenta_id=int(cuenta_id))
+    if not incluir_inactivos:
+        consulta = consulta.filter(
+            or_(Inquilino.activo.is_(True), Inquilino.activo.is_(None))
+        )
+    consulta = consulta.order_by(Inquilino.id.desc())
+    if pagina is not None or por_pagina is not None:
+        from app.utils.validaciones import paginar_consulta
+
+        items, meta = paginar_consulta(consulta, int(pagina or 1), int(por_pagina or 50))
+        return {"items": items, "meta": meta}
+    return consulta.all()
 
 
 def obtener_inquilino_por_id(inquilino_id: int, cuenta_id: int | None = None) -> Inquilino:
@@ -234,7 +227,7 @@ def eliminar_inquilino(inquilino_id: int, cuenta_id: int | None = None) -> dict:
         ids = ", ".join(f"#{contrato.id}" for contrato in con_pagos)
         raise ValueError(
             f"No se puede eliminar: el inquilino tiene contratos con pagos "
-            f"registrados ({ids}). Solo pueden eliminarse contratos sin pagos."
+            f"registrados ({ids}). Solo pueden eliminarse contratos sin pagos; podés archivarlo en su lugar."
         )
     adjuntos_huerfanos = [
         contrato.archivo_adjunto for contrato in contratos
@@ -243,7 +236,13 @@ def eliminar_inquilino(inquilino_id: int, cuenta_id: int | None = None) -> dict:
     propiedades_tocadas = {(contrato.propiedad_id, getattr(contrato, "cuenta_id", cuenta_filtro)) for contrato in contratos}
     eliminados = [contrato.id for contrato in contratos]
     try:
+        from app.models.enlace_cobro_mercadopago import EnlaceCobroMercadoPago
+
         with db.session.begin_nested():
+            if eliminados:
+                EnlaceCobroMercadoPago.query.filter(
+                    EnlaceCobroMercadoPago.contrato_id.in_(eliminados)
+                ).delete(synchronize_session=False)
             for contrato in contratos:
                 db.session.delete(contrato)
             db.session.flush()
@@ -255,7 +254,7 @@ def eliminar_inquilino(inquilino_id: int, cuenta_id: int | None = None) -> dict:
                     consulta_otro = consulta_otro.filter_by(cuenta_id=int(cuenta_contrato))
                 if consulta_otro.first() is None:
                     propiedad = db.session.get(Propiedad, propiedad_id)
-                    if propiedad is not None and propiedad.estado != "disponible":
+                    if propiedad is not None and propiedad.estado == "alquilada":
                         propiedad.estado = "disponible"
             db.session.delete(inquilino)
             db.session.flush()
@@ -275,3 +274,98 @@ def eliminar_inquilino(inquilino_id: int, cuenta_id: int | None = None) -> dict:
             except Exception:
                 pass
     return {"eliminado": True, "contratos_eliminados": eliminados}
+
+
+def archivar_inquilino(
+    inquilino_id: int,
+    cuenta_id: int | None = None,
+    usuario_id: int | None = None,
+) -> Inquilino:
+    """Baja lógica de inquilino: bloquea si tiene contrato activo; admite historial."""
+    inquilino = obtener_inquilino_por_id(inquilino_id, cuenta_id=cuenta_id)
+    if inquilino.activo is False:
+        raise ValueError("El inquilino ya se encuentra archivado.")
+    activo = Contrato.query.filter_by(
+        inquilino_id=inquilino.id,
+        cuenta_id=inquilino.cuenta_id,
+        estado="activo",
+    ).first()
+    if activo is not None:
+        raise ValueError(
+            "No se puede archivar: el inquilino tiene un contrato activo."
+        )
+    inquilino.activo = False
+    inquilino.archivado_en = ahora_utc_naive()
+    try:
+        from app.services import auditoria_service
+
+        auditoria_service.registrar_evento(
+            cuenta_id=int(inquilino.cuenta_id),
+            entidad="inquilino",
+            entidad_id=inquilino.id,
+            accion="ARCHIVAR",
+            usuario_id=usuario_id,
+            detalle={"nombre": f"{inquilino.nombre} {inquilino.apellido}", "dni": inquilino.dni},
+            confirmar=False,
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+    return inquilino
+
+
+def reactivar_inquilino(
+    inquilino_id: int,
+    cuenta_id: int | None = None,
+    usuario_id: int | None = None,
+) -> Inquilino:
+    """Reactiva un inquilino previamente archivado."""
+    inquilino = obtener_inquilino_por_id(inquilino_id, cuenta_id=cuenta_id)
+    if inquilino.activo is not False:
+        return inquilino
+    inquilino.activo = True
+    inquilino.archivado_en = None
+    try:
+        from app.services import auditoria_service
+
+        auditoria_service.registrar_evento(
+            cuenta_id=int(inquilino.cuenta_id),
+            entidad="inquilino",
+            entidad_id=inquilino.id,
+            accion="REACTIVAR",
+            usuario_id=usuario_id,
+            detalle={"nombre": f"{inquilino.nombre} {inquilino.apellido}", "dni": inquilino.dni},
+            confirmar=False,
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+    return inquilino
+
+
+def asegurar_esquema_inquilinos() -> None:
+    """Migración defensiva: agrega columnas de archivado lógico si faltan."""
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(db.engine)
+    if "inquilinos" not in inspector.get_table_names():
+        return
+    existentes = [c["name"] for c in inspector.get_columns("inquilinos")]
+    es_sqlite = db.engine.dialect.name == "sqlite"
+    agregados = {
+        "activo": "ADD COLUMN activo BOOLEAN DEFAULT 1"
+        if es_sqlite
+        else "ADD COLUMN activo TINYINT(1) NOT NULL DEFAULT 1",
+        "archivado_en": "ADD COLUMN archivado_en DATETIME"
+        if es_sqlite
+        else "ADD COLUMN archivado_en DATETIME NULL",
+        "actualizado_en": "ADD COLUMN actualizado_en DATETIME"
+        if es_sqlite
+        else "ADD COLUMN actualizado_en DATETIME NULL",
+    }
+    for columna, clausula in agregados.items():
+        if columna not in existentes:
+            db.session.execute(text(f"ALTER TABLE inquilinos {clausula}"))
+    db.session.commit()

@@ -1,14 +1,18 @@
-import { useEffect, useMemo, useState } from 'react';
-import { TriangleExclamationPoint, Check, SquarePen, MapPin, Search, Trash, Wrench, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Archive, ArchiveRestore, SquarePen, Search, Trash, Wrench, X } from 'lucide-react';
 import {
+  archivarPropiedad,
   createPropiedad,
   deletePropiedad,
   getPropiedades,
+  reactivarPropiedad,
   updateExpensasPropiedad,
   updatePropiedad,
 } from '../api/propiedadService';
 import { getPropietarios } from '../api/propietarioService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
+import FormularioPropiedad from '../components/propiedades/FormularioPropiedad.jsx';
+import ModalEditarPropiedad from '../components/propiedades/ModalEditarPropiedad.jsx';
 import BadgeEstado from '../components/ui/BadgeEstado.jsx';
 import ActionMenu from '../components/ui/ActionMenu.jsx';
 import SkeletonTabla from '../components/ui/SkeletonTabla.jsx';
@@ -37,7 +41,6 @@ import {
 
 const valoresIniciales = { provincia: '', localidad: '', direccion: '', tipo: '', precio_base: '', propietario_id: '', ...valoresDeptoVacios };
 const ESTADOS = ['disponible', 'alquilada', 'mantenimiento'];
-
 const filtrarPrecioPositivo = filtrarMontoPropiedad;
 
 const validarPropiedad = (datos) => {
@@ -55,17 +58,15 @@ const validarPropiedad = (datos) => {
   else if (Number.isNaN(Number(precio)) || Number(precio) <= 0) {
     fallos.precio_base = 'El precio base debe ser mayor a 0.';
   }
-  // Datos de unidad: obligatorios solo si es departamento.
   if (esDepartamento(datos.tipo)) {
     if (!String(datos.piso ?? '').trim()) fallos.piso = 'El piso es obligatorio para departamentos.';
     else if (String(datos.piso).trim().length > LONGITUD_MAX_PISO) fallos.piso = `El piso no puede superar ${LONGITUD_MAX_PISO} caracteres.`;
     if (!String(datos.numero_depto ?? '').trim()) fallos.numero_depto = 'El departamento/unidad es obligatorio.';
     else if (String(datos.numero_depto).trim().length > LONGITUD_MAX_NUMERO_DEPTO) fallos.numero_depto = `El departamento no puede superar ${LONGITUD_MAX_NUMERO_DEPTO} caracteres.`;
     if (String(datos.torre ?? '').trim().length > LONGITUD_MAX_TORRE) fallos.torre = `La torre no puede superar ${LONGITUD_MAX_TORRE} caracteres.`;
-    const errorExpensas = errorMontoExpensas(datos.expensas);
-    if (errorExpensas) fallos.expensas = errorExpensas;
+    const errExpensas = errorMontoExpensas(datos.expensas);
+    if (errExpensas) fallos.expensas = errExpensas;
   }
-  // Motivo del mantenimiento: texto opcional, acotado a la columna.
   const motivo = String(datos.motivo_mantenimiento ?? '').trim();
   if (motivo.length > LONGITUD_MAX_MOTIVO_MANTENIMIENTO) {
     fallos.motivo_mantenimiento = `El motivo no puede superar ${LONGITUD_MAX_MOTIVO_MANTENIMIENTO} caracteres.`;
@@ -73,48 +74,74 @@ const validarPropiedad = (datos) => {
   return fallos;
 };
 
-const CLASE_INPUT_BASE_PROPIEDAD =
-  'mt-1 block w-full rounded-xl border bg-slate-950/60 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50';
-const claseCampoPropiedad = (hayError) =>
-  hayError
-    ? `${CLASE_INPUT_BASE_PROPIEDAD} border-red-500 focus:border-red-500 focus:ring-red-500/30`
-    : `${CLASE_INPUT_BASE_PROPIEDAD} border-slate-800 focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50`;
-
 export default function PropiedadesPage() {
   const { isAdmin } = useAuth();
   const [propiedades, setPropiedades] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
   const [alerta, setAlerta] = useState(null);
+  const [mostrarArchivados, setMostrarArchivados] = useState(false);
+  const [recargaTick, setRecargaTick] = useState(0);
+
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
   const [formulario, setFormulario] = useState(valoresIniciales);
   const [guardando, setGuardando] = useState(false);
   const [errorFormulario, setErrorFormulario] = useState(null);
   const [errores, setErrores] = useState({});
 
-  // Estado para edición en modal
   const [propiedadEnEdicion, setPropiedadEnEdicion] = useState(null);
   const [formEdicion, setFormEdicion] = useState({ provincia: '', localidad: '', direccion: '', tipo: '', precio_base: '', estado: 'disponible', propietario_id: '', motivo_mantenimiento: '', ...valoresDeptoVacios });
   const [guardandoEdicion, setGuardandoEdicion] = useState(false);
   const [errorEdicion, setErrorEdicion] = useState(null);
   const [erroresEdicion, setErroresEdicion] = useState({});
-  // Guardado rápido de expensas por el endpoint dedicado (feedback inline).
   const [guardandoExpensas, setGuardandoExpensas] = useState(false);
   const [feedbackExpensas, setFeedbackExpensas] = useState(null);
   const [eliminandoId, setEliminandoId] = useState(null);
   const [propiedadAEliminar, setPropiedadAEliminar] = useState(null);
+  const [propiedadAArchivar, setPropiedadAArchivar] = useState(null);
   const [descartePendiente, setDescartePendiente] = useState(null);
   const [confirmarGuardadoEdicion, setConfirmarGuardadoEdicion] = useState(false);
   const [filtroTexto, setFiltroTexto] = useState('');
   const [filtroTipo, setFiltroTipo] = useState('todos');
   const [filtroEstado, setFiltroEstado] = useState('todos');
-  // El texto se difiere para no re-filtrar en cada pulsación.
   const filtroTextoDiferido = useDebounce(filtroTexto, 250);
   const [propietarios, setPropietarios] = useState([]);
+
+  const solicitarRecarga = useCallback(() => {
+    setCargando(true);
+    setRecargaTick((t) => t + 1);
+  }, []);
+
+  useEffect(() => {
+    const controlador = new AbortController();
+    Promise.all([
+      getPropiedades(
+        mostrarArchivados ? { incluir_inactivos: true } : {},
+        { signal: controlador.signal },
+      ),
+      getPropietarios({}, { signal: controlador.signal }).catch(() => []),
+    ])
+      .then(([datos, datosPropietarios]) => {
+        setPropiedades(Array.isArray(datos) ? datos : []);
+        setPropietarios(Array.isArray(datosPropietarios) ? datosPropietarios : []);
+        setError(null);
+      })
+      .catch((err) => {
+        if (err?.code === 'ERR_CANCELED') return;
+        console.error('Error al traer propiedades:', err);
+        setError('No se pudieron cargar las propiedades. Verificá tu conexión e intentá nuevamente.');
+      })
+      .finally(() => {
+        setCargando(false);
+      });
+    return () => controlador.abort();
+  }, [mostrarArchivados, recargaTick]);
+
   const propietarioPorId = useMemo(
     () => Object.fromEntries((propietarios ?? []).filter(Boolean).map((p) => [p.id, p])),
     [propietarios],
   );
+
   const nombrePropietario = (propiedad) => {
     if (!propiedad) return null;
     if (propiedad.propietario_nombre) return propiedad.propietario_nombre;
@@ -141,7 +168,6 @@ export default function PropiedadesPage() {
   }, [propiedades, filtroTextoDiferido, filtroTipo, filtroEstado]);
 
   const paginacion = usePaginacion(propiedadesFiltradas, { porPagina: 10 });
-
   const filtrosActivos = filtroTexto.trim() !== '' || filtroTipo !== 'todos' || filtroEstado !== 'todos';
 
   const limpiarFiltros = () => {
@@ -151,9 +177,8 @@ export default function PropiedadesPage() {
     paginacion.resetear();
   };
 
-  // Estado operativo del inmueble: alquilada (verde pulsante, en curso),
-  // disponible (azul suave) y mantenimiento (ámbar tenue + motivo vigente).
   const insigniaEstadoPropiedad = (propiedad) => {
+    if (propiedad?.activo === false) return <BadgeEstado tono="gris" texto="Archivado" />;
     const estado = propiedad?.estado;
     const motivo = String(propiedad?.motivo_mantenimiento ?? '').trim();
     if (estado === 'alquilada') return <BadgeEstado tono="verde" texto="alquilada" pulsante />;
@@ -179,6 +204,7 @@ export default function PropiedadesPage() {
   };
 
   const botonesAccion = (propiedad) => {
+    const archivada = propiedad.activo === false;
     const deshabilitado = eliminandoId === propiedad.id;
     return (
       <ActionMenu
@@ -188,13 +214,21 @@ export default function PropiedadesPage() {
             label: 'Editar',
             icon: <SquarePen size={16} />,
             onClick: () => abrirEdicion(propiedad),
+            hidden: archivada,
+          },
+          {
+            label: archivada ? 'Reactivar' : 'Archivar',
+            icon: archivada ? <ArchiveRestore size={16} /> : <Archive size={16} />,
+            onClick: () => setPropiedadAArchivar(propiedad),
+            hidden: !isAdmin,
+            disabled: deshabilitado,
           },
           {
             label: 'Eliminar',
             icon: <Trash size={16} />,
-            onClick: () => solicitarEliminar(propiedad),
+            onClick: () => setPropiedadAEliminar(propiedad),
             variant: 'danger',
-            hidden: !isAdmin,
+            hidden: !isAdmin || archivada,
             disabled: deshabilitado,
           },
         ]}
@@ -202,43 +236,17 @@ export default function PropiedadesPage() {
     );
   };
 
-  const cargarPropiedades = async () => {
-    try {
-      setCargando(true);
-      setError(null);
-      const [datos, datosPropietarios] = await Promise.all([
-        getPropiedades(),
-        getPropietarios().catch(() => []),
-      ]);
-      setPropiedades(Array.isArray(datos) ? datos : []);
-      setPropietarios(Array.isArray(datosPropietarios) ? datosPropietarios : []);
-    } catch (err) {
-      console.error('Error al traer propiedades:', err);
-      setError('No se pudieron cargar las propiedades. Verificá que el backend esté corriendo en http://127.0.0.1:5000.');
-    } finally {
-      setCargando(false);
-    }
-  };
-
-  useEffect(() => {
-    // Carga inicial al montar la vista (patrón fetch-on-mount de la pantalla).
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    cargarPropiedades();
-  }, []);
-
   const actualizarCampo = (campo) => (evento) => {
     let valor = evento.target.value;
     if (campo === 'precio_base' || campo === 'expensas') valor = filtrarPrecioPositivo(valor);
     setFormulario((previo) => {
       const siguiente = { ...previo, [campo]: valor };
-      // Al salir de departamento se ocultan y limpian los datos de unidad.
       if (campo === 'tipo' && !esDepartamento(valor)) {
         Object.assign(siguiente, valoresDeptoVacios);
       }
       return siguiente;
     });
     setErrores((previo) => {
-      // Validación en tiempo real del monto de expensas.
       if (campo === 'expensas') {
         const mensaje = errorMontoExpensas(valor);
         const copia = { ...previo };
@@ -258,20 +266,16 @@ export default function PropiedadesPage() {
     if (campo === 'precio_base' || campo === 'expensas') valor = filtrarPrecioPositivo(valor);
     setFormEdicion((previo) => {
       const siguiente = { ...previo, [campo]: valor };
-      // Al salir de departamento se ocultan y limpian los datos de unidad.
       if (campo === 'tipo' && !esDepartamento(valor)) {
         Object.assign(siguiente, valoresDeptoVacios);
       }
-      // Fuera de mantenimiento el motivo deja de ser vigente (regla backend).
       if (campo === 'estado' && valor !== 'mantenimiento') {
         siguiente.motivo_mantenimiento = '';
       }
       return siguiente;
     });
-    // El feedback del guardado rápido de expensas ya no aplica al editar.
     if (campo === 'expensas') setFeedbackExpensas(null);
     setErroresEdicion((previo) => {
-      // Validación en tiempo real del monto de expensas.
       if (campo === 'expensas') {
         const mensaje = errorMontoExpensas(valor);
         const copia = { ...previo };
@@ -331,6 +335,7 @@ export default function PropiedadesPage() {
   };
 
   const solicitarCerrarEdicion = () => {
+    if (guardandoEdicion) return;
     if (!hayCambiosEdicion) cerrarEdicion();
     else setDescartePendiente('editar');
   };
@@ -344,7 +349,6 @@ export default function PropiedadesPage() {
   const manejarEnvio = async (evento) => {
     evento.preventDefault();
     setErrorFormulario(null);
-
     const fallos = validarPropiedad(formulario);
     setErrores(fallos);
     if (Object.keys(fallos).length > 0) return;
@@ -359,14 +363,13 @@ export default function PropiedadesPage() {
         tipo: formulario.tipo,
         precio_base: formulario.precio_base,
         propietario_id: String(formulario.propietario_id ?? '').trim() === '' ? null : Number(formulario.propietario_id),
-        // Solo se envían datos de unidad si es departamento.
         piso: esDepto ? String(formulario.piso ?? '').trim() : null,
         numero_depto: esDepto ? String(formulario.numero_depto ?? '').trim() : null,
         torre: esDepto && String(formulario.torre ?? '').trim() ? String(formulario.torre).trim() : null,
         expensas: esDepto && String(formulario.expensas ?? '').trim() ? String(formulario.expensas).trim() : null,
       });
       cerrarFormulario();
-      await cargarPropiedades();
+      solicitarRecarga();
     } catch (err) {
       console.error('Error al crear propiedad:', err);
       const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
@@ -411,14 +414,12 @@ export default function PropiedadesPage() {
   const manejarEnvioEdicion = (evento) => {
     evento.preventDefault();
     setErrorEdicion(null);
-
     const fallos = validarPropiedad(formEdicion);
     if (formEdicion.estado && !ESTADOS.includes(formEdicion.estado)) {
       fallos.estado = 'Seleccioná un estado válido.';
     }
     setErroresEdicion(fallos);
     if (Object.keys(fallos).length > 0) return;
-
     setConfirmarGuardadoEdicion(true);
   };
 
@@ -436,19 +437,17 @@ export default function PropiedadesPage() {
         precio_base: formEdicion.precio_base,
         estado: formEdicion.estado,
         propietario_id: String(formEdicion.propietario_id ?? '').trim() === '' ? null : Number(formEdicion.propietario_id),
-        // Al salir de departamento se envían nulls para limpiar la unidad.
         piso: esDepto ? String(formEdicion.piso ?? '').trim() || null : null,
         numero_depto: esDepto ? String(formEdicion.numero_depto ?? '').trim() || null : null,
         torre: esDepto && String(formEdicion.torre ?? '').trim() ? String(formEdicion.torre).trim() : null,
         expensas: esDepto && String(formEdicion.expensas ?? '').trim() ? String(formEdicion.expensas).trim() : null,
-        // Solo vigente en mantenimiento; el backend también limpia fuera de él.
         motivo_mantenimiento:
           formEdicion.estado === 'mantenimiento'
             ? String(formEdicion.motivo_mantenimiento ?? '').trim() || null
             : null,
       });
       cerrarEdicion();
-      await cargarPropiedades();
+      solicitarRecarga();
     } catch (err) {
       console.error('Error al actualizar propiedad:', err);
       const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
@@ -459,8 +458,6 @@ export default function PropiedadesPage() {
     }
   };
 
-  // Guardado rápido de expensas con el endpoint dedicado: permite ajustar el
-  // monto habitual sin esperar al guardado completo del formulario.
   const guardarExpensasRapido = async () => {
     if (!propiedadEnEdicion || guardandoExpensas) return;
     const mensaje = errorMontoExpensas(formEdicion.expensas);
@@ -479,10 +476,9 @@ export default function PropiedadesPage() {
       setFormEdicion((previa) => ({ ...previa, expensas: actualizada.expensas ?? '' }));
       setFeedbackExpensas({
         tipo: 'ok',
-        mensaje:
-          'Expensas actualizadas. Los cobros pendientes toman el nuevo valor; los pagos ya registrados no se modifican.',
+        mensaje: 'Expensas actualizadas. Los cobros pendientes toman el nuevo valor; los pagos ya registrados no se modifican.',
       });
-      await cargarPropiedades();
+      solicitarRecarga();
     } catch (err) {
       console.error('Error al actualizar expensas:', err);
       const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
@@ -495,17 +491,13 @@ export default function PropiedadesPage() {
     }
   };
 
-  const solicitarEliminar = (propiedad) => {
-    setPropiedadAEliminar(propiedad);
-  };
-
   const confirmarEliminar = async () => {
     if (!propiedadAEliminar) return;
     try {
       setEliminandoId(propiedadAEliminar.id);
       await deletePropiedad(propiedadAEliminar.id);
       setPropiedadAEliminar(null);
-      await cargarPropiedades();
+      solicitarRecarga();
     } catch (err) {
       console.error('Error al eliminar propiedad:', err);
       const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
@@ -513,6 +505,31 @@ export default function PropiedadesPage() {
       setAlerta({
         titulo: 'No se puede eliminar la propiedad',
         mensaje: mensajeBackend || 'No se pudo eliminar la propiedad. Intentá de nuevo.',
+      });
+    } finally {
+      setEliminandoId(null);
+    }
+  };
+
+  const confirmarArchivarOReactivar = async () => {
+    if (!propiedadAArchivar) return;
+    const estaArchivada = propiedadAArchivar.activo === false;
+    try {
+      setEliminandoId(propiedadAArchivar.id);
+      if (estaArchivada) {
+        await reactivarPropiedad(propiedadAArchivar.id);
+      } else {
+        await archivarPropiedad(propiedadAArchivar.id);
+      }
+      setPropiedadAArchivar(null);
+      solicitarRecarga();
+    } catch (err) {
+      console.error('Error al cambiar estado de archivo de propiedad:', err);
+      const mensaje = err.response?.data?.error || 'No se pudo completar la operación.';
+      setPropiedadAArchivar(null);
+      setAlerta({
+        titulo: estaArchivada ? 'No se puede reactivar' : 'No se puede archivar',
+        mensaje,
       });
     } finally {
       setEliminandoId(null);
@@ -533,171 +550,15 @@ export default function PropiedadesPage() {
       </div>
 
       {mostrarFormulario && (
-        <form
-          onSubmit={manejarEnvio}
-          className="mt-4 grid max-w-md gap-3 rounded-2xl border border-slate-800/80 bg-slate-900/50 p-5 text-sm text-slate-200 shadow-lg backdrop-blur-md"
-        >
-          <label>
-            <span className="inline-flex items-center gap-1.5">
-              <MapPin size={15} className="text-slate-500" />
-              Provincia
-            </span>
-            <input
-              type="text"
-              value={formulario.provincia}
-              onChange={actualizarCampo('provincia')}
-              placeholder="Ej: Formosa"
-              maxLength={LONGITUD_MAX_PROVINCIA}
-              aria-invalid={!!errores.provincia}
-              className={claseCampoPropiedad(!!errores.provincia)}
-            />
-            {errores.provincia && <p className="mt-1 text-xs text-rose-400">{errores.provincia}</p>}
-          </label>
-          <label>
-            Localidad
-            <input
-              type="text"
-              value={formulario.localidad}
-              onChange={actualizarCampo('localidad')}
-              placeholder="Ej: Formosa, Clorinda"
-              maxLength={LONGITUD_MAX_LOCALIDAD}
-              aria-invalid={!!errores.localidad}
-              className={claseCampoPropiedad(!!errores.localidad)}
-            />
-            {errores.localidad && <p className="mt-1 text-xs text-rose-400">{errores.localidad}</p>}
-          </label>
-          <label>
-            Dirección
-            <input
-              type="text"
-              value={formulario.direccion}
-              onChange={actualizarCampo('direccion')}
-              placeholder="Ej: Av. Siempre Viva 123"
-              aria-invalid={!!errores.direccion}
-              className={claseCampoPropiedad(!!errores.direccion)}
-            />
-            {errores.direccion && <p className="mt-1 text-xs text-rose-400">{errores.direccion}</p>}
-          </label>
-          <label>
-            Tipo
-            <select
-              value={formulario.tipo}
-              onChange={actualizarCampo('tipo')}
-              aria-invalid={!!errores.tipo}
-              className={claseCampoPropiedad(!!errores.tipo)}
-            >
-              <option value="">Seleccionar...</option>
-              <option value="Departamento">Departamento</option>
-              <option value="Casa">Casa</option>
-              <option value="Local Comercial">Local Comercial</option>
-              <option value="Garage">Garage</option>
-            </select>
-            {errores.tipo && <p className="mt-1 text-xs text-rose-400">{errores.tipo}</p>}
-          </label>
-          <label>
-            Propietario (opcional)
-            <select
-              value={formulario.propietario_id ?? ''}
-              onChange={actualizarCampo('propietario_id')}
-              className={claseCampoPropiedad(false)}
-            >
-              <option value="">Sin asignar</option>
-              {propietarios.map((p) => (
-                <option key={p.id} value={p.id}>{p.nombre_completo}</option>
-              ))}
-            </select>
-          </label>
-          {esDepartamento(formulario.tipo) && (
-            <fieldset className="grid gap-3 rounded-xl border border-emerald-800/60 bg-emerald-950/30 p-4">
-              <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-emerald-400">
-                Datos del Departamento
-              </legend>
-              <label>
-                Piso *
-                <input
-                  type="text"
-                  value={formulario.piso}
-                  onChange={actualizarCampo('piso')}
-                  placeholder="Ej: 4, PB, 12"
-                  maxLength={10}
-                  aria-invalid={!!errores.piso}
-                  className={claseCampoPropiedad(!!errores.piso)}
-                />
-                {errores.piso && <p className="mt-1 text-xs text-rose-400">{errores.piso}</p>}
-              </label>
-              <label>
-                Departamento / Unidad *
-                <input
-                  type="text"
-                  value={formulario.numero_depto}
-                  onChange={actualizarCampo('numero_depto')}
-                  placeholder="Ej: A, 4B, 02"
-                  maxLength={10}
-                  aria-invalid={!!errores.numero_depto}
-                  className={claseCampoPropiedad(!!errores.numero_depto)}
-                />
-                {errores.numero_depto && <p className="mt-1 text-xs text-rose-400">{errores.numero_depto}</p>}
-              </label>
-              <label>
-                Torre (opcional)
-                <input
-                  type="text"
-                  value={formulario.torre}
-                  onChange={actualizarCampo('torre')}
-                  placeholder="Ej: Torre Norte"
-                  maxLength={50}
-                  aria-invalid={!!errores.torre}
-                  className={claseCampoPropiedad(!!errores.torre)}
-                />
-                {errores.torre && <p className="mt-1 text-xs text-rose-400">{errores.torre}</p>}
-              </label>
-              <label>
-                Expensas (opcional)
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={formulario.expensas}
-                  onChange={actualizarCampo('expensas')}
-                  placeholder="Ej: 25000.00"
-                  aria-invalid={!!errores.expensas}
-                  className={claseCampoPropiedad(!!errores.expensas)}
-                />
-                {errores.expensas ? (
-                  <p className="mt-1 text-xs text-rose-400">{errores.expensas}</p>
-                ) : (
-                  <p className="mt-1 text-xs text-slate-500">
-                    {String(formulario.expensas ?? '').trim() === ''
-                      ? 'Sin expensas: se cobra solo el canon.'
-                      : `Equivale a ${formatCurrency(Number(formulario.expensas), true)} por mes.`}
-                  </p>
-                )}
-              </label>
-            </fieldset>
-          )}
-          <label>
-            Precio base
-            <input
-              type="text"
-              inputMode="decimal"
-              value={formulario.precio_base}
-              onChange={actualizarCampo('precio_base')}
-              placeholder="Ej: 150000.00"
-              aria-invalid={!!errores.precio_base}
-              className={claseCampoPropiedad(!!errores.precio_base)}
-            />
-            {errores.precio_base && <p className="mt-1 text-xs text-rose-400">{errores.precio_base}</p>}
-          </label>
-          {errorFormulario && (
-            <p role="alert" className="m-0 text-sm text-rose-400">{errorFormulario}</p>
-          )}
-          <button
-            type="submit"
-            disabled={guardando}
-            className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
-          >
-            {guardando ? 'Guardando...' : 'Guardar propiedad'}
-          </button>
-        </form>
+        <FormularioPropiedad
+          formulario={formulario}
+          errores={errores}
+          errorFormulario={errorFormulario}
+          guardando={guardando}
+          propietarios={propietarios}
+          onCambiarCampo={actualizarCampo}
+          onEnviar={manejarEnvio}
+        />
       )}
 
       <div className="mt-5">
@@ -736,6 +597,19 @@ export default function PropiedadesPage() {
             <option value="alquilada">Alquilada</option>
             <option value="mantenimiento">Mantenimiento</option>
           </select>
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-2 text-sm text-slate-300 hover:bg-slate-800/80">
+            <input
+              type="checkbox"
+              checked={mostrarArchivados}
+              onChange={(e) => {
+                setMostrarArchivados(e.target.checked);
+                setCargando(true);
+                paginacion.resetear();
+              }}
+              className="h-4 w-4 accent-emerald-600"
+            />
+            Mostrar archivados
+          </label>
           {filtrosActivos && (
             <button
               type="button"
@@ -753,18 +627,9 @@ export default function PropiedadesPage() {
           </p>
         )}
 
-        {cargando && (
-          <SkeletonTabla filas={6} columnas={6} etiqueta="Cargando propiedades…" />
-        )}
-
-        {!cargando && error && (
-          <p role="alert" className="text-sm text-rose-400">{error}</p>
-        )}
-
-        {!cargando && !error && propiedades.length === 0 && (
-          <p>No hay propiedades registradas.</p>
-        )}
-
+        {cargando && <SkeletonTabla filas={6} columnas={6} etiqueta="Cargando propiedades…" />}
+        {!cargando && error && <p role="alert" className="text-sm text-rose-400">{error}</p>}
+        {!cargando && !error && propiedades.length === 0 && <p>No hay propiedades registradas.</p>}
         {!cargando && !error && propiedades.length > 0 && propiedadesFiltradas.length === 0 && (
           <p>No se encontraron propiedades con los filtros seleccionados.</p>
         )}
@@ -790,7 +655,7 @@ export default function PropiedadesPage() {
                 </thead>
                 <tbody>
                   {paginacion.itemsPagina.map((propiedad) => (
-                    <tr key={propiedad.id} className="border-b border-slate-800/70 last:border-b-0 transition-colors hover:bg-slate-800/30">
+                    <tr key={propiedad.id} className={`border-b border-slate-800/70 last:border-b-0 transition-colors hover:bg-slate-800/30 ${propiedad.activo === false ? 'opacity-65' : ''}`}>
                       <td className="px-4 py-3">
                         <p className="font-semibold text-slate-100">{formatearDireccionCompleta(propiedad)}</p>
                         <p className="text-xs text-slate-400">ID #{propiedad.id}</p>
@@ -832,7 +697,7 @@ export default function PropiedadesPage() {
 
             <div className="space-y-2 md:hidden">
               {paginacion.itemsPagina.map((propiedad) => (
-                <div key={propiedad.id} className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-4 shadow-lg">
+                <div key={propiedad.id} className={`rounded-2xl border border-slate-800/80 bg-slate-900/50 p-4 shadow-lg ${propiedad.activo === false ? 'opacity-65' : ''}`}>
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <p className="font-semibold text-slate-100">{formatearDireccionCompleta(propiedad)}</p>
@@ -875,272 +740,38 @@ export default function PropiedadesPage() {
         )}
       </div>
 
-      {propiedadEnEdicion && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Editar propiedad"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
-          onClick={(e) => { if (e.target === e.currentTarget) solicitarCerrarEdicion(); }}
-        >
-          <form
-            onSubmit={manejarEnvioEdicion}
-            className="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-slate-800/90 bg-slate-900/95 text-sm text-slate-200 shadow-2xl backdrop-blur-xl"
-          >
-            <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-slate-800/80 bg-slate-900/95 p-6 backdrop-blur">
-              <h2 className="m-0 text-lg font-semibold tracking-tight text-slate-100">Editar propiedad #{propiedadEnEdicion.id}</h2>
-              <button
-                type="button"
-                onClick={solicitarCerrarEdicion}
-                aria-label="Cerrar edición"
-                title="Cerrar"
-                className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-800/60 hover:text-slate-100"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div className="grid gap-3 overflow-y-auto p-6 [scrollbar-width:thin] [scrollbar-color:var(--color-slate-700)_transparent]">
-            <label>
-              <span className="inline-flex items-center gap-1.5">
-                <MapPin size={15} className="text-slate-500" />
-                Provincia
-              </span>
-              <input
-                type="text"
-                value={formEdicion.provincia}
-                onChange={actualizarCampoEdicion('provincia')}
-                maxLength={LONGITUD_MAX_PROVINCIA}
-                aria-invalid={!!erroresEdicion.provincia}
-                className={claseCampoPropiedad(!!erroresEdicion.provincia)}
-              />
-              {erroresEdicion.provincia && <p className="mt-1 text-xs text-rose-400">{erroresEdicion.provincia}</p>}
-            </label>
-            <label>
-              Localidad
-              <input
-                type="text"
-                value={formEdicion.localidad}
-                onChange={actualizarCampoEdicion('localidad')}
-                maxLength={LONGITUD_MAX_LOCALIDAD}
-                aria-invalid={!!erroresEdicion.localidad}
-                className={claseCampoPropiedad(!!erroresEdicion.localidad)}
-              />
-              {erroresEdicion.localidad && <p className="mt-1 text-xs text-rose-400">{erroresEdicion.localidad}</p>}
-            </label>
-            <label>
-              Dirección
-              <input
-                type="text"
-                value={formEdicion.direccion}
-                onChange={actualizarCampoEdicion('direccion')}
-                aria-invalid={!!erroresEdicion.direccion}
-                className={claseCampoPropiedad(!!erroresEdicion.direccion)}
-              />
-              {erroresEdicion.direccion && <p className="mt-1 text-xs text-rose-400">{erroresEdicion.direccion}</p>}
-            </label>
-            <label>
-              Tipo
-              <select
-                value={formEdicion.tipo ?? ''}
-                onChange={actualizarCampoEdicion('tipo')}
-                aria-invalid={!!erroresEdicion.tipo}
-                className={claseCampoPropiedad(!!erroresEdicion.tipo)}
-              >
-                <option value="">Sin tipo</option>
-                <option value="Departamento">Departamento</option>
-                <option value="Casa">Casa</option>
-                <option value="Local Comercial">Local Comercial</option>
-                <option value="Garage">Garage</option>
-              </select>
-              {erroresEdicion.tipo && <p className="mt-1 text-xs text-rose-400">{erroresEdicion.tipo}</p>}
-            </label>
-            <label>
-              Propietario (opcional)
-              <select
-                value={formEdicion.propietario_id ?? ''}
-                onChange={actualizarCampoEdicion('propietario_id')}
-                className={claseCampoPropiedad(false)}
-              >
-                <option value="">Sin asignar</option>
-                {propietarios.map((p) => (
-                  <option key={p.id} value={p.id}>{p.nombre_completo}</option>
-                ))}
-              </select>
-            </label>
-            {esDepartamento(formEdicion.tipo) && (
-              <fieldset className="grid gap-3 rounded-xl border border-emerald-800/60 bg-emerald-950/30 p-4">
-                <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-emerald-400">
-                  Datos del Departamento
-                </legend>
-                <label>
-                  Piso *
-                  <input
-                    type="text"
-                    value={formEdicion.piso}
-                    onChange={actualizarCampoEdicion('piso')}
-                    placeholder="Ej: 4, PB, 12"
-                    maxLength={10}
-                    aria-invalid={!!erroresEdicion.piso}
-                    className={claseCampoPropiedad(!!erroresEdicion.piso)}
-                  />
-                  {erroresEdicion.piso && <p className="mt-1 text-xs text-rose-400">{erroresEdicion.piso}</p>}
-                </label>
-                <label>
-                  Departamento / Unidad *
-                  <input
-                    type="text"
-                    value={formEdicion.numero_depto}
-                    onChange={actualizarCampoEdicion('numero_depto')}
-                    placeholder="Ej: A, 4B, 02"
-                    maxLength={10}
-                    aria-invalid={!!erroresEdicion.numero_depto}
-                    className={claseCampoPropiedad(!!erroresEdicion.numero_depto)}
-                  />
-                  {erroresEdicion.numero_depto && <p className="mt-1 text-xs text-rose-400">{erroresEdicion.numero_depto}</p>}
-                </label>
-                <label>
-                  Torre (opcional)
-                  <input
-                    type="text"
-                    value={formEdicion.torre}
-                    onChange={actualizarCampoEdicion('torre')}
-                    placeholder="Ej: Torre Norte"
-                    maxLength={50}
-                    aria-invalid={!!erroresEdicion.torre}
-                    className={claseCampoPropiedad(!!erroresEdicion.torre)}
-                  />
-                  {erroresEdicion.torre && <p className="mt-1 text-xs text-rose-400">{erroresEdicion.torre}</p>}
-                </label>
-                <div className="grid gap-2">
-                  <label>
-                    Expensas mensuales (opcional)
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      value={formEdicion.expensas}
-                      onChange={actualizarCampoEdicion('expensas')}
-                      placeholder="Ej: 25000.00"
-                      aria-invalid={!!erroresEdicion.expensas}
-                      aria-describedby="ayuda-expensas-edicion"
-                      className={claseCampoPropiedad(!!erroresEdicion.expensas)}
-                    />
-                    {erroresEdicion.expensas ? (
-                      <p className="mt-1 text-xs text-rose-400">{erroresEdicion.expensas}</p>
-                    ) : (
-                      <p id="ayuda-expensas-edicion" className="mt-1 text-xs text-slate-500">
-                        {String(formEdicion.expensas ?? '').trim() === ''
-                          ? 'Sin expensas: se cobra solo el canon. Usá 0 para quitar las expensas.'
-                          : `Equivale a ${formatCurrency(Number(formEdicion.expensas), true)} por mes.`}
-                      </p>
-                    )}
-                  </label>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={guardarExpensasRapido}
-                      disabled={guardandoExpensas || !!erroresEdicion.expensas}
-                      className="rounded-lg border border-emerald-700/60 bg-emerald-950/50 px-3 py-1.5 text-xs font-medium text-emerald-300 transition-all hover:bg-emerald-900/50 disabled:cursor-wait disabled:opacity-50"
-                    >
-                      {guardandoExpensas ? 'Guardando expensas…' : 'Guardar expensas ahora'}
-                    </button>
-                    <span className="text-[11px] text-slate-500">
-                      Aplica a cobros pendientes/futuros, no a pagos ya registrados.
-                    </span>
-                  </div>
-                  {feedbackExpensas && (
-                    <p
-                      role="status"
-                      className={`m-0 inline-flex items-start gap-1.5 text-xs ${
-                        feedbackExpensas.tipo === 'ok' ? 'text-emerald-400' : 'text-rose-400'
-                      }`}
-                    >
-                      {feedbackExpensas.tipo === 'ok' ? (
-                        <Check size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-                      ) : (
-                        <TriangleExclamationPoint size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-                      )}
-                      <span>{feedbackExpensas.mensaje}</span>
-                    </p>
-                  )}
-                </div>
-              </fieldset>
-            )}
-            <label>
-              Precio base
-              <input
-                type="text"
-                inputMode="decimal"
-                value={formEdicion.precio_base}
-                onChange={actualizarCampoEdicion('precio_base')}
-                aria-invalid={!!erroresEdicion.precio_base}
-                className={claseCampoPropiedad(!!erroresEdicion.precio_base)}
-              />
-              {erroresEdicion.precio_base && <p className="mt-1 text-xs text-rose-400">{erroresEdicion.precio_base}</p>}
-            </label>
-            <label>
-              Estado
-              <select
-                value={formEdicion.estado}
-                onChange={actualizarCampoEdicion('estado')}
-                aria-invalid={!!erroresEdicion.estado}
-                className={claseCampoPropiedad(!!erroresEdicion.estado)}
-              >
-                {ESTADOS.map((estado) => (
-                  <option key={estado} value={estado}>{estado}</option>
-                ))}
-              </select>
-              {erroresEdicion.estado && <p className="mt-1 text-xs text-rose-400">{erroresEdicion.estado}</p>}
-            </label>
-            {formEdicion.estado === 'mantenimiento' && (
-              <label>
-                Motivo del mantenimiento
-                <textarea
-                  rows={3}
-                  value={formEdicion.motivo_mantenimiento}
-                  onChange={actualizarCampoEdicion('motivo_mantenimiento')}
-                  placeholder="Ej: Reparación de cañerías en el baño, pintura general, cambio de termotanque…"
-                  maxLength={LONGITUD_MAX_MOTIVO_MANTENIMIENTO}
-                  aria-invalid={!!erroresEdicion.motivo_mantenimiento}
-                  aria-describedby="ayuda-motivo-mantenimiento"
-                  className={`${claseCampoPropiedad(!!erroresEdicion.motivo_mantenimiento)} resize-y`}
-                />
-                {erroresEdicion.motivo_mantenimiento ? (
-                  <p className="mt-1 text-xs text-rose-400">{erroresEdicion.motivo_mantenimiento}</p>
-                ) : (
-                  <p className="mt-1 text-xs text-slate-500">
-                    Visible como badge en el listado. Se limpia al volver a disponible o pasar a alquilada.
-                  </p>
-                )}
-                <p id="ayuda-motivo-mantenimiento" className="mt-1 text-xs text-slate-500">
-                  No incluir datos sensibles (salud, ideología, antecedentes o
-                  información ajena al contrato).
-                </p>
-              </label>
-            )}
-            {errorEdicion && (
-              <p role="alert" className="m-0 text-sm text-rose-400">{errorEdicion}</p>
-            )}
-            </div>
-            <div className="sticky bottom-0 z-10 flex justify-end gap-3 border-t border-slate-800/80 bg-slate-900/95 p-6 backdrop-blur">
-              <button
-                type="button"
-                onClick={solicitarCerrarEdicion}
-                disabled={guardandoEdicion}
-                className="rounded-xl border border-slate-800/80 bg-slate-900/60 px-4 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80 disabled:opacity-50"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={guardandoEdicion}
-                className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
-              >
-                {guardandoEdicion ? 'Guardando...' : 'Guardar cambios'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+      <ModalEditarPropiedad
+        propiedad={propiedadEnEdicion}
+        formEdicion={formEdicion}
+        erroresEdicion={erroresEdicion}
+        errorEdicion={errorEdicion}
+        guardandoEdicion={guardandoEdicion}
+        guardandoExpensas={guardandoExpensas}
+        feedbackExpensas={feedbackExpensas}
+        propietarios={propietarios}
+        onCambiarCampo={actualizarCampoEdicion}
+        onGuardarExpensasRapido={guardarExpensasRapido}
+        onEnviar={manejarEnvioEdicion}
+        onSolicitarCerrar={solicitarCerrarEdicion}
+      />
+
+      <ConfirmModal
+        isOpen={!!propiedadAArchivar}
+        title={propiedadAArchivar?.activo === false ? 'Reactivar propiedad' : 'Archivar propiedad'}
+        message={
+          propiedadAArchivar
+            ? propiedadAArchivar.activo === false
+              ? `¿Reactivar la propiedad "${propiedadAArchivar.direccion}"?`
+              : `¿Archivar lógicamente "${propiedadAArchivar.direccion}"? Conservará su historial y no aparecerá en nuevos contratos.`
+            : ''
+        }
+        confirmText={propiedadAArchivar?.activo === false ? 'Reactivar' : 'Archivar'}
+        cancelText="Cancelar"
+        variant={propiedadAArchivar?.activo === false ? 'primary' : 'warning'}
+        loading={propiedadAArchivar ? eliminandoId === propiedadAArchivar.id : false}
+        onConfirm={confirmarArchivarOReactivar}
+        onClose={() => { if (!eliminandoId) setPropiedadAArchivar(null); }}
+      />
 
       <ConfirmModal
         isOpen={!!propiedadAEliminar}

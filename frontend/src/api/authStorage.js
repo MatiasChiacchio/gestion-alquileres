@@ -1,6 +1,6 @@
 // Persistencia de la sesión JWT en localStorage (sin dependencias).
-const CLAVE_TOKEN = 'auth_token';
-const CLAVE_USUARIO = 'auth_usuario';
+export const CLAVE_TOKEN = 'auth_token';
+export const CLAVE_USUARIO = 'auth_usuario';
 
 // Guarda el token en localStorage para persistir la sesión
 export const guardarToken = (token) => {

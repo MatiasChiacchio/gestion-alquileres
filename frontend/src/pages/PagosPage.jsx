@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { CalendarDays, RotateCcwClock, Search, X } from 'lucide-react';
 import { getContratos, getDeposito, getEstadoSaldo } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
-import { createPago, deletePago, getCobrosPendientes, getPagos } from '../api/pagoService';
+import { anularPago, createPago, getCobrosPendientes, getPagos } from '../api/pagoService';
 import { getPropiedades } from '../api/propiedadService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import ModalAlerta from '../components/ModalAlerta.jsx';
@@ -12,6 +12,8 @@ import ModalEditarPago from '../components/ModalEditarPago.jsx';
 import ModalRecordatorioPago from '../components/ModalRecordatorioPago.jsx';
 import TablaCobrosPendientes from '../components/TablaCobrosPendientes.jsx';
 import TablaPagos from '../components/TablaPagos.jsx';
+import FormularioRegistroPago from '../components/pagos/FormularioRegistroPago.jsx';
+import ModalAnularPago from '../components/pagos/ModalAnularPago.jsx';
 import SkeletonTabla from '../components/ui/SkeletonTabla.jsx';
 import Paginacion from '../components/ui/Paginacion.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -20,41 +22,32 @@ import usePaginacion from '../hooks/usePaginacion.js';
 import {
   PATRON_PERIODO,
   calcularEstadoPagos,
-  claseCampoPago,
   conceptoLegible,
   esDeposito,
   esPeriodoSaldado,
-  etiquetaContrato,
   expensasDeContrato,
   fechaHoy,
   filtrarMontoPositivo,
   filtrarPagosPorTexto,
-  formatearFecha,
   periodoLegible,
   periodoMesCorriente,
   validarPago,
 } from '../utils/pagos.js';
 import { formatCurrency } from '../utils/formatters.js';
 
-const valoresIniciales = {
+const valoresIniciales = () => ({
   contrato_id: '',
   concepto: 'ALQUILER',
   monto: '',
   fecha_pago: fechaHoy(),
   medio_pago: '',
   periodo: '',
-  // Marca interna (no se envía al backend): el monto fue precargado por
-  // el sistema y puede recotizarse sin pisar una edición manual.
   monto_auto: true,
-};
+});
 
-// Clasificación por mora con los campos reales del backend: en mora si
-// hay días de retraso o recargo estimado; en caso contrario, al día.
-// Función a nivel módulo (hoisting): disponible antes de cualquier hook
-// del componente y sin riesgo de TDZ. Tolera filas incompletas.
 function estaEnMoraCobro(item) {
   if (!item) return false;
-  return ((Number(item?.dias_retraso) || 0) > 0 || (Number(item?.interes_mora_estimado) || 0) > 0);
+  return (Number(item?.dias_retraso) || 0) > 0 || (Number(item?.interes_mora_estimado) || 0) > 0;
 }
 
 export default function PagosPage() {
@@ -69,37 +62,21 @@ export default function PagosPage() {
   const [error, setError] = useState(null);
   const [alerta, setAlerta] = useState(null);
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
-  // Pulso de scroll: se incrementa en cada "Cobrar" para llevar el
-  // formulario a la vista incluso si ya estaba abierto (sin transición
-  // false→true el efecto por mostrarFormulario solo no se redispara).
   const [pulsoScrollCobro, setPulsoScrollCobro] = useState(0);
-  // El formulario vive al tope de la vista y el scroll real ocurre en el
-  // <main> del Layout (window no scrollea): esta ref lo lleva a la vista.
   const referenciaFormulario = useRef(null);
-  // Debounce de la recotización por fecha: evita una petición por cada
-  // pulsación en el input date al recalcular mora/días al instante.
   const temporizadorSaldo = useRef(null);
   const [formulario, setFormulario] = useState(valoresIniciales);
   const [guardando, setGuardando] = useState(false);
   const [errorFormulario, setErrorFormulario] = useState(null);
   const [errores, setErrores] = useState({});
-  // El campo de monto refleja el total exigible (capital + mora) y el
-  // usuario puede reemplazarlo por el importe que efectivamente cobra.
-  // `monto_auto` (en el formulario) distingue la precarga del sistema de
-  // una edición manual al recotizar la liquidación.
   const [estadoSaldo, setEstadoSaldo] = useState(null);
   const [cargandoSaldo, setCargandoSaldo] = useState(false);
-  // Garantía seleccionada: saldo del depósito del contrato elegido cuando
-  // el concepto es DEPOSITO (sin RF05: no hay período ni mora).
   const [estadoDeposito, setEstadoDeposito] = useState(null);
   const [cargandoDeposito, setCargandoDeposito] = useState(false);
   const [busquedaPago, setBusquedaPago] = useState('');
   const [filtroEstadoPago, setFiltroEstadoPago] = useState('todos');
-  // Textos diferidos: los filtros en memoria no se recalculan por pulsación.
   const busquedaPagoDiferida = useDebounce(busquedaPago, 250);
-  // Vista operativa del mes en curso (filtrado en el servidor).
   const [periodoActual] = useState(periodoMesCorriente);
-  // Bandeja de cobranzas: pendientes (proactivos) vs cobrados (recibos emitidos).
   const [vista, setVista] = useState('pendientes');
   const [pendientes, setPendientes] = useState([]);
   const [cargandoPendientes, setCargandoPendientes] = useState(true);
@@ -107,60 +84,72 @@ export default function PagosPage() {
   const [busquedaPendiente, setBusquedaPendiente] = useState('');
   const [filtroEstadoCobro, setFiltroEstadoCobro] = useState('todos');
   const busquedaPendienteDiferida = useDebounce(busquedaPendiente, 250);
-  // Recordatorio seleccionado: abre el modal con correo + enlace MP.
   const [recordatorio, setRecordatorio] = useState(null);
-  // Aviso perezoso: el retorno de OAuth (MpCallbackPage) navega aquí con
-  // el resultado en el estado de navegación (sin efecto con setState).
   const [avisoCobro, setAvisoCobro] = useState(() => ubicacion.state?.avisoCobro ?? null);
-
   const [pagoEnEdicion, setPagoEnEdicion] = useState(null);
   const [eliminandoId, setEliminandoId] = useState(null);
   const [pagoAEliminar, setPagoAEliminar] = useState(null);
   const [descartePendiente, setDescartePendiente] = useState(false);
   const [comprobante, setComprobante] = useState(null);
 
-  const cargarDatos = async () => {
+  const cargarDatos = useCallback(async ({ signal } = {}) => {
     try {
-      setCargando(true);
-      setCargandoPendientes(true);
-      setError(null);
-      setErrorPendientes(null);
       const [datosPagos, datosContratos, datosInquilinos, datosPropiedades, datosCobros] = await Promise.all([
-        getPagos({ periodo: periodoActual }),
-        getContratos(),
-        getInquilinos(),
-        getPropiedades(),
-        getCobrosPendientes({ periodo: periodoActual }),
+        getPagos({ periodo: periodoActual }, { signal }),
+        getContratos({}, { signal }),
+        getInquilinos({}, { signal }),
+        getPropiedades({}, { signal }),
+        getCobrosPendientes({ periodo: periodoActual }, { signal }),
       ]);
       setPagos(Array.isArray(datosPagos) ? datosPagos : []);
       setContratos(Array.isArray(datosContratos) ? datosContratos : []);
       setInquilinos(Array.isArray(datosInquilinos) ? datosInquilinos : []);
       setPropiedades(Array.isArray(datosPropiedades) ? datosPropiedades : []);
-      const listaPendientes = Array.isArray(datosCobros?.pendientes) ? datosCobros.pendientes : [];
-      setPendientes(listaPendientes);
+      setPendientes(Array.isArray(datosCobros?.pendientes) ? datosCobros.pendientes : []);
+      setError(null);
+      setErrorPendientes(null);
     } catch (err) {
+      if (err?.code === 'ERR_CANCELED') return;
       console.error('Error al traer pagos:', err);
-      setError('No se pudieron cargar los pagos. Verificá que el backend esté corriendo en http://127.0.0.1:5000.');
+      setError('No se pudieron cargar los cobros del mes. Verificá tu conexión e intentá nuevamente.');
       setErrorPendientes('No se pudieron cargar los cobros pendientes del mes.');
     } finally {
       setCargando(false);
       setCargandoPendientes(false);
     }
-  };
+  }, [periodoActual]);
 
   useEffect(() => {
-    cargarDatos();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    const controlador = new AbortController();
+    Promise.all([
+      getPagos({ periodo: periodoActual }, { signal: controlador.signal }),
+      getContratos({}, { signal: controlador.signal }),
+      getInquilinos({}, { signal: controlador.signal }),
+      getPropiedades({}, { signal: controlador.signal }),
+      getCobrosPendientes({ periodo: periodoActual }, { signal: controlador.signal }),
+    ])
+      .then(([datosPagos, datosContratos, datosInquilinos, datosPropiedades, datosCobros]) => {
+        setPagos(Array.isArray(datosPagos) ? datosPagos : []);
+        setContratos(Array.isArray(datosContratos) ? datosContratos : []);
+        setInquilinos(Array.isArray(datosInquilinos) ? datosInquilinos : []);
+        setPropiedades(Array.isArray(datosPropiedades) ? datosPropiedades : []);
+        setPendientes(Array.isArray(datosCobros?.pendientes) ? datosCobros.pendientes : []);
+        setError(null);
+        setErrorPendientes(null);
+      })
+      .catch((err) => {
+        if (err?.code === 'ERR_CANCELED') return;
+        console.error('Error al traer pagos:', err);
+        setError('No se pudieron cargar los cobros del mes. Verificá tu conexión e intentá nuevamente.');
+        setErrorPendientes('No se pudieron cargar los cobros pendientes del mes.');
+      })
+      .finally(() => {
+        setCargando(false);
+        setCargandoPendientes(false);
+      });
+    return () => controlador.abort();
+  }, [periodoActual]);
 
-  // RF05: al elegir contrato + período válido, traer canon/abonado/saldo
-  // y sugerir el total exigible (capital + mora) como monto, sin pisar lo
-  // que el usuario editó a mano. `fecha` (YYYY-MM-DD) recotiza mora/días a
-  // ese día; viaja en la clave para que cada respuesta solo se aplique si
-  // el formulario sigue pidiendo la misma combinación (anti-carreras).
-  // `useCallback` con deps vacías: solo usa setters de estado y helpers de
-  // módulo. Necesario para que las filas memoizadas de TablaCobrosPendientes
-  // no se re-rendericen por identidad de callback.
   const consultarSaldo = useCallback((contratoId, periodo, fecha) => {
     const per = String(periodo ?? '').trim();
     const dia = String(fecha ?? '').trim();
@@ -176,16 +165,11 @@ export default function PagosPage() {
         setEstadoSaldo({ ...datos, _clave: clave, _fecha: dia || fechaHoy() });
         const capital = datos.saldo_capital_pendiente ?? datos.saldo_restante;
         const mora = Number(datos.mora_calculada ?? datos.interes_estimado ?? 0) || 0;
-        // El monto sugerido es el total exigible (capital + mora); el
-        // backend lo desglosa al registrar el pago.
-        const totalSugerido = datos.total_a_pagar ?? datos.total_estimado
-          ?? (Number(capital) + mora);
+        const totalSugerido = datos.total_a_pagar ?? datos.total_estimado ?? (Number(capital) + mora);
         if (Number(capital) > 0) {
           const sugerido = String(totalSugerido);
           setFormulario((previo) => {
             if (`${previo.contrato_id}|${String(previo.periodo ?? '').trim()}|${String(previo.fecha_pago ?? '').trim()}` !== clave) return previo;
-            // Solo se actualiza si el monto sigue siendo una precarga
-            // automática: una edición manual del operador nunca se pisa.
             if (!previo.monto_auto) return previo;
             return String(previo.monto ?? '') === sugerido ? previo : { ...previo, monto: sugerido };
           });
@@ -201,21 +185,13 @@ export default function PagosPage() {
 
   const claveSaldoFormulario = `${formulario.contrato_id}|${String(formulario.periodo ?? '').trim()}|${String(formulario.fecha_pago ?? '').trim()}`;
   const saldoVisible = estadoSaldo && estadoSaldo._clave === claveSaldoFormulario ? estadoSaldo : null;
-  // El backend solo acepta pagos en contratos activos. Se declara antes
-  // de cualquier uso en el cuerpo (evita TDZ en el primer render).
   const contratosActivos = (contratos ?? []).filter((c) => c?.estado === 'activo');
-  // Concepto del formulario: la garantía omite período y mora.
   const esDepositoFormulario = formulario.concepto === 'DEPOSITO';
-
-  // Al cobrar garantía, el desplegable solo ofrece contratos activos con
-  // depósito pendiente (el backend igual lo valida por seguridad).
   const contratosConDepositoPendiente = contratosActivos.filter(
     (c) => c?.deposito_monto !== null && c?.deposito_monto !== undefined
-      && ((c?.deposito_estado) ?? 'PENDIENTE') === 'PENDIENTE'
+      && ((c?.deposito_estado) ?? 'PENDIENTE') === 'PENDIENTE',
   );
 
-  // Saldo de la garantía del contrato elegido: precarga el monto con el
-  // saldo pendiente de depósito (sin pisar lo que el usuario editó).
   const consultarDeposito = useCallback((contratoId) => {
     if (!contratoId) {
       setEstadoDeposito(null);
@@ -244,10 +220,7 @@ export default function PagosPage() {
         setCargandoDeposito(false);
       });
   }, []);
-  // Desglose de liquidación sobre saldo insoluto (claves nuevas con
-  // fallback a las históricas por si el backend no las trae). Incluye
-  // canon vs expensas (proporcionales si es el mes de alta) para que el
-  // operador cobre el total correcto (canon + expensas + mora).
+
   const desglose = saldoVisible ? {
     canon: saldoVisible.monto_original ?? saldoVisible.canon_pactado,
     pagado: saldoVisible.total_pagado ?? saldoVisible.total_abonado,
@@ -267,8 +240,6 @@ export default function PagosPage() {
     expensas: Number(desglose.montoExpensas) || 0,
   } : null;
 
-  // Mapas de relaciones memoizados: son props de filas `memo` (TablaPagos /
-  // TablaCobrosPendientes) y deben conservar identidad entre renders.
   const contratoPorId = useMemo(
     () => Object.fromEntries(contratos.filter(Boolean).map((c) => [c.id, c])),
     [contratos],
@@ -285,9 +256,7 @@ export default function PagosPage() {
     () => ({ contratoPorId, inquilinoPorId, propiedadPorId }),
     [contratoPorId, inquilinoPorId, propiedadPorId],
   );
-  // Expensas del contrato elegido (para anticipar el total antes de la
-  // cotización RF05). El monto precargado ya incluye expensas porque el
-  // backend liquida canon + expensas (+ mora si se tilda).
+
   const contratoSeleccionado = formulario.contrato_id ? contratoPorId[formulario.contrato_id] : null;
   const expensasContratoSeleccionado = !esDepositoFormulario && contratoSeleccionado
     ? expensasDeContrato(contratoSeleccionado, propiedadPorId)
@@ -295,23 +264,21 @@ export default function PagosPage() {
 
   const estadoPagoPorId = useMemo(
     () => calcularEstadoPagos(pagos, contratos, propiedades),
-    [pagos, contratos, propiedades]
+    [pagos, contratos, propiedades],
   );
 
   const pagosFiltrados = useMemo(() => {
     const porTexto = filtrarPagosPorTexto(pagos, busquedaPagoDiferida, mapas, false);
     if (filtroEstadoPago === 'todos') return porTexto;
     return porTexto.filter((pago) => {
+      if (!pago || esDeposito(pago)) return false;
       const saldado = esPeriodoSaldado(estadoPagoPorId, pago.id);
       return filtroEstadoPago === 'total' ? saldado : !saldado;
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pagos, contratos, inquilinos, propiedades, busquedaPagoDiferida, filtroEstadoPago, estadoPagoPorId]);
+  }, [pagos, busquedaPagoDiferida, mapas, filtroEstadoPago, estadoPagoPorId]);
 
   const paginacionPagos = usePaginacion(pagosFiltrados, { porPagina: 10 });
-
-  const filtrosPagosActivos =
-    busquedaPago.trim() !== '' || filtroEstadoPago !== 'todos';
+  const filtrosPagosActivos = busquedaPago.trim() !== '' || filtroEstadoPago !== 'todos';
 
   const limpiarFiltrosPagos = () => {
     setBusquedaPago('');
@@ -319,8 +286,6 @@ export default function PagosPage() {
     paginacionPagos.resetear();
   };
 
-  // Búsqueda local sobre la bandeja de pendientes (nombre, teléfono, dirección
-  // o concepto) encadenada con el filtro por estado de mora. Todo en memoria.
   const pendientesFiltrados = useMemo(() => {
     const termino = busquedaPendienteDiferida.trim().toLowerCase();
     return (pendientes ?? []).filter((item) => {
@@ -334,42 +299,33 @@ export default function PagosPage() {
   }, [pendientes, busquedaPendienteDiferida, filtroEstadoCobro]);
 
   const paginacionPendientes = usePaginacion(pendientesFiltrados, { porPagina: 10 });
-
   const conteoMoraCobros = useMemo(() => {
     const listaSegura = (pendientes ?? []).filter(Boolean);
     const enMora = listaSegura.filter(estaEnMoraCobro).length;
     return { enMora, alDia: listaSegura.length - enMora };
   }, [pendientes]);
 
-  const filtrosCobroActivos =
-    busquedaPendiente.trim() !== '' || filtroEstadoCobro !== 'todos';
-
+  const filtrosCobroActivos = busquedaPendiente.trim() !== '' || filtroEstadoCobro !== 'todos';
   const limpiarFiltrosCobros = () => {
     setBusquedaPendiente('');
     setFiltroEstadoCobro('todos');
     paginacionPendientes.resetear();
   };
 
-  const actualizarCampo = (campo) => (evento) => {
-    let valor = evento.target.value;
-    if (campo === 'monto') valor = filtrarMontoPositivo(valor);
+  const manejarCambioCampo = useCallback((campo, valorCrudo) => {
+    const valor = campo === 'monto' ? filtrarMontoPositivo(valorCrudo) : valorCrudo;
     setErrores((previo) => {
       if (!previo[campo]) return previo;
       const copia = { ...previo };
       delete copia[campo];
       return copia;
     });
-    // Concepto del formulario tras el cambio (el estado aún no se actualizó).
     const conceptoVigente = campo === 'concepto' ? valor : formulario.concepto;
     const esDepositoVigente = conceptoVigente === 'DEPOSITO';
     setFormulario((previo) => {
-      // Editar el monto a mano lo marca como valor definitivo: las
-      // recotizaciones posteriores ya no lo reemplazan. Si se vacía,
-      // vuelve a quedar disponible para la precarga automática.
       if (campo === 'monto') {
         return { ...previo, monto: valor, monto_auto: valor === '' };
       }
-      // Al elegir contrato, precargar el monto con el monto mensual si aún no se editó.
       if (campo === 'contrato_id' && (previo.monto === '' || previo.monto == null)) {
         if (esDepositoVigente) return { ...previo, [campo]: valor };
         const contrato = contratoPorId[valor];
@@ -381,14 +337,12 @@ export default function PagosPage() {
           monto_auto: true,
         };
       }
-      // Al pasar a garantía se limpia el período mensual (no aplica).
       if (campo === 'concepto' && valor === 'DEPOSITO') {
         return { ...previo, [campo]: valor, periodo: '' };
       }
       return { ...previo, [campo]: valor };
     });
     if (campo === 'concepto') {
-      // Cambiar de concepto invalida ambas cotizaciones.
       setEstadoSaldo(null);
       setCargandoSaldo(false);
       setEstadoDeposito(null);
@@ -402,7 +356,6 @@ export default function PagosPage() {
       return;
     }
     if (esDepositoVigente) {
-      // La garantía no usa RF05: solo se recarga su saldo al cambiar contrato.
       if (campo === 'contrato_id') consultarDeposito(valor);
       return;
     }
@@ -410,13 +363,10 @@ export default function PagosPage() {
       consultarSaldo(
         campo === 'contrato_id' ? valor : formulario.contrato_id,
         campo === 'periodo' ? valor : formulario.periodo,
-        formulario.fecha_pago
+        formulario.fecha_pago,
       );
     }
     if (campo === 'fecha_pago') {
-      // La mora y los días se recotizan a la fecha elegida (?fecha=) con
-      // debounce para no disparar una petición por pulsación del date.
-      // La garantía no devenga mora: no se recotiza.
       if (temporizadorSaldo.current) clearTimeout(temporizadorSaldo.current);
       if (esDepositoVigente) return;
       const contratoVigente = formulario.contrato_id;
@@ -425,12 +375,12 @@ export default function PagosPage() {
         consultarSaldo(contratoVigente, periodoVigente, valor);
       }, 400);
     }
-  };
+  }, [formulario.concepto, formulario.contrato_id, formulario.periodo, formulario.fecha_pago, contratoPorId, consultarDeposito, consultarSaldo]);
 
   const cerrarFormulario = () => {
     if (temporizadorSaldo.current) clearTimeout(temporizadorSaldo.current);
     setMostrarFormulario(false);
-    setFormulario({ ...valoresIniciales, fecha_pago: fechaHoy() });
+    setFormulario(valoresIniciales());
     setErrorFormulario(null);
     setErrores({});
     setEstadoSaldo(null);
@@ -451,26 +401,18 @@ export default function PagosPage() {
     else setDescartePendiente(true);
   };
 
-  // Acción "Cobrar": precarga contrato/concepto/saldo de la fila y abre
-  // el registro. El canon usa el cálculo exacto RF05 (canon, saldo, mora
-  // estimada); la garantía precarga su saldo sin período ni mora y emite
-  // el recibo de depósito en garantía.
-  // El scroll se resuelve en un efecto post-commit (no window.scrollTo):
-  // el contenedor con scroll es el <main> del Layout.
   const iniciarCobro = useCallback((item) => {
     if (!item || item.contrato_id === null || item.contrato_id === undefined) return;
     const esDepositoFila = esDeposito(item);
     const fechaCobro = fechaHoy();
-    const periodoCobro = esDepositoFila
-      ? ''
-      : (String(item.periodo ?? periodoActual).trim() || periodoActual);
+    const periodoCobro = esDepositoFila ? '' : (String(item.periodo ?? periodoActual).trim() || periodoActual);
     setFormulario({
       contrato_id: String(item.contrato_id),
       concepto: esDepositoFila ? 'DEPOSITO' : 'ALQUILER',
       monto: String(
         esDepositoFila
           ? (item.saldo_pendiente ?? '')
-          : (item.monto_total_sugerido ?? item.total_estimado ?? item.saldo_pendiente ?? '')
+          : (item.monto_total_sugerido ?? item.total_estimado ?? item.saldo_pendiente ?? ''),
       ),
       fecha_pago: fechaCobro,
       medio_pago: '',
@@ -487,29 +429,21 @@ export default function PagosPage() {
     setPulsoScrollCobro((n) => n + 1);
   }, [consultarDeposito, consultarSaldo, periodoActual]);
 
-  // Lleva el formulario a la vista en cada "Cobrar", esté o no abierto.
-  // scrollIntoView atraviesa todos los ancestros con scroll (<main>).
   useEffect(() => {
     if (mostrarFormulario) {
       referenciaFormulario.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }, [mostrarFormulario, pulsoScrollCobro]);
 
-  // Limpia el debounce de recotización al desmontar la vista.
   useEffect(() => () => {
     if (temporizadorSaldo.current) clearTimeout(temporizadorSaldo.current);
   }, []);
 
-  // Acción "Recordar": abre el modal con las dos vías (correo con link
-  // online si hay vinculación, o enlace directo para copiar). El envío
-  // real vive en el modal; aquí solo se refleja el aviso en la bandeja.
-  // Los setters se declaran como deps: el React Compiler los infiere y exige
-  // que la lista manual coincida (si no, descarta la memoización del archivo).
   const abrirRecordatorio = useCallback((item) => {
     if (!item?.contrato_id) return;
     setAvisoCobro(null);
     setRecordatorio(item);
-  }, [setAvisoCobro, setRecordatorio]);
+  }, []);
 
   const alCorreoEnviado = (mensaje) => {
     setAvisoCobro({ tipo: 'exito', mensaje });
@@ -518,14 +452,10 @@ export default function PagosPage() {
   const manejarEnvio = async (evento) => {
     evento.preventDefault();
     setErrorFormulario(null);
-
     const fallos = validarPago(formulario);
     setErrores(fallos);
     if (Object.keys(fallos).length > 0) return;
 
-    // El importe es el total a cobrar: no puede superar el total exigible
-    // (capital + mora) que muestra la liquidación. Una edición superior
-    // se rechaza acá con un mensaje claro antes de llamar al backend.
     const esGarantia = formulario.concepto === 'DEPOSITO';
     if (!esGarantia && desglose && Number(desglose.total) > 0
       && Number(formulario.monto) > Number(desglose.total) + 0.005) {
@@ -538,12 +468,6 @@ export default function PagosPage() {
 
     try {
       setGuardando(true);
-      // La garantía viaja con concepto DEPOSITO (sin período ni mora):
-      // el backend la imputa al depósito y emite su recibo específico.
-      // Para el alquiler se envía `monto_total` (lo que paga el
-      // inquilino): el backend descuenta la mora recalculada y aplica el
-      // resto a capital, por lo que el total cobrado es exactamente el
-      // que muestra el campo (editable por el operador).
       const nuevoPago = await createPago({
         contrato_id: Number(formulario.contrato_id),
         concepto: formulario.concepto,
@@ -560,8 +484,9 @@ export default function PagosPage() {
       const inquilinoCobrado = contratoCobrado ? inquilinoPorId[contratoCobrado.inquilino_id] : null;
       const propiedadCobrada = contratoCobrado ? propiedadPorId[contratoCobrado.propiedad_id] : null;
       cerrarFormulario();
+      setCargando(true);
+      setCargandoPendientes(true);
       await cargarDatos();
-      // La fila sale de pendientes (o descuenta el parcial) y se emite el recibo PDF.
       if (nuevoPago?.id) {
         setComprobante({
           pago: nuevoPago,
@@ -579,20 +504,22 @@ export default function PagosPage() {
     }
   };
 
-  const confirmarEliminar = async () => {
+  const confirmarAnulacion = async (motivo) => {
     if (!pagoAEliminar) return;
     try {
       setEliminandoId(pagoAEliminar.id);
-      await deletePago(pagoAEliminar.id);
+      await anularPago(pagoAEliminar.id, motivo);
       setPagoAEliminar(null);
+      setCargando(true);
+      setCargandoPendientes(true);
       await cargarDatos();
     } catch (err) {
-      console.error('Error al eliminar pago:', err);
+      console.error('Error al anular pago:', err);
       const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
       setPagoAEliminar(null);
       setAlerta({
-        titulo: 'No se puede eliminar el pago',
-        mensaje: mensajeBackend || 'No se pudo eliminar el pago. Intentá de nuevo.',
+        titulo: 'No se puede anular el pago',
+        mensaje: mensajeBackend || 'No se pudo anular el pago. Intentá de nuevo.',
       });
     } finally {
       setEliminandoId(null);
@@ -622,287 +549,31 @@ export default function PagosPage() {
       </div>
 
       {mostrarFormulario && (
-        <form
-          ref={referenciaFormulario}
-          onSubmit={manejarEnvio}
-          className="mt-4 grid max-w-md gap-3 rounded-2xl border border-slate-800/80 bg-slate-900/50 p-5 text-sm text-slate-200 shadow-lg backdrop-blur-md"
-        >
-          <label>
-            Contrato
-            <select
-              value={formulario.contrato_id}
-              onChange={actualizarCampo('contrato_id')}
-              aria-invalid={!!errores.contrato_id}
-              className={claseCampoPago(!!errores.contrato_id)}
-            >
-              <option value="">Seleccionar...</option>
-              {(esDepositoFormulario ? contratosConDepositoPendiente : contratosActivos).map((contrato) => (
-                <option key={contrato.id} value={contrato.id}>
-                  {etiquetaContrato(contrato, inquilinoPorId, propiedadPorId)}
-                </option>
-              ))}
-            </select>
-            {errores.contrato_id && <p className="text-xs text-red-500 mt-1">{errores.contrato_id}</p>}
-          </label>
-          <label>
-            Concepto
-            <select
-              value={formulario.concepto}
-              onChange={actualizarCampo('concepto')}
-              aria-label="Concepto del cobro"
-              className={claseCampoPago(false)}
-            >
-              <option value="ALQUILER">{conceptoLegible('ALQUILER')} (período MM/AAAA)</option>
-              <option value="DEPOSITO">{conceptoLegible('DEPOSITO')}</option>
-            </select>
-          </label>
-          {esDepositoFormulario && (
-            <p role="status" className="m-0 rounded-xl border border-violet-800/60 bg-violet-950/30 px-3 py-2.5 text-sm text-violet-200">
-              Concepto: Depósito en garantía
-              {formulario.contrato_id !== '' && ` — Contrato #${formulario.contrato_id}`} · sin período mensual ni mora. Emite recibo de garantía en PDF.
-            </p>
-          )}
-          {esDepositoFormulario && cargandoDeposito && (
-            <p className="m-0 text-sm text-slate-400">Consultando saldo del depósito...</p>
-          )}
-          {esDepositoFormulario && !cargandoDeposito && estadoDeposito && (
-            <section
-              aria-live="polite"
-              aria-label="Saldo del depósito en garantía"
-              className="rounded-xl border border-slate-800/60 bg-slate-800/50 p-4 text-sm text-slate-200"
-            >
-              <h3 className="m-0 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Depósito en garantía · Contrato #{estadoDeposito.contrato_id}
-              </h3>
-              <dl className="m-0 mt-2 space-y-1.5">
-                <div className="flex items-baseline justify-between gap-2">
-                  <dt className="text-slate-400">Pactado</dt>
-                  <dd className="m-0 font-medium tabular-nums">{formatCurrency(estadoDeposito.deposito_monto ?? 0)}</dd>
-                </div>
-                <div className="flex items-baseline justify-between gap-2">
-                  <dt className="text-slate-400">Cobrado a la fecha</dt>
-                  <dd className="m-0 tabular-nums">
-                    {Number(estadoDeposito.total_cobrado) > 0 ? (
-                      <span className="font-medium text-emerald-400">
-                        −{formatCurrency(estadoDeposito.total_cobrado)}{' '}
-                        <span className="text-xs font-normal text-slate-400">(Acreditado)</span>
-                      </span>
-                    ) : (
-                      <span className="text-slate-500">Sin cobros previos</span>
-                    )}
-                  </dd>
-                </div>
-                <div className="flex items-baseline justify-between gap-2 border-t border-slate-800/60 pt-1.5">
-                  <dt className="font-semibold">Saldo pendiente</dt>
-                  <dd className="m-0 font-semibold tabular-nums text-violet-300">{formatCurrency(estadoDeposito.saldo_pendiente ?? 0)}</dd>
-                </div>
-              </dl>
-            </section>
-          )}
-          <label>
-            Monto a imputar (total)
-            <input
-              type="text"
-              inputMode="decimal"
-              value={formulario.monto}
-              onChange={actualizarCampo('monto')}
-              placeholder="Ej: 150000.00"
-              aria-invalid={!!errores.monto}
-              className={claseCampoPago(!!errores.monto)}
-            />
-            <p className="mt-1 text-xs text-slate-500">
-              {esDepositoFormulario
-                ? 'Monto de la garantía (editable para cobros parciales). Sin mora ni vencimiento.'
-                : 'Importe total a cobrar del período (capital + mora). Editable para cobros parciales o ajustes.'}
-            </p>
-            {!esDepositoFormulario && expensasContratoSeleccionado > 0 && (
-              <p className="mt-1 text-xs text-slate-400">
-                Incluye {formatCurrency(expensasContratoSeleccionado)} de expensas a cargo del inquilino.
-                El total precargado ya suma canon + expensas
-                {desglose?.esProporcional ? ' proporcionales' : ''}.
-              </p>
-            )}
-            {errores.monto && <p className="text-xs text-red-500 mt-1">{errores.monto}</p>}
-          </label>
-          <label>
-            Fecha de pago
-            <input
-              type="date"
-              value={formulario.fecha_pago}
-              onChange={actualizarCampo('fecha_pago')}
-              aria-invalid={!!errores.fecha_pago}
-              className={claseCampoPago(!!errores.fecha_pago)}
-            />
-            {errores.fecha_pago && <p className="text-xs text-red-500 mt-1">{errores.fecha_pago}</p>}
-          </label>
-          {!esDepositoFormulario && (
-          <label>
-            Período (YYYY-MM)
-            <input
-              type="month"
-              value={formulario.periodo}
-              onChange={actualizarCampo('periodo')}
-              aria-invalid={!!errores.periodo}
-              className={claseCampoPago(!!errores.periodo)}
-            />
-            {errores.periodo && <p className="text-xs text-red-500 mt-1">{errores.periodo}</p>}
-          </label>
-          )}
-          <label>
-            Medio de pago
-            <select
-              value={formulario.medio_pago}
-              onChange={actualizarCampo('medio_pago')}
-              aria-invalid={!!errores.medio_pago}
-              className={claseCampoPago(!!errores.medio_pago)}
-            >
-              <option value="">Seleccionar...</option>
-              <option value="transferencia">Transferencia</option>
-              <option value="efectivo">Efectivo</option>
-              <option value="deposito">Depósito</option>
-            </select>
-            {errores.medio_pago && <p className="text-xs text-red-500 mt-1">{errores.medio_pago}</p>}
-          </label>
-          {!esDepositoFormulario && !cargandoSaldo && saldoVisible && desglose && Number(saldoVisible.dias_retraso) > 0 && Number(desglose.mora) > 0 && (
-            <div
-              role="status"
-              className="rounded-xl border border-amber-800/60 bg-amber-950/30 px-3 py-2.5 text-sm text-amber-100"
-            >
-              <p className="m-0 font-medium">
-                El monto sugerido incluye {formatCurrency(desglose.mora)} de recargo por mora
-              </p>
-              <p className="m-0 mt-0.5 text-xs font-normal text-amber-200/80">
-                {saldoVisible.dias_retraso} {Number(saldoVisible.dias_retraso) === 1 ? 'día' : 'días'} de atraso
-                {' · '}{saldoVisible.porcentaje_mora_diaria ?? 0}% diario.
-                Si modificás el campo, se cobra exactamente el importe que indiques.
-              </p>
-            </div>
-          )}
-          {cargandoSaldo && (
-            <p className="m-0 text-sm text-slate-400">Consultando saldo del período...</p>
-          )}
-          {!esDepositoFormulario && !cargandoSaldo && saldoVisible && desglose && Number(desglose.capital) > 0 && (
-            <section
-              aria-live="polite"
-              aria-label={`Liquidación del período ${periodoLegible(saldoVisible.periodo)}`}
-              className="rounded-xl border border-slate-800/60 bg-slate-800/50 p-4 text-sm text-slate-200"
-            >
-              <h3 className="m-0 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Liquidación · {periodoLegible(saldoVisible.periodo)}
-              </h3>
-              <dl className="m-0 mt-2 space-y-1.5">
-                {expensasDesglose ? (
-                  <>
-                    <div className="flex items-baseline justify-between gap-2">
-                      <dt className="text-slate-400">
-                        {desglose.esProporcional ? 'Canon proporcional' : 'Canon mensual'}
-                        {desglose.esProporcional && desglose.diasOcupados && desglose.diasMes && (
-                          <span className="block text-xs font-normal text-slate-500">
-                            {desglose.diasOcupados}/{desglose.diasMes} días ocupados
-                          </span>
-                        )}
-                      </dt>
-                      <dd className="m-0 font-medium tabular-nums">{formatCurrency(expensasDesglose.canon)}</dd>
-                    </div>
-                    <div className="flex items-baseline justify-between gap-2">
-                      <dt className="text-slate-400">
-                        {desglose.esProporcional ? 'Expensas proporcionales' : 'Expensas'}
-                      </dt>
-                      <dd className="m-0 font-medium tabular-nums">{formatCurrency(expensasDesglose.expensas)}</dd>
-                    </div>
-                    <div className="flex items-baseline justify-between gap-2">
-                      <dt className="text-slate-400">Total pactado</dt>
-                      <dd className="m-0 font-medium tabular-nums">{formatCurrency(desglose.canon)}</dd>
-                    </div>
-                  </>
-                ) : (
-                  <div className="flex items-baseline justify-between gap-2">
-                    <dt className="text-slate-400">Canon pactado</dt>
-                    <dd className="m-0 font-medium tabular-nums">{formatCurrency(desglose.canon)}</dd>
-                  </div>
-                )}
-                <div className="flex items-baseline justify-between gap-2">
-                  <dt className="text-slate-400">Pagado a la fecha</dt>
-                  <dd className="m-0 tabular-nums">
-                    {Number(desglose.pagado) > 0 ? (
-                      <span className="font-medium text-emerald-400">
-                        −{formatCurrency(desglose.pagado)}{' '}
-                        <span className="text-xs font-normal text-slate-400">(Acreditado)</span>
-                      </span>
-                    ) : (
-                      <span className="text-slate-500">Sin pagos previos</span>
-                    )}
-                  </dd>
-                </div>
-                <div className="flex items-baseline justify-between gap-2 border-t border-slate-800/60 pt-1.5">
-                  <dt className="font-semibold">Saldo de capital
-                    <span className="block text-xs font-normal text-slate-400">Base de cálculo de la mora</span>
-                  </dt>
-                  <dd className="m-0 font-semibold tabular-nums">{formatCurrency(desglose.capital)}</dd>
-                </div>
-                <div className="flex items-baseline justify-between gap-2">
-                  <dt className="text-slate-400">Mora por retraso</dt>
-                  <dd className="m-0 tabular-nums">
-                    {Number(saldoVisible.dias_retraso) > 0 && Number(desglose.mora) > 0 ? (
-                      <span className="font-medium text-amber-300">
-                        +{formatCurrency(desglose.mora)}{' '}
-                        <span className="text-xs font-normal text-slate-400">
-                          ({saldoVisible.dias_retraso} {Number(saldoVisible.dias_retraso) === 1 ? 'día' : 'días'} · {saldoVisible.porcentaje_mora_diaria ?? 0}% diario)
-                        </span>
-                      </span>
-                    ) : saldoVisible.exento_mora_retroactiva ? (
-                      <span className="font-medium text-emerald-400">
-                        Sin mora{' '}
-                        <span className="text-xs font-normal text-slate-400">
-                          (contrato cargado este mes: corre desde el {formatearFecha(saldoVisible.mora_desde)})
-                        </span>
-                      </span>
-                    ) : (
-                      <span className="font-medium text-emerald-400">Sin mora</span>
-                    )}
-                  </dd>
-                </div>
-                <div className="flex items-baseline justify-between gap-2 border-t border-slate-800/60 pt-1.5">
-                  <dt className="font-bold">Total exigible</dt>
-                  <dd className="m-0 text-lg font-bold tabular-nums text-emerald-400">
-                    {formatCurrency(desglose.total)}
-                  </dd>
-                </div>
-              </dl>
-              <p className="m-0 mt-2 text-xs text-slate-400">
-                Vencimiento: {formatearFecha(saldoVisible.fecha_vencimiento)} · Liquidado al {formatearFecha(saldoVisible._fecha)}
-              </p>
-            </section>
-          )}
-          {!esDepositoFormulario && !cargandoSaldo && saldoVisible && desglose && Number(desglose.capital) <= 0 && (
-            <p role="alert" className="m-0 text-sm text-rose-400">
-              El período {saldoVisible.periodo} ya se encuentra totalmente saldado.
-            </p>
-          )}
-          {errorFormulario && (
-            <p role="alert" className="m-0 text-sm text-rose-400">{errorFormulario}</p>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={solicitarCerrarCreacion}
-              className="rounded-xl border border-slate-800/80 bg-slate-900/60 px-4 py-2 text-sm font-medium text-slate-300 transition-all hover:bg-slate-800/80"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={guardando}
-              className="flex-1 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-50"
-            >
-              {guardando ? 'Guardando...' : 'Guardar pago'}
-            </button>
-          </div>
-        </form>
+        <FormularioRegistroPago
+          referenciaFormulario={referenciaFormulario}
+          formulario={formulario}
+          errores={errores}
+          errorFormulario={errorFormulario}
+          guardando={guardando}
+          esDepositoFormulario={esDepositoFormulario}
+          contratosActivos={contratosActivos}
+          contratosConDepositoPendiente={contratosConDepositoPendiente}
+          inquilinoPorId={inquilinoPorId}
+          propiedadPorId={propiedadPorId}
+          expensasContratoSeleccionado={expensasContratoSeleccionado}
+          cargandoDeposito={cargandoDeposito}
+          estadoDeposito={estadoDeposito}
+          cargandoSaldo={cargandoSaldo}
+          saldoVisible={saldoVisible}
+          desglose={desglose}
+          expensasDesglose={expensasDesglose}
+          onCambiarCampo={manejarCambioCampo}
+          onEnviar={manejarEnvio}
+          onCancelar={solicitarCerrarCreacion}
+        />
       )}
 
       <div className="mt-5">
-        {/* Conmutador operativo: pendientes proactivos vs recibos ya cobrados. */}
         <div role="tablist" aria-label="Bandeja de cobranzas del mes" className="mb-4 inline-flex rounded-xl border border-slate-800 bg-slate-950/60 p-1">
           <button
             type="button"
@@ -927,11 +598,7 @@ export default function PagosPage() {
         {vista === 'pendientes' && (
           <>
             {cargandoPendientes && (
-              <SkeletonTabla
-                filas={6}
-                columnas={7}
-                etiqueta="Cargando cobros pendientes…"
-              />
+              <SkeletonTabla filas={6} columnas={7} etiqueta="Cargando cobros pendientes…" />
             )}
             {!cargandoPendientes && errorPendientes && (
               <p role="alert" className="text-sm text-rose-400">{errorPendientes}</p>
@@ -941,11 +608,11 @@ export default function PagosPage() {
                 {avisoCobro && (
                   <div
                     role={avisoCobro.tipo === 'error' ? 'alert' : 'status'}
-                      className={`mb-3 flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm ${
-                        avisoCobro.tipo === 'error'
-                          ? 'border-rose-500/30 bg-rose-500/10 text-rose-300'
-                          : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                      }`}
+                    className={`mb-3 flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm ${
+                      avisoCobro.tipo === 'error'
+                        ? 'border-rose-500/30 bg-rose-500/10 text-rose-300'
+                        : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                    }`}
                   >
                     <span>{avisoCobro.mensaje}</span>
                     <button
@@ -1055,16 +722,15 @@ export default function PagosPage() {
             )}
           </>
         )}
+
         {vista === 'cobrados' && (
           <>
             {cargando && (
               <SkeletonTabla filas={6} columnas={9} etiqueta="Cargando pagos…" />
             )}
-
             {!cargando && error && (
               <p role="alert" className="text-sm text-rose-400">{error}</p>
             )}
-
             {!cargando && !error && (
               <>
                 <div className="mb-3 flex flex-wrap items-center gap-3">
@@ -1149,20 +815,20 @@ export default function PagosPage() {
         <ModalEditarPago
           pago={pagoEnEdicion}
           onClose={() => setPagoEnEdicion(null)}
-          onGuardado={() => { setPagoEnEdicion(null); cargarDatos(); }}
+          onGuardado={() => {
+            setPagoEnEdicion(null);
+            setCargando(true);
+            setCargandoPendientes(true);
+            cargarDatos();
+          }}
         />
       )}
 
-      <ConfirmModal
-        isOpen={!!pagoAEliminar}
-        title="Eliminar pago"
-        message={pagoAEliminar ? `¿Eliminar el registro de pago #${pagoAEliminar.id} (${periodoLegible(pagoAEliminar.periodo)} · ${formatCurrency(pagoAEliminar.monto)})? Esta acción no se puede deshacer y alterará el saldo del período.` : ''}
-        confirmText="Eliminar"
-        cancelText="Cancelar"
-        variant="danger"
-        loading={pagoAEliminar ? eliminandoId === pagoAEliminar.id : false}
-        onConfirm={confirmarEliminar}
-        onClose={() => { if (!eliminandoId) setPagoAEliminar(null); }}
+      <ModalAnularPago
+        pago={pagoAEliminar}
+        anulando={pagoAEliminar ? eliminandoId === pagoAEliminar.id : false}
+        onConfirmar={confirmarAnulacion}
+        onCerrar={() => { if (!eliminandoId) setPagoAEliminar(null); }}
       />
 
       <ConfirmModal

@@ -39,7 +39,7 @@ def registrar_comandos(app) -> None:
     @click.option(
         "--password",
         required=True,
-        help="Contraseña inicial del administrador.",
+        help="Contraseña inicial del administrador (mínimo 12 caracteres).",
     )
     def crear_propietario(nombre: str, email: str, password: str):
         """Crea una cuenta de propietario con su usuario administrador."""
@@ -224,7 +224,7 @@ def registrar_comandos(app) -> None:
 
         Ejemplos:\n
         \b
-            flask poblar-demo --email matiasdanielchiacchio@gmail.com --yes
+            flask poblar-demo --email admin@demo.example --yes
             flask poblar-demo --cuenta-id 1 --yes
             flask poblar-demo --cuenta "Inmobiliaria Demo" --yes
         """

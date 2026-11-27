@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, CircleExclamationPoint, CircleCheck, KeyRound, LoaderCircle, ShieldCheck } from 'lucide-react';
 import { restablecerClave } from '../api/authService';
@@ -14,16 +14,27 @@ const botonPrimario =
 export default function ResetPasswordPage() {
   const [parametros] = useSearchParams();
   const navigate = useNavigate();
-  const token = parametros.get('token') ?? '';
+  // Captura el token en memoria y lo remueve de la barra de direcciones/historial.
+  const [token] = useState(() => parametros.get('token') ?? '');
   const [nueva, setNueva] = useState('');
   const [confirmacion, setConfirmacion] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [exito, setExito] = useState('');
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    if (window.location.search && window.history?.replaceState) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+  }, []);
+
   const enviar = async (e) => {
     e.preventDefault();
     setError('');
+    if (nueva.length < 8) {
+      setError('La contraseña debe tener al menos 8 caracteres (12 para administradores).');
+      return;
+    }
     if (nueva !== confirmacion) {
       setError('Las contraseñas no coinciden.');
       return;
@@ -41,7 +52,6 @@ export default function ResetPasswordPage() {
 
   return (
     <div className="relative flex min-h-svh w-full items-center justify-center overflow-hidden bg-slate-950 px-4 py-8 text-slate-100 sm:px-6">
-      {/* Fondo decorativo (idéntico al login) */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0">
         <div className="absolute -top-32 left-1/2 h-96 w-[42rem] -translate-x-1/2 rounded-full bg-emerald-500/15 blur-3xl" />
         <div className="absolute -bottom-40 -left-32 h-96 w-96 rounded-full bg-emerald-600/10 blur-3xl" />
@@ -59,7 +69,7 @@ export default function ResetPasswordPage() {
               Nueva contraseña
             </h1>
             <p className="mt-0.5 text-sm text-slate-400">
-              Elegí una clave de al menos 6 caracteres.
+              Elegí una clave de al menos 8 caracteres (12 para administradores).
             </p>
           </div>
         </div>
@@ -100,7 +110,7 @@ export default function ResetPasswordPage() {
               value={nueva}
               onChange={(e) => setNueva(e.target.value)}
               required
-              minLength={6}
+              minLength={8}
               disabled={enviando || Boolean(exito)}
               className={entradaClase}
               wrapperClassName="mb-4"
@@ -114,7 +124,7 @@ export default function ResetPasswordPage() {
               value={confirmacion}
               onChange={(e) => setConfirmacion(e.target.value)}
               required
-              minLength={6}
+              minLength={8}
               disabled={enviando || Boolean(exito)}
               className={entradaClase}
               wrapperClassName="mb-2"

@@ -123,14 +123,14 @@ def run_seed_mora() -> None:
             "tipo": tipo,
             "precio_base": canon,
             **extras,
-        })
+        }, cuenta_id=1)
         inquilino = inquilino_service.crear_inquilino({
             "nombre": nombre,
             "apellido": apellido,
             "dni": dni,
             "telefono": telefono,
             "email": email,
-        })
+        }, cuenta_id=1)
         contrato = contrato_service.crear_contrato(
             propiedad_id=propiedad.id,
             inquilino_id=inquilino.id,
@@ -139,6 +139,7 @@ def run_seed_mora() -> None:
             monto_mensual=canon,
             dia_pago=DIA_PAGO,
             porcentaje_mora_diaria=mora_diaria,
+            cuenta_id=1,
         )
         # Historial: período previo pagado íntegro y en término.
         pago_service.registrar_pago(
@@ -147,6 +148,7 @@ def run_seed_mora() -> None:
             fecha_pago=f"{periodo_historial}-{DIA_PAGO:02d}",
             periodo=periodo_historial,
             medio_pago="transferencia",
+            cuenta_id=1,
         )
         if indice == INDICE_PAGO_PARCIAL:
             # Mitad del canon 5 días tarde: persiste mora y deja saldo.
@@ -156,6 +158,7 @@ def run_seed_mora() -> None:
                 fecha_pago=(vencimiento_mora + timedelta(days=5)).isoformat(),
                 periodo=periodo_mora,
                 medio_pago="efectivo",
+                cuenta_id=1,
             )
             print(f"[OK] Contrato #{contrato.id} ({nombre} {apellido}): pago parcial tardío, "
                   f"saldo en mora para {periodo_mora}.")
@@ -167,7 +170,7 @@ def run_seed_mora() -> None:
     print(f"\n[RESUMEN] Casos creados: {creados} | omitidos (ya existían): {omitidos}")
 
     # Verificación: la bandeja debe mostrarlos con días de atraso > 0.
-    bandeja = pago_service.listar_cobros_pendientes(periodo_mora)
+    bandeja = pago_service.listar_cobros_pendientes(periodo_mora, cuenta_id=1)
     print(f"\n[VERIFICACION] Bandeja {bandeja['periodo']}: {len(bandeja['pendientes'])} cobro(s) pendiente(s).")
     for fila in bandeja["pendientes"]:
         print(f"   Contrato #{fila['contrato_id']} | {fila['inquilino_nombre']} | "

@@ -1,8 +1,9 @@
 """Modelo de dominio Propiedad."""
-from datetime import datetime
 from decimal import Decimal
 
 from app import db
+from app.utils.fechas import ahora_utc_naive
+from app.utils.formato import formatear_direccion_completa
 
 
 class Propiedad(db.Model):
@@ -47,7 +48,10 @@ class Propiedad(db.Model):
     # cañerías"). Es contexto operativo, no historial: el servicio lo limpia
     # cuando la propiedad vuelve a 'disponible' o pasa a 'alquilada'.
     motivo_mantenimiento = db.Column(db.String(255), nullable=True)
-    fecha_creacion = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    activo = db.Column(db.Boolean, nullable=False, default=True, index=True)
+    archivado_en = db.Column(db.DateTime, nullable=True)
+    actualizado_en = db.Column(db.DateTime, nullable=True, onupdate=ahora_utc_naive)
+    fecha_creacion = db.Column(db.DateTime, nullable=False, default=ahora_utc_naive)
 
     # Relación uno a muchos con contratos.
     contratos = db.relationship("Contrato", back_populates="propiedad", lazy="select")
@@ -64,12 +68,16 @@ class Propiedad(db.Model):
 
     def to_dict(self) -> dict:
         """Serializa la propiedad a diccionario apto para JSON."""
-        precio = float(self.precio_base) if self.precio_base is not None else None
-        expensas = float(self.expensas) if self.expensas is not None else None
-        if precio is not None:
-            costo_total = precio + (expensas or 0.0)
-        else:
-            costo_total = None
+        precio_dec = Decimal(str(self.precio_base)) if self.precio_base is not None else None
+        expensas_dec = Decimal(str(self.expensas)) if self.expensas is not None else None
+        costo_total_dec = (
+            precio_dec + (expensas_dec or Decimal("0.00"))
+            if precio_dec is not None
+            else None
+        )
+        precio = float(precio_dec) if precio_dec is not None else None
+        expensas = float(expensas_dec) if expensas_dec is not None else None
+        costo_total = float(costo_total_dec) if costo_total_dec is not None else None
         return {
             "id": self.id,
             "cuenta_id": self.cuenta_id,
@@ -98,18 +106,14 @@ class Propiedad(db.Model):
             "motivo_mantenimiento": self.motivo_mantenimiento,
             # Costo total mensual estimado (alquiler + expensas) para renderizado.
             "costo_total_mensual": costo_total,
+            "activo": True if self.activo is None else bool(self.activo),
+            "archivado_en": self.archivado_en.isoformat() if self.archivado_en else None,
             "fecha_creacion": self.fecha_creacion.isoformat() if self.fecha_creacion else None,
         }
 
     def _direccion_completa(self) -> str:
-        """Delegado a `propiedad_service.direccion_completa` (import diferido).
-
-        Ante cualquier inconsistencia retorna la dirección base para no
-        romper la serialización del listado.
-        """
+        """Formatea dirección con unidad sin importar módulos de servicios."""
         try:
-            from app.services import propiedad_service
-
-            return propiedad_service.direccion_completa(self)
+            return formatear_direccion_completa(self)
         except Exception:
             return self.direccion or "—"

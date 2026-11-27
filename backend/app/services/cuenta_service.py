@@ -1,10 +1,10 @@
 """Lógica de negocio de cuentas (tenants): alta, consulta y baja de propietarios."""
-from datetime import datetime
-
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import joinedload
 
 from app import db
 from app.models.cuenta import Cuenta
+from app.utils.fechas import ahora_utc_naive
 
 
 def crear_cuenta_con_admin(
@@ -103,36 +103,84 @@ def exportar_datos_cuenta(cuenta_id: int) -> dict:
     cuenta = obtener_cuenta(cuenta_id)
     identificador = cuenta.id
 
-    def _listar(modelo):
-        return (
-            modelo.query.filter_by(cuenta_id=identificador)
-            .order_by(modelo.id.asc())
-            .all()
+    def _listar(modelo, opciones=()):
+        consulta = modelo.query.filter_by(cuenta_id=identificador).order_by(
+            modelo.id.asc()
         )
+        if opciones:
+            consulta = consulta.options(*opciones)
+        return consulta.all()
 
     return {
-        "generado_en": datetime.utcnow().isoformat() + "Z",
+        "generado_en": ahora_utc_naive().isoformat() + "Z",
         "cuenta": cuenta.to_dict(),
         "usuarios": [usuario.to_dict() for usuario in _listar(Usuario)],
-        "propiedades": [propiedad.to_dict() for propiedad in _listar(Propiedad)],
+        "propiedades": [
+            propiedad.to_dict()
+            for propiedad in _listar(
+                Propiedad, (joinedload(Propiedad.propietario),)
+            )
+        ],
         "propietarios": [
             propietario.to_dict() for propietario in _listar(Propietario)
         ],
         "inquilinos": [inquilino.to_dict() for inquilino in _listar(Inquilino)],
-        "contratos": [contrato.to_dict() for contrato in _listar(Contrato)],
+        "contratos": [
+            contrato.to_dict()
+            for contrato in _listar(
+                Contrato, (joinedload(Contrato.propiedad),)
+            )
+        ],
         "pagos": [pago.to_dict() for pago in _listar(Pago)],
     }
+
+
+def actualizar_datos_bancarios(cuenta_id: int, datos: dict) -> Cuenta:
+    """Actualiza los datos bancarios de transferencia del tenant."""
+    if not isinstance(datos, dict):
+        raise ValueError("Los datos bancarios deben ser un diccionario.")
+    cuenta = obtener_cuenta(cuenta_id)
+    limites = {
+        "transfer_banco": ("El banco", 100),
+        "transfer_cbu": ("El CBU/CVU", 50),
+        "transfer_alias": ("El alias", 100),
+        "transfer_titular": ("El titular", 150),
+    }
+    cambios = False
+    for campo, (etiqueta, maximo) in limites.items():
+        if campo not in datos:
+            continue
+        valor = datos.get(campo)
+        if valor is None or (isinstance(valor, str) and not valor.strip()):
+            setattr(cuenta, campo, None)
+        else:
+            if not isinstance(valor, str):
+                raise ValueError(f"{etiqueta} debe ser texto.")
+            limpio = valor.strip()
+            if len(limpio) > maximo:
+                raise ValueError(f"{etiqueta} no puede superar {maximo} caracteres.")
+            setattr(cuenta, campo, limpio)
+        cambios = True
+    if not cambios:
+        raise ValueError("Debe enviar al menos un campo bancario para actualizar.")
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+    return cuenta
 
 
 def eliminar_cuenta(cuenta_id: int) -> bool:
     """Elimina la cuenta y todos sus datos dependientes en una transacción.
 
     La cascada ORM de Cuenta (delete-orphan hacia usuarios, propiedades,
-    inquilinos, contratos y pagos, más la cascada Contrato -> pagos) borra
-    el grafo completo del tenant sin requerir ON DELETE CASCADE en la base
-    existente. Ante cualquier fallo hace rollback y relanza la excepción.
-    Retorna True si la cuenta fue eliminada.
+    inquilinos, contratos, pagos y auditoría) borra el grafo completo del
+    tenant sin requerir ON DELETE CASCADE en la base existente. Además
+    retira adjuntos digitales en disco/nube post-commit en best effort.
     """
+    from app.models.contrato import Contrato
+
     try:
         identificador = int(cuenta_id)
     except (TypeError, ValueError):
@@ -140,10 +188,25 @@ def eliminar_cuenta(cuenta_id: int) -> bool:
     if identificador == 1:
         raise ValueError("No se puede eliminar la cuenta principal del sistema (id=1).")
     cuenta = obtener_cuenta(identificador)
+    adjuntos = [
+        fila[0]
+        for fila in db.session.query(Contrato.archivo_adjunto)
+        .filter(Contrato.cuenta_id == identificador, Contrato.archivo_adjunto.isnot(None))
+        .all()
+        if fila[0]
+    ]
     try:
         db.session.delete(cuenta)
         db.session.commit()
     except Exception:
         db.session.rollback()
         raise
+    if adjuntos:
+        from app.services.contrato_service import _retirar_adjunto_previo
+
+        for adjunto in adjuntos:
+            try:
+                _retirar_adjunto_previo(adjunto, None)
+            except Exception:
+                pass
     return True

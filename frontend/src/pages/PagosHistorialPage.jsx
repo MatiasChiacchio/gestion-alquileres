@@ -1,15 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, RotateCcwClock, Search } from 'lucide-react';
 import { getContratos } from '../api/contratoService';
 import { getInquilinos } from '../api/inquilinoService';
-import { deletePago, getPagos } from '../api/pagoService';
+import { anularPago, getPagos } from '../api/pagoService';
 import { getPropiedades } from '../api/propiedadService';
-import ConfirmModal from '../components/ConfirmModal.jsx';
 import ModalAlerta from '../components/ModalAlerta.jsx';
 import ModalComprobante from '../components/ModalComprobante.jsx';
 import ModalEditarPago from '../components/ModalEditarPago.jsx';
 import TablaPagos from '../components/TablaPagos.jsx';
+import ModalAnularPago from '../components/pagos/ModalAnularPago.jsx';
 import SkeletonTabla from '../components/ui/SkeletonTabla.jsx';
 import Paginacion from '../components/ui/Paginacion.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -17,6 +17,8 @@ import useDebounce from '../hooks/useDebounce.js';
 import usePaginacion from '../hooks/usePaginacion.js';
 import {
   calcularEstadoPagos,
+  esDeposito,
+  esPagoAnulado,
   esPeriodoSaldado,
   filtrarPagosPorTexto,
   periodoLegible,
@@ -34,47 +36,64 @@ export default function PagosHistorialPage() {
   const [alerta, setAlerta] = useState(null);
 
   const [mes, setMes] = useState('');
+  const [incluirAnulados, setIncluirAnulados] = useState(false);
   const [filtroEstado, setFiltroEstado] = useState('todos');
   const [busqueda, setBusqueda] = useState('');
-  // El texto se difiere: el filtro no se recalcula en cada pulsación.
   const busquedaDiferida = useDebounce(busqueda, 250);
 
   const [comprobante, setComprobante] = useState(null);
   const [pagoEnEdicion, setPagoEnEdicion] = useState(null);
   const [pagoAEliminar, setPagoAEliminar] = useState(null);
   const [eliminandoId, setEliminandoId] = useState(null);
+  const [recargaTick, setRecargaTick] = useState(0);
 
-  // El período se filtra en el servidor; estado y búsqueda son reactivos locales.
-  const cargarHistorial = async (mesFiltro) => {
-    try {
-      setCargando(true);
-      setError(null);
-      const [datosPagos, datosContratos, datosInquilinos, datosPropiedades] = await Promise.all([
-        getPagos(mesFiltro ? { periodo: mesFiltro } : {}),
-        getContratos(),
-        getInquilinos(),
-        getPropiedades(),
-      ]);
-      setPagos(Array.isArray(datosPagos) ? datosPagos : []);
-      setContratos(Array.isArray(datosContratos) ? datosContratos : []);
-      setInquilinos(Array.isArray(datosInquilinos) ? datosInquilinos : []);
-      setPropiedades(Array.isArray(datosPropiedades) ? datosPropiedades : []);
-    } catch (err) {
-      console.error('Error al traer historial de pagos:', err);
-      setError('No se pudo cargar el historial. Verificá que el backend esté corriendo en http://127.0.0.1:5000.');
-      setPagos([]);
-    } finally {
-      setCargando(false);
-    }
-  };
+  const solicitarRecarga = useCallback(() => {
+    setCargando(true);
+    setRecargaTick((t) => t + 1);
+  }, []);
 
   useEffect(() => {
-    cargarHistorial(mes);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mes]);
+    const controlador = new AbortController();
+    const filtros = {};
+    if (mes) filtros.periodo = mes;
+    if (incluirAnulados) filtros.incluir_anulados = true;
+    Promise.all([
+      getPagos(filtros, { signal: controlador.signal }),
+      getContratos({}, { signal: controlador.signal }),
+      getInquilinos({ incluir_inactivos: true }, { signal: controlador.signal }),
+      getPropiedades({ incluir_inactivos: true }, { signal: controlador.signal }),
+    ])
+      .then(([datosPagos, datosContratos, datosInquilinos, datosPropiedades]) => {
+        setPagos(Array.isArray(datosPagos) ? datosPagos : []);
+        setContratos(Array.isArray(datosContratos) ? datosContratos : []);
+        setInquilinos(Array.isArray(datosInquilinos) ? datosInquilinos : []);
+        setPropiedades(Array.isArray(datosPropiedades) ? datosPropiedades : []);
+        setError(null);
+      })
+      .catch((err) => {
+        if (err?.code === 'ERR_CANCELED') return;
+        console.error('Error al traer historial de pagos:', err);
+        setError('No se pudo cargar el historial de pagos. Verificá tu conexión e intentá nuevamente.');
+        setPagos([]);
+      })
+      .finally(() => {
+        setCargando(false);
+      });
+    return () => controlador.abort();
+  }, [mes, incluirAnulados, recargaTick]);
 
-  // Mapas de relaciones memoizados: son props de filas `memo` (TablaPagos) y
-  // deben conservar identidad entre renders.
+  const alCambiarMes = (nuevoMes) => {
+    setMes(nuevoMes);
+    setCargando(true);
+    paginacion.resetear();
+  };
+
+  const alCambiarIncluirAnulados = (checked) => {
+    setIncluirAnulados(checked);
+    setCargando(true);
+    paginacion.resetear();
+  };
+
   const contratoPorId = useMemo(
     () => Object.fromEntries(contratos.filter(Boolean).map((c) => [c.id, c])),
     [contratos],
@@ -94,41 +113,43 @@ export default function PagosHistorialPage() {
 
   const estadoPagoPorId = useMemo(
     () => calcularEstadoPagos(pagos, contratos, propiedades),
-    [pagos, contratos, propiedades]
+    [pagos, contratos, propiedades],
   );
 
   const pagosFiltrados = useMemo(() => {
     const porTexto = filtrarPagosPorTexto(pagos, busquedaDiferida, mapas, true);
     if (filtroEstado === 'todos') return porTexto;
     return porTexto.filter((pago) => {
-      if (!pago) return false;
+      if (!pago || esDeposito(pago) || esPagoAnulado(pago)) return false;
       const saldado = esPeriodoSaldado(estadoPagoPorId, pago?.id);
       return filtroEstado === 'total' ? saldado : !saldado;
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pagos, busquedaDiferida, filtroEstado, estadoPagoPorId, contratos, inquilinos, propiedades]);
+  }, [pagos, busquedaDiferida, mapas, filtroEstado, estadoPagoPorId]);
 
   const paginacion = usePaginacion(pagosFiltrados, { porPagina: 10 });
 
   const totalSeleccion = useMemo(
-    () => pagosFiltrados.reduce((acum, pago) => acum + (Number(pago?.monto) || 0), 0),
-    [pagosFiltrados]
+    () =>
+      pagosFiltrados
+        .filter((pago) => !esPagoAnulado(pago))
+        .reduce((acum, pago) => acum + (Number(pago?.monto) || 0), 0),
+    [pagosFiltrados],
   );
 
-  const confirmarEliminar = async () => {
+  const confirmarAnulacion = async (motivo) => {
     if (!pagoAEliminar) return;
     try {
       setEliminandoId(pagoAEliminar.id);
-      await deletePago(pagoAEliminar.id);
+      await anularPago(pagoAEliminar.id, motivo);
       setPagoAEliminar(null);
-      await cargarHistorial(mes);
+      solicitarRecarga();
     } catch (err) {
-      console.error('Error al eliminar pago:', err);
+      console.error('Error al anular pago:', err);
       const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
       setPagoAEliminar(null);
       setAlerta({
-        titulo: 'No se puede eliminar el pago',
-        mensaje: mensajeBackend || 'No se pudo eliminar el pago. Intentá de nuevo.',
+        titulo: 'No se puede anular el pago',
+        mensaje: mensajeBackend || 'No se pudo anular el pago. Intentá de nuevo.',
       });
     } finally {
       setEliminandoId(null);
@@ -143,7 +164,7 @@ export default function PagosHistorialPage() {
             <RotateCcwClock size={22} /> Historial de pagos
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Auditoría de pagos: filtrá por período o estado, con comprobante PDF, edición y baja.
+            Auditoría de pagos: filtrá por período, anulaciones o estado, con comprobante PDF y edición controlada.
           </p>
         </div>
         <Link
@@ -160,14 +181,14 @@ export default function PagosHistorialPage() {
           <input
             type="month"
             value={mes}
-            onChange={(e) => setMes(e.target.value)}
+            onChange={(e) => alCambiarMes(e.target.value)}
             aria-label="Filtrar historial por mes"
             className="mt-1 block rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none transition-all [color-scheme:dark] focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50"
           />
         </label>
         <button
           type="button"
-          onClick={() => setMes('')}
+          onClick={() => alCambiarMes('')}
           aria-pressed={mes === ''}
           title="Ver todos los meses sin restricción de período"
           className={`rounded-xl border px-3 py-2 text-sm font-medium transition-all ${mes === '' ? 'border-emerald-600 bg-emerald-600 text-white shadow-lg shadow-emerald-600/20' : 'border-slate-800/80 bg-slate-900/60 text-slate-300 hover:bg-slate-800/80'}`}
@@ -178,7 +199,7 @@ export default function PagosHistorialPage() {
           Estado
           <select
             value={filtroEstado}
-            onChange={(e) => setFiltroEstado(e.target.value)}
+            onChange={(e) => { setFiltroEstado(e.target.value); paginacion.resetear(); }}
             aria-label="Filtrar historial por estado financiero"
             className="mt-1 block rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none transition-all [color-scheme:dark] focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50"
           >
@@ -186,6 +207,15 @@ export default function PagosHistorialPage() {
             <option value="total">Cancelación total</option>
             <option value="cuenta">Pago a cuenta (con deuda)</option>
           </select>
+        </label>
+        <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-2 text-sm text-slate-300 hover:bg-slate-800/80">
+          <input
+            type="checkbox"
+            checked={incluirAnulados}
+            onChange={(e) => alCambiarIncluirAnulados(e.target.checked)}
+            className="h-4 w-4 accent-emerald-600"
+          />
+          Mostrar anulados
         </label>
         <div className="relative min-w-52 flex-1">
           <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
@@ -212,7 +242,7 @@ export default function PagosHistorialPage() {
             <p className="mb-3 text-sm text-slate-400">
               {mes === '' ? 'Todos los meses' : periodoLegible(mes)}
               {' · '}{pagosFiltrados.length} pago(s)
-              {' · '}Total: <strong className="tabular-nums">{formatCurrency(totalSeleccion)}</strong>
+              {' · '}Total vigente: <strong className="tabular-nums">{formatCurrency(totalSeleccion)}</strong>
             </p>
             {pagosFiltrados.length === 0 ? (
               <p className="text-sm text-slate-400">Sin pagos para los filtros seleccionados.</p>
@@ -257,20 +287,15 @@ export default function PagosHistorialPage() {
         <ModalEditarPago
           pago={pagoEnEdicion}
           onClose={() => setPagoEnEdicion(null)}
-          onGuardado={() => { setPagoEnEdicion(null); cargarHistorial(mes); }}
+          onGuardado={() => { setPagoEnEdicion(null); solicitarRecarga(); }}
         />
       )}
 
-      <ConfirmModal
-        isOpen={!!pagoAEliminar}
-        title="Eliminar pago"
-        message={pagoAEliminar ? `¿Eliminar el registro de pago #${pagoAEliminar.id} (${periodoLegible(pagoAEliminar.periodo)} · ${formatCurrency(pagoAEliminar.monto)})? Esta acción no se puede deshacer y alterará el saldo del período.` : ''}
-        confirmText="Eliminar"
-        cancelText="Cancelar"
-        variant="danger"
-        loading={pagoAEliminar ? eliminandoId === pagoAEliminar.id : false}
-        onConfirm={confirmarEliminar}
-        onClose={() => { if (!eliminandoId) setPagoAEliminar(null); }}
+      <ModalAnularPago
+        pago={pagoAEliminar}
+        anulando={pagoAEliminar ? eliminandoId === pagoAEliminar.id : false}
+        onConfirmar={confirmarAnulacion}
+        onCerrar={() => { if (!eliminandoId) setPagoAEliminar(null); }}
       />
 
       <ModalAlerta

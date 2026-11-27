@@ -4,7 +4,6 @@ from decimal import Decimal
 
 import pytest
 
-from app import db
 from app.models.contrato import Contrato
 from app.models.cuenta import Cuenta
 from app.models.inquilino import Inquilino

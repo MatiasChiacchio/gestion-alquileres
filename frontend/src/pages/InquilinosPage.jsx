@@ -1,13 +1,22 @@
-import { useEffect, useMemo, useState } from 'react';
-import { SquarePen, MessageCircle, Search, Trash, X } from 'lucide-react';
-import { createInquilino, deleteInquilino, getInquilinos, updateInquilino } from '../api/inquilinoService';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { Archive, ArchiveRestore, SquarePen, MessageCircle, Search, Trash, X } from 'lucide-react';
+import {
+  archivarInquilino,
+  createInquilino,
+  deleteInquilino,
+  getInquilinos,
+  reactivarInquilino,
+  updateInquilino,
+} from '../api/inquilinoService';
 import { getContratos } from '../api/contratoService';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import BadgeEstado from '../components/ui/BadgeEstado.jsx';
 import ActionMenu from '../components/ui/ActionMenu.jsx';
+import DialogoNativo from '../components/ui/DialogoNativo.jsx';
 import SkeletonTabla from '../components/ui/SkeletonTabla.jsx';
 import Paginacion from '../components/ui/Paginacion.jsx';
 import { estaProximoAVencer } from '../utils/vencimientos.js';
+import { normalizarTelefonoAR } from '../utils/pagos.js';
 import ModalAlerta from '../components/ModalAlerta.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import useDebounce from '../hooks/useDebounce.js';
@@ -44,21 +53,22 @@ const claseCampoInquilino = (hayError) =>
     : `${CLASE_INPUT_BASE_INQUILINO} border-slate-800 focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50`;
 
 export default function InquilinosPage() {
+  const idTituloEdicion = useId();
   const { isAdmin } = useAuth();
   const [inquilinos, setInquilinos] = useState([]);
-  // Contratos para la insignia de situación contractual (null = aún no
-  // cargados o no disponibles: la columna muestra "—" sin inventar datos).
   const [contratos, setContratos] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
   const [alerta, setAlerta] = useState(null);
+  const [mostrarArchivados, setMostrarArchivados] = useState(false);
+  const [recargaTick, setRecargaTick] = useState(0);
+
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
   const [formulario, setFormulario] = useState(valoresIniciales);
   const [guardando, setGuardando] = useState(false);
   const [errorFormulario, setErrorFormulario] = useState(null);
   const [errores, setErrores] = useState({});
 
-  // Estado para edición en modal
   const [inquilinoEnEdicion, setInquilinoEnEdicion] = useState(null);
   const [formEdicion, setFormEdicion] = useState(valoresIniciales);
   const [guardandoEdicion, setGuardandoEdicion] = useState(false);
@@ -66,56 +76,58 @@ export default function InquilinosPage() {
   const [erroresEdicion, setErroresEdicion] = useState({});
   const [eliminandoId, setEliminandoId] = useState(null);
   const [inquilinoAEliminar, setInquilinoAEliminar] = useState(null);
+  const [inquilinoAArchivar, setInquilinoAArchivar] = useState(null);
   const [descartePendiente, setDescartePendiente] = useState(null);
   const [confirmarGuardadoEdicion, setConfirmarGuardadoEdicion] = useState(false);
   const [busqueda, setBusqueda] = useState('');
-  // El filtro se recalcula sobre el texto diferido (no en cada pulsación).
   const busquedaDiferida = useDebounce(busqueda, 250);
+
+  const solicitarRecarga = useCallback(() => {
+    setCargando(true);
+    setRecargaTick((t) => t + 1);
+  }, []);
+
+  useEffect(() => {
+    const controlador = new AbortController();
+    Promise.all([
+      getInquilinos(
+        mostrarArchivados ? { incluir_inactivos: true } : {},
+        { signal: controlador.signal },
+      ),
+      getContratos({}, { signal: controlador.signal }).catch(() => null),
+    ])
+      .then(([datosInquilinos, datosContratos]) => {
+        setInquilinos(Array.isArray(datosInquilinos) ? datosInquilinos : []);
+        setContratos(Array.isArray(datosContratos) ? datosContratos : null);
+        setError(null);
+      })
+      .catch((err) => {
+        if (err?.code === 'ERR_CANCELED') return;
+        console.error('Error al traer inquilinos:', err);
+        setError('No se pudieron cargar los inquilinos. Verificá tu conexión e intentá nuevamente.');
+      })
+      .finally(() => {
+        setCargando(false);
+      });
+    return () => controlador.abort();
+  }, [mostrarArchivados, recargaTick]);
 
   const inquilinosFiltrados = useMemo(() => {
     const termino = busquedaDiferida.trim().toLowerCase();
     if (!termino) return inquilinos;
     return inquilinos.filter((inquilino) =>
       [inquilino.nombre, inquilino.apellido, inquilino.dni, inquilino.email, inquilino.telefono]
-        .some((campo) => String(campo ?? '').toLowerCase().includes(termino))
+        .some((campo) => String(campo ?? '').toLowerCase().includes(termino)),
     );
   }, [inquilinos, busquedaDiferida]);
 
   const paginacion = usePaginacion(inquilinosFiltrados, { porPagina: 10 });
 
-  const cargarInquilinos = async () => {
-    try {
-      setCargando(true);
-      setError(null);
-      const [datosInquilinos, datosContratos] = await Promise.all([
-        getInquilinos(),
-        getContratos().catch(() => null),
-      ]);
-      setInquilinos(Array.isArray(datosInquilinos) ? datosInquilinos : []);
-      setContratos(Array.isArray(datosContratos) ? datosContratos : null);
-    } catch (err) {
-      console.error('Error al traer inquilinos:', err);
-      setError('No se pudieron cargar los inquilinos. Verificá que el backend esté corriendo en http://127.0.0.1:5000.');
-    } finally {
-      setCargando(false);
-    }
-  };
-
-  useEffect(() => {
-    cargarInquilinos();
-  }, []);
-
-  // Normalización mínima AR para wa.me: solo dígitos, sin 0 inicial, con prefijo 549.
   const enlaceWhatsApp = (telefono) => {
-    const digitos = String(telefono ?? '').replace(/\D/g, '').replace(/^0/, '');
-    if (!digitos) return null;
-    const conPais = digitos.startsWith('54') ? digitos : `549${digitos}`;
-    return `https://wa.me/${conPais}`;
+    const norm = normalizarTelefonoAR(telefono);
+    return norm ? `https://wa.me/${norm}` : null;
   };
 
-  // Situación contractual por inquilino (derivada de contratos activos):
-  // "alquilando" (punto verde pulsante), "porVencer" (ámbar pulsante si el
-  // contrato finaliza dentro de 30 días) o sin contrato vigente (gris).
   const situacionPorInquilino = useMemo(() => {
     if (!Array.isArray(contratos)) return {};
     const mapa = {};
@@ -130,6 +142,7 @@ export default function InquilinosPage() {
   }, [contratos]);
 
   const insigniaSituacion = (inquilino) => {
+    if (inquilino.activo === false) return <BadgeEstado tono="gris" texto="Archivado" />;
     if (!Array.isArray(contratos)) return <span className="text-xs text-slate-500">—</span>;
     const situacion = situacionPorInquilino[inquilino.id];
     if (situacion === 'alquilando') return <BadgeEstado tono="verde" texto="Alquilando" pulsante />;
@@ -138,6 +151,7 @@ export default function InquilinosPage() {
   };
 
   const botonesAccion = (inquilino) => {
+    const archivado = inquilino.activo === false;
     const deshabilitado = eliminandoId === inquilino.id;
     const nombreCompleto = `${inquilino.nombre} ${inquilino.apellido}`;
     const wa = enlaceWhatsApp(inquilino.telefono);
@@ -149,19 +163,27 @@ export default function InquilinosPage() {
             label: 'Enviar WhatsApp',
             icon: <MessageCircle size={16} />,
             onClick: () => window.open(wa, '_blank', 'noopener,noreferrer'),
-            hidden: !wa,
+            hidden: !wa || archivado,
           },
           {
             label: 'Editar datos',
             icon: <SquarePen size={16} />,
             onClick: () => abrirEdicion(inquilino),
+            hidden: archivado,
+          },
+          {
+            label: archivado ? 'Reactivar' : 'Archivar',
+            icon: archivado ? <ArchiveRestore size={16} /> : <Archive size={16} />,
+            onClick: () => setInquilinoAArchivar(inquilino),
+            hidden: !isAdmin,
+            disabled: deshabilitado,
           },
           {
             label: 'Eliminar',
             icon: <Trash size={16} />,
             onClick: () => setInquilinoAEliminar(inquilino),
             variant: 'danger',
-            hidden: !isAdmin,
+            hidden: !isAdmin || archivado,
             disabled: deshabilitado,
           },
         ]}
@@ -227,6 +249,7 @@ export default function InquilinosPage() {
   };
 
   const solicitarCerrarEdicion = () => {
+    if (guardandoEdicion) return;
     if (!hayCambiosEdicion) cerrarEdicion();
     else setDescartePendiente('editar');
   };
@@ -240,7 +263,6 @@ export default function InquilinosPage() {
   const manejarEnvio = async (evento) => {
     evento.preventDefault();
     setErrorFormulario(null);
-
     const fallos = validarInquilino(formulario);
     setErrores(fallos);
     if (Object.keys(fallos).length > 0) return;
@@ -255,7 +277,7 @@ export default function InquilinosPage() {
         telefono: formulario.telefono.trim() || null,
       });
       cerrarFormulario();
-      await cargarInquilinos();
+      solicitarRecarga();
     } catch (err) {
       console.error('Error al crear inquilino:', err);
       const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
@@ -289,11 +311,9 @@ export default function InquilinosPage() {
   const manejarEnvioEdicion = (evento) => {
     evento.preventDefault();
     setErrorEdicion(null);
-
     const fallos = validarInquilino(formEdicion);
     setErroresEdicion(fallos);
     if (Object.keys(fallos).length > 0) return;
-
     setConfirmarGuardadoEdicion(true);
   };
 
@@ -310,7 +330,7 @@ export default function InquilinosPage() {
         telefono: formEdicion.telefono.trim() || null,
       });
       cerrarEdicion();
-      await cargarInquilinos();
+      solicitarRecarga();
     } catch (err) {
       console.error('Error al actualizar inquilino:', err);
       const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
@@ -327,7 +347,7 @@ export default function InquilinosPage() {
       setEliminandoId(inquilinoAEliminar.id);
       await deleteInquilino(inquilinoAEliminar.id);
       setInquilinoAEliminar(null);
-      await cargarInquilinos();
+      solicitarRecarga();
     } catch (err) {
       console.error('Error al eliminar inquilino:', err);
       const mensajeBackend = err.response?.data?.error || err.response?.data?.message;
@@ -335,6 +355,31 @@ export default function InquilinosPage() {
       setAlerta({
         titulo: 'No se puede eliminar el inquilino',
         mensaje: mensajeBackend || 'No se pudo eliminar el inquilino. Intentá de nuevo.',
+      });
+    } finally {
+      setEliminandoId(null);
+    }
+  };
+
+  const confirmarArchivarOReactivar = async () => {
+    if (!inquilinoAArchivar) return;
+    const estaArchivado = inquilinoAArchivar.activo === false;
+    try {
+      setEliminandoId(inquilinoAArchivar.id);
+      if (estaArchivado) {
+        await reactivarInquilino(inquilinoAArchivar.id);
+      } else {
+        await archivarInquilino(inquilinoAArchivar.id);
+      }
+      setInquilinoAArchivar(null);
+      solicitarRecarga();
+    } catch (err) {
+      console.error('Error al cambiar archivo del inquilino:', err);
+      const mensaje = err.response?.data?.error || 'No se pudo completar la operación.';
+      setInquilinoAArchivar(null);
+      setAlerta({
+        titulo: estaArchivado ? 'No se puede reactivar' : 'No se puede archivar',
+        mensaje,
       });
     } finally {
       setEliminandoId(null);
@@ -448,6 +493,19 @@ export default function InquilinosPage() {
               className="w-full rounded-xl border border-slate-800 bg-slate-950/60 py-2 pl-10 pr-4 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/50"
             />
           </div>
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-2 text-sm text-slate-300 hover:bg-slate-800/80">
+            <input
+              type="checkbox"
+              checked={mostrarArchivados}
+              onChange={(e) => {
+                setMostrarArchivados(e.target.checked);
+                setCargando(true);
+                paginacion.resetear();
+              }}
+              className="h-4 w-4 accent-emerald-600"
+            />
+            Mostrar archivados
+          </label>
           {busquedaActiva && (
             <button
               type="button"
@@ -502,7 +560,7 @@ export default function InquilinosPage() {
                 </thead>
                 <tbody>
                   {paginacion.itemsPagina.map((inquilino) => (
-                    <tr key={inquilino.id} className="border-b border-slate-800/70 last:border-b-0 transition-colors hover:bg-slate-800/30">
+                    <tr key={inquilino.id} className={`border-b border-slate-800/70 last:border-b-0 transition-colors hover:bg-slate-800/30 ${inquilino.activo === false ? 'opacity-65' : ''}`}>
                       <td className="px-4 py-3">
                         <p className="font-semibold text-slate-100">{inquilino.nombre} {inquilino.apellido}</p>
                         <p className="text-xs text-slate-400">ID #{inquilino.id}</p>
@@ -522,7 +580,7 @@ export default function InquilinosPage() {
 
             <div className="space-y-2 md:hidden">
               {paginacion.itemsPagina.map((inquilino) => (
-                <div key={inquilino.id} className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-4 shadow-lg">
+                <div key={inquilino.id} className={`rounded-2xl border border-slate-800/80 bg-slate-900/50 p-4 shadow-lg ${inquilino.activo === false ? 'opacity-65' : ''}`}>
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <p className="font-semibold text-slate-100">{inquilino.nombre} {inquilino.apellido}</p>
@@ -550,19 +608,19 @@ export default function InquilinosPage() {
         )}
       </div>
 
-      {inquilinoEnEdicion && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Editar inquilino"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
-          onClick={(e) => { if (e.target === e.currentTarget) solicitarCerrarEdicion(); }}
-        >
+      <DialogoNativo
+        abierto={Boolean(inquilinoEnEdicion)}
+        onCerrar={cerrarEdicion}
+        onSolicitudCierre={solicitarCerrarEdicion}
+        etiquetaId={idTituloEdicion}
+        bloquearCierre={guardandoEdicion}
+      >
+        {inquilinoEnEdicion && (
           <form
             onSubmit={manejarEnvioEdicion}
-            className="grid w-full max-w-md gap-3 rounded-2xl border border-slate-800/90 bg-slate-900/95 p-6 text-sm text-slate-200 shadow-2xl backdrop-blur-xl"
+            className="grid w-full gap-3 rounded-2xl border border-slate-800/90 bg-slate-900/95 p-6 text-sm text-slate-200 shadow-2xl backdrop-blur-xl"
           >
-            <h2 className="m-0 text-lg font-semibold tracking-tight text-slate-100">Editar inquilino #{inquilinoEnEdicion.id}</h2>
+            <h1 id={idTituloEdicion} className="m-0 text-lg font-semibold tracking-tight text-slate-100">Editar inquilino #{inquilinoEnEdicion.id}</h1>
             <label>
               Nombre
               <input
@@ -642,8 +700,26 @@ export default function InquilinosPage() {
               </button>
             </div>
           </form>
-        </div>
-      )}
+        )}
+      </DialogoNativo>
+
+      <ConfirmModal
+        isOpen={!!inquilinoAArchivar}
+        title={inquilinoAArchivar?.activo === false ? 'Reactivar inquilino' : 'Archivar inquilino'}
+        message={
+          inquilinoAArchivar
+            ? inquilinoAArchivar.activo === false
+              ? `¿Reactivar a "${inquilinoAArchivar.nombre} ${inquilinoAArchivar.apellido}" para poder vincularlo a nuevos contratos?`
+              : `¿Archivar lógicamente a "${inquilinoAArchivar.nombre} ${inquilinoAArchivar.apellido}"? Conservará su historial y no aparecerá en selectores activos.`
+            : ''
+        }
+        confirmText={inquilinoAArchivar?.activo === false ? 'Reactivar' : 'Archivar'}
+        cancelText="Cancelar"
+        variant={inquilinoAArchivar?.activo === false ? 'primary' : 'warning'}
+        loading={inquilinoAArchivar ? eliminandoId === inquilinoAArchivar.id : false}
+        onConfirm={confirmarArchivarOReactivar}
+        onClose={() => { if (!eliminandoId) setInquilinoAArchivar(null); }}
+      />
 
       <ConfirmModal
         isOpen={!!inquilinoAEliminar}

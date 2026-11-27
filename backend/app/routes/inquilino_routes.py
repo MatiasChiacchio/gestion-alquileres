@@ -7,13 +7,24 @@ from flask import Blueprint, g, jsonify, request
 
 from app.services import inquilino_service
 from app.utils.auth import jwt_required, roles_required
+from app.utils.errores import codigo_http_para_error
+from app.utils.validaciones import leer_paginacion_query
 
 inquilino_bp = Blueprint("inquilinos", __name__, url_prefix="/api/inquilinos")
 
 
 def _codigo_error(exc: ValueError) -> int:
-    """404 si el recurso no existe, 400 para el resto de reglas de negocio."""
-    return 404 if "no encontrad" in str(exc).lower() else 400
+    """404 si el recurso no existe, 409 si conflicto/archivado, 400 el resto."""
+    codigo = codigo_http_para_error(exc, default=0)
+    if codigo:
+        return codigo
+    if "no se puede" in str(exc).lower():
+        return 409
+    return 400
+
+
+def _es_verdadero_query(valor: str | None) -> bool:
+    return str(valor or "").strip().lower() in ("1", "true", "si", "sí", "yes")
 
 
 def _cuerpo_json():
@@ -25,12 +36,23 @@ def _cuerpo_json():
 @inquilino_bp.route("/", methods=["GET"])
 @jwt_required
 def listar_inquilinos():
-    """Lista los inquilinos de la cuenta."""
+    """Lista los inquilinos de la cuenta (?incluir_inactivos=, ?page=&per_page=)."""
     try:
-        inquilinos = inquilino_service.listar_inquilinos(
-            cuenta_id=getattr(g, "cuenta_id", None)
+        pag = leer_paginacion_query(request.args)
+        resultado = inquilino_service.listar_inquilinos(
+            cuenta_id=getattr(g, "cuenta_id", None),
+            incluir_inactivos=_es_verdadero_query(request.args.get("incluir_inactivos")),
+            pagina=pag[0] if pag else None,
+            por_pagina=pag[1] if pag else None,
         )
-        return jsonify({"data": [i.to_dict() for i in inquilinos]}), 200
+        if pag:
+            return jsonify(
+                {
+                    "data": [i.to_dict() for i in resultado["items"]],
+                    "meta": resultado["meta"],
+                }
+            ), 200
+        return jsonify({"data": [i.to_dict() for i in resultado]}), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
 
@@ -98,3 +120,35 @@ def eliminar_inquilino(inquilino_id: int):
         if "no se puede eliminar" in mensaje.lower() or "no se puede dar de baja" in mensaje.lower():
             return jsonify({"error": mensaje}), 409
         return jsonify({"error": mensaje}), _codigo_error(exc)
+
+
+@inquilino_bp.route("/<int:inquilino_id>/archivar", methods=["PATCH"])
+@jwt_required
+@roles_required("ADMIN")
+def archivar_inquilino(inquilino_id: int):
+    """Archiva (baja lógica) un inquilino sin contrato activo."""
+    try:
+        inquilino = inquilino_service.archivar_inquilino(
+            inquilino_id,
+            cuenta_id=getattr(g, "cuenta_id", None),
+            usuario_id=getattr(g, "usuario_id", None),
+        )
+        return jsonify({"data": inquilino.to_dict()}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@inquilino_bp.route("/<int:inquilino_id>/reactivar", methods=["PATCH"])
+@jwt_required
+@roles_required("ADMIN")
+def reactivar_inquilino(inquilino_id: int):
+    """Reactiva un inquilino archivado."""
+    try:
+        inquilino = inquilino_service.reactivar_inquilino(
+            inquilino_id,
+            cuenta_id=getattr(g, "cuenta_id", None),
+            usuario_id=getattr(g, "usuario_id", None),
+        )
+        return jsonify({"data": inquilino.to_dict()}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)

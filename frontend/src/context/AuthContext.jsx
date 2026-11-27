@@ -1,6 +1,8 @@
 /* eslint-disable react-refresh/only-export-components -- Provider + hook co-ubicados a propósito */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
+  CLAVE_TOKEN,
+  CLAVE_USUARIO,
   guardarToken,
   guardarUsuario,
   limpiarSesion,
@@ -28,6 +30,8 @@ export function AuthProvider({ children }) {
   const [cargando, setCargando] = useState(true);
 
   // Al montar: si hay token persistido, validarlo contra /auth/me.
+  // Ante 401/403 reales se limpia la sesión; ante caída de red o 502/503
+  // transitorios (cold start de Render) se conserva el cache local.
   useEffect(() => {
     let cancelado = false;
     const restaurar = async () => {
@@ -41,15 +45,48 @@ export function AuthProvider({ children }) {
         if (!cancelado) {
           setToken(tokenGuardado);
           setUsuario(actual ?? obtenerUsuarioGuardado());
+          if (actual) guardarUsuario(actual);
         }
-      } catch {
-        if (!cancelado) limpiarSesion();
+      } catch (err) {
+        if (cancelado) return;
+        const estado = err?.response?.status;
+        if (estado === 401 || estado === 403) {
+          limpiarSesion();
+          setToken(null);
+          setUsuario(null);
+        } else {
+          setToken(tokenGuardado);
+          setUsuario(obtenerUsuarioGuardado());
+        }
       } finally {
         if (!cancelado) setCargando(false);
       }
     };
     restaurar();
     return () => { cancelado = true; };
+  }, []);
+
+  // Sincronización entre pestañas (logout, renovación de JWT o edición de perfil).
+  useEffect(() => {
+    const alCambiarStorage = (evento) => {
+      if (evento.key === null) {
+        setToken(null);
+        setUsuario(null);
+        return;
+      }
+      if (evento.key === CLAVE_TOKEN) {
+        const nuevoToken = evento.newValue;
+        setToken(nuevoToken);
+        if (!nuevoToken) setUsuario(null);
+        else setUsuario(obtenerUsuarioGuardado());
+        return;
+      }
+      if (evento.key === CLAVE_USUARIO) {
+        setUsuario(obtenerUsuarioGuardado());
+      }
+    };
+    window.addEventListener('storage', alCambiarStorage);
+    return () => window.removeEventListener('storage', alCambiarStorage);
   }, []);
 
   const login = useCallback(async (username, password) => {

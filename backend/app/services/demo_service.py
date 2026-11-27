@@ -28,6 +28,7 @@ from app.services import (
     propiedad_service,
     propietario_service,
 )
+from app.utils.fechas import hoy_local
 
 # Datos demo fijos: documentos y direcciones estables para idempotencia
 # por cuenta (el DNI es único por cuenta, no global).
@@ -130,7 +131,7 @@ def resolver_cuenta_demo(
 
 def _mes_hace(meses_atras: int, base: date | None = None) -> date:
     """Primer día del mes ubicado N meses antes del mes base (hoy por defecto)."""
-    hoy = base or date.today()
+    hoy = base or hoy_local()
     indice = (hoy.year * 12 + hoy.month - 1) - int(meses_atras)
     return date(indice // 12, indice % 12 + 1, 1)
 

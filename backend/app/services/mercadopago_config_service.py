@@ -5,14 +5,18 @@ Solo ADMIN vincula/desvincula (el control de rol vive en routes/). Única
 capa con commit()/rollback() para estas tablas.
 """
 import logging
-from datetime import datetime, timedelta
+import secrets
+from datetime import timedelta
+from urllib.parse import urlencode
 
+import jwt
 import requests
 from sqlalchemy.exc import IntegrityError
 
 from app import db
 from app.models.configuracion_mercadopago import ConfiguracionMercadoPago
 from app.utils.cifrado import cifrar, descifrar
+from app.utils.fechas import ahora_utc, ahora_utc_naive
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +24,8 @@ _URL_OAUTH_TOKEN = "https://api.mercadopago.com/oauth/token"
 _URL_USUARIO_MP = "https://api.mercadopago.com/users/me"
 _TIMEOUT_SEGUNDOS = 10
 _MARGEN_REFRESH_MINUTOS = 15
+PROPOSITO_OAUTH_MP = "mp-oauth"
+MINUTOS_VIGENCIA_OAUTH_MP = 10
 
 
 def _credenciales_aplicacion() -> tuple[str, str]:
@@ -70,17 +76,56 @@ def estado_vinculacion(cuenta_id: int) -> dict:
     }
 
 
-def url_autorizacion_oauth(cuenta_id: int) -> str:
-    """Arma la URL de autorización OAuth de Mercado Pago para la cuenta."""
+def generar_state_oauth(cuenta_id: int, usuario_id: int | None = None) -> str:
+    """Genera un parámetro `state` firmado anti-CSRF (vigencia 10 minutos)."""
+    from flask import current_app
+
+    datos = {
+        "proposito": PROPOSITO_OAUTH_MP,
+        "cuenta_id": int(cuenta_id),
+        "usuario_id": int(usuario_id) if usuario_id is not None else None,
+        "nonce": secrets.token_hex(16),
+        "exp": ahora_utc() + timedelta(minutes=MINUTOS_VIGENCIA_OAUTH_MP),
+    }
+    return jwt.encode(datos, current_app.config["SECRET_KEY"], algorithm="HS256")
+
+
+def verificar_state_oauth(state: str | None, cuenta_id_esperada: int) -> dict:
+    """Verifica firma, propósito, expiración y pertenencia al tenant del `state`."""
+    from flask import current_app
+
+    token = (state or "").strip() if isinstance(state, str) else ""
+    if not token:
+        raise ValueError("Estado de autorización OAuth inválido o ausente.")
+    try:
+        datos = jwt.decode(token, current_app.config["SECRET_KEY"], algorithms=["HS256"])
+    except jwt.PyJWTError as exc:
+        raise ValueError("Estado de autorización OAuth inválido o expirado.") from exc
+    if datos.get("proposito") != PROPOSITO_OAUTH_MP:
+        raise ValueError("Estado de autorización OAuth inválido.")
+    try:
+        if int(datos.get("cuenta_id")) != int(cuenta_id_esperada):
+            raise ValueError("El estado OAuth no corresponde a esta cuenta.")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Estado de autorización OAuth inválido.") from exc
+    return datos
+
+
+def url_autorizacion_oauth(cuenta_id: int, usuario_id: int | None = None) -> str:
+    """Arma la URL de autorización OAuth de Mercado Pago con state anti-CSRF."""
     app_id, _ = _credenciales_aplicacion()
     redireccion = _redirect_uri()
-    # El state transporta la cuenta para atar el callback al tenant.
-    return (
-        "https://auth.mercadopago.com.ar/authorization"
-        f"?client_id={app_id}&response_type=code"
-        f"&platform_id=mp&redirect_uri={redireccion}"
-        f"&state=cuenta_{int(cuenta_id)}"
+    state = generar_state_oauth(cuenta_id, usuario_id=usuario_id)
+    consulta = urlencode(
+        {
+            "client_id": app_id,
+            "response_type": "code",
+            "platform_id": "mp",
+            "redirect_uri": redireccion,
+            "state": state,
+        }
     )
+    return f"https://auth.mercadopago.com.ar/authorization?{consulta}"
 
 
 def _guardar_configuracion(
@@ -96,7 +141,7 @@ def _guardar_configuracion(
         raise ValueError("El access_token de Mercado Pago es obligatorio.")
     expira_en = None
     if isinstance(expira_en_segundos, (int, float)) and expira_en_segundos > 0:
-        expira_en = datetime.utcnow() + timedelta(seconds=int(expira_en_segundos))
+        expira_en = ahora_utc_naive() + timedelta(seconds=int(expira_en_segundos))
     config = ConfiguracionMercadoPago.query.filter_by(cuenta_id=int(cuenta_id)).first()
     if config is None:
         config = ConfiguracionMercadoPago(
@@ -117,6 +162,17 @@ def _guardar_configuracion(
     if public_key is not None:
         config.public_key = public_key.strip() or None
     try:
+        db.session.flush()
+        from app.services import auditoria_service
+
+        auditoria_service.registrar_evento(
+            cuenta_id=int(cuenta_id),
+            entidad="mercadopago",
+            entidad_id=config.id,
+            accion="VINCULAR",
+            detalle={"mp_user_id": config.mp_user_id},
+            confirmar=False,
+        )
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
@@ -127,8 +183,11 @@ def _guardar_configuracion(
     return config
 
 
-def vincular_con_codigo(code: str, cuenta_id: int) -> ConfiguracionMercadoPago:
-    """Intercambia el code OAuth por tokens y los guarda cifrados."""
+def vincular_con_codigo(
+    code: str, cuenta_id: int, state: str | None = None
+) -> ConfiguracionMercadoPago:
+    """Valida state anti-CSRF, intercambia el code OAuth y guarda tokens cifrados."""
+    verificar_state_oauth(state, int(cuenta_id))
     codigo = (code or "").strip() if isinstance(code, str) else ""
     if not codigo:
         raise ValueError("El código de autorización es obligatorio.")
@@ -193,6 +252,16 @@ def desvincular(cuenta_id: int) -> None:
     config.access_token_cifrado = ""
     config.refresh_token_cifrado = None
     try:
+        from app.services import auditoria_service
+
+        auditoria_service.registrar_evento(
+            cuenta_id=int(cuenta_id),
+            entidad="mercadopago",
+            entidad_id=config.id,
+            accion="DESVINCULAR",
+            detalle={"mp_user_id": config.mp_user_id},
+            confirmar=False,
+        )
         db.session.commit()
     except Exception:
         db.session.rollback()
@@ -225,7 +294,7 @@ def _refrescar_token(config: ConfiguracionMercadoPago) -> str:
     if datos.get("refresh_token"):
         config.refresh_token_cifrado = cifrar(str(datos.get("refresh_token")))
     if datos.get("expires_in"):
-        config.expira_en = datetime.utcnow() + timedelta(seconds=int(datos.get("expires_in")))
+        config.expira_en = ahora_utc_naive() + timedelta(seconds=int(datos.get("expires_in")))
     db.session.commit()
     return nuevo
 
@@ -238,7 +307,7 @@ def obtener_token_cuenta(cuenta_id: int) -> str:
     config = obtener_configuracion(cuenta_id)
     if config is None or not config.access_token_cifrado:
         raise ValueError("La cuenta no tiene Mercado Pago vinculado.")
-    if config.expira_en is not None and config.expira_en - datetime.utcnow() < timedelta(
+    if config.expira_en is not None and config.expira_en - ahora_utc_naive() < timedelta(
         minutes=_MARGEN_REFRESH_MINUTOS
     ):
         try:

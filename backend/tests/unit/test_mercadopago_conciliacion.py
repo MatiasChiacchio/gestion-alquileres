@@ -6,6 +6,7 @@ aislamiento estricto por cuenta y montos Decimal (sin float).
 """
 from datetime import date
 from decimal import Decimal
+import time
 from unittest.mock import patch
 
 import hashlib
@@ -25,7 +26,6 @@ from app.services import (
     auth_service,
     conciliacion_service,
     contrato_service,
-    enlace_cobro_service,
     mercadopago_config_service,
     mercadopago_service,
     pago_service,
@@ -243,22 +243,129 @@ def test_ruta_webhook_idempotente_http(app, client, db_session, clave_fernet):
 
 # --- Firma HMAC del webhook (fail-closed) ---
 
-def _peticion_firmada(cuerpo: dict, secreto: str, request_id: str = "req-1", ts: str = "1729000000"):
-    """Arma (cuerpo_bytes, headers) con x-signature válida formato MP."""
+def _peticion_firmada(
+    cuerpo: dict,
+    secreto: str,
+    request_id: str = "req-1",
+    ts: str | None = None,
+    data_id: str | None = None,
+):
+    """Arma (cuerpo_bytes, headers) con x-signature válida manifest oficial MP."""
+    ts_final = ts or str(int(time.time()))
     crudo = json.dumps(cuerpo, separators=(",", ":")).encode()
-    base = f"{request_id}:{ts}:".encode() + crudo
-    v1 = hmac.new(secreto.encode(), base, hashlib.sha256).hexdigest()
-    return crudo, {"x-signature": f"ts={ts},v1={v1}", "x-request-id": request_id}
+    if data_id is None and isinstance(cuerpo.get("data"), dict) and cuerpo["data"].get("id") is not None:
+        data_id = str(cuerpo["data"]["id"])
+    partes = []
+    if data_id:
+        partes.append(f"id:{str(data_id).strip().lower()};")
+    if request_id:
+        partes.append(f"request-id:{request_id};")
+    partes.append(f"ts:{ts_final};")
+    manifest = "".join(partes)
+    v1 = hmac.new(secreto.encode("utf-8"), manifest.encode("utf-8"), hashlib.sha256).hexdigest()
+    return crudo, {"x-signature": f"ts={ts_final},v1={v1}", "x-request-id": request_id}
 
 
 def test_verificar_firma_valida(app):
-    """Con secreto configurado, una firma correcta se acepta."""
+    """Con secreto configurado, una firma oficial válida se acepta."""
     app.config["MP_WEBHOOK_SECRET"] = "secreto-firma"
     app.config["MP_WEBHOOK_PERMISIVO"] = False
-    crudo, cabeceras = _peticion_firmada({"a": 1}, "secreto-firma")
+    crudo, cabeceras = _peticion_firmada({"data": {"id": "PAY-99"}}, "secreto-firma")
     assert conciliacion_service.verificar_firma_webhook(
-        crudo, cabeceras["x-signature"], cabeceras["x-request-id"]
+        crudo, cabeceras["x-signature"], cabeceras["x-request-id"], data_id="PAY-99"
     ) is True
+
+
+def test_verificar_firma_rechaza_ts_expirado(app):
+    """Un timestamp fuera de la ventana anti-replay se rechaza (False)."""
+    app.config["MP_WEBHOOK_SECRET"] = "secreto-firma"
+    app.config["MP_WEBHOOK_PERMISIVO"] = False
+    app.config["MP_WEBHOOK_MAX_AGE_SEGUNDOS"] = 300
+    ts_viejo = str(int(time.time()) - 3600)
+    crudo, cabeceras = _peticion_firmada(
+        {"data": {"id": "123"}}, "secreto-firma", ts=ts_viejo, data_id="123"
+    )
+    assert conciliacion_service.verificar_firma_webhook(
+        crudo, cabeceras["x-signature"], cabeceras["x-request-id"], data_id="123"
+    ) is False
+
+
+def test_webhook_concilia_con_mora_desglosada(app, db_session, clave_fernet):
+    """Un cobro MP cuyo monto incluye mora (canon + punitorio) se concilia separando capital y mora."""
+    cuenta = _cuenta(db_session, "Cuenta MP Mora")
+    contrato = _contrato(db_session, cuenta, dni="60000099")
+    _vinculacion_directa(db_session, cuenta, clave_fernet)
+    with patch("app.services.conciliacion_service.hoy_local", return_value=date(2026, 10, 15)):
+        # 5 días de mora (1% diario sobre 150k x 5 = 7500)
+        detalle = {
+            "id": "pay-mora-1",
+            "status": "approved",
+            "transaction_amount": "157500.00",
+            "external_reference": f"cuenta_{cuenta.id}|contrato_{contrato.id}|periodo_2026-10",
+            "preference_id": "pref-mora",
+        }
+        with patch("app.services.mercadopago_service.obtener_pago_mp", return_value=detalle):
+            res = conciliacion_service.conciliar_pago_mp(cuenta.id, "pay-mora-1")
+    pago = res["pago"]
+    assert Decimal(str(pago.monto)) == Decimal("157500.00")
+    assert Decimal(str(pago.interes_mora)) == Decimal("7500.00")
+    assert pago.dias_retraso == 5
+
+
+def test_oauth_state_anti_csrf(app, client, db_session, clave_fernet):
+    """OAuth callback exige state firmado perteneciente a la cuenta (anti-CSRF)."""
+    cuenta_a = _cuenta(db_session, "Cuenta OAuth A")
+    cuenta_b = _cuenta(db_session, "Cuenta OAuth B")
+    admin_a = _usuario(db_session, cuenta_a, "oauth_a", rol="ADMIN")
+    admin_b = _usuario(db_session, cuenta_b, "oauth_b", rol="ADMIN")
+    app.config["MP_APP_ID"] = "app-id-test"
+    app.config["MP_APP_SECRET"] = "app-secret-test"
+    hdr_a = {"Authorization": f"Bearer {auth_service.generar_token(admin_a)}"}
+    hdr_b = {"Authorization": f"Bearer {auth_service.generar_token(admin_b)}"}
+
+    resp_url = client.get("/api/mercadopago/oauth-url", headers=hdr_a)
+    assert resp_url.status_code == 200
+    url = resp_url.get_json()["data"]["url"]
+    from urllib.parse import parse_qs, urlparse
+    state_a = parse_qs(urlparse(url).query)["state"][0]
+
+    # Sin state o con state de otra cuenta -> 400 sin llamar a MP
+    assert client.post(
+        "/api/mercadopago/oauth/callback", json={"code": "cod-1"}, headers=hdr_a
+    ).status_code == 400
+    assert client.post(
+        "/api/mercadopago/oauth/callback", json={"code": "cod-1", "state": state_a}, headers=hdr_b
+    ).status_code == 400
+
+    with patch("app.services.mercadopago_config_service.requests.post") as mock_post:
+        mock_post.return_value.status_code = 200
+        mock_post.return_value.json.return_value = {
+            "access_token": "tok-oauth-1",
+            "refresh_token": "ref-oauth-1",
+            "user_id": 777,
+            "expires_in": 3600,
+        }
+        ok = client.post(
+            "/api/mercadopago/oauth/callback",
+            json={"code": "cod-valido", "state": state_a},
+            headers=hdr_a,
+        )
+    assert ok.status_code == 201
+
+
+def test_webhook_no_duplica_pago_mp_anulado(app, db_session, clave_fernet):
+    """Un webhook reintentado sobre un mp_payment_id ya anulado retorna duplicado sin re-insertar."""
+    cuenta = _cuenta(db_session, "Cuenta MP Anulado")
+    contrato = _contrato(db_session, cuenta, dni="60000101")
+    _vinculacion_directa(db_session, cuenta, clave_fernet)
+    with patch("app.services.mercadopago_service.obtener_pago_mp", return_value=_detalle_aprobado(cuenta, contrato)):
+        primero = conciliacion_service.conciliar_pago_mp(cuenta.id, "pay-1")
+    pago_service.eliminar_pago(primero["pago"].id, cuenta_id=cuenta.id, motivo="Reverso")
+
+    reintento = conciliacion_service.conciliar_pago_mp(cuenta.id, "pay-1")
+    assert reintento["duplicado"] is True
+    assert reintento["pago"].id == primero["pago"].id
+    assert reintento["pago"].estado == "ANULADO"
 
 
 def test_verificar_firma_invalida_rechaza(app):

@@ -5,7 +5,7 @@ estado 'activo' y cambia la propiedad a 'alquilada' en la misma
 transacción. Finalizar o rescindir libera la propiedad a 'disponible'.
 Única capa con commit() y rollback().
 """
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 import io
 import logging
@@ -31,6 +31,16 @@ from app import db
 from app.models.contrato import Contrato
 from app.models.inquilino import Inquilino
 from app.models.propiedad import Propiedad
+from app.utils.errores import ConflictoError, NoEncontradoError, ValidacionError
+from app.utils.fechas import hoy_local
+from app.utils.validaciones import (
+    bloquear_para_escritura,
+    convertir_decimal,
+    convertir_fecha,
+    exigir_cuenta_existente,
+    paginar_consulta,
+    resolver_cuenta_creacion,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -46,30 +56,19 @@ TAMANO_MAXIMO_DESCARGA_REMOTA = 25 * 1024 * 1024
 
 
 def _convertir_monto(valor) -> Decimal:
-    """Convierte un monto a Decimal(12, 2) sin usar float."""
-    if valor is None:
-        raise ValueError("El monto mensual es obligatorio.")
-    try:
-        monto = Decimal(str(valor)).quantize(Decimal("0.01"))
-    except (InvalidOperation, ValueError, TypeError, AttributeError):
-        raise ValueError("El monto mensual debe ser un número válido con hasta 2 decimales.")
-    if monto <= Decimal("0.00"):
-        raise ValueError("El monto mensual debe ser mayor a cero.")
-    return monto
+    """Convierte un monto a Decimal(12, 2) finito sin usar float."""
+    return convertir_decimal(
+        valor,
+        "El monto mensual",
+        mensaje_obligatorio="El monto mensual es obligatorio.",
+        mensaje_invalido="El monto mensual debe ser un número válido con hasta 2 decimales.",
+        mensaje_rango="El monto mensual debe ser mayor a cero.",
+    )
 
 
 def _convertir_fecha(valor, nombre_campo: str) -> date:
     """Acepta date o cadena YYYY-MM-DD y retorna date."""
-    if isinstance(valor, date) and not isinstance(valor, datetime):
-        return valor
-    if isinstance(valor, datetime):
-        return valor.date()
-    if isinstance(valor, str):
-        try:
-            return datetime.strptime(valor.strip(), "%Y-%m-%d").date()
-        except ValueError:
-            raise ValueError(f"{nombre_campo} debe tener formato {_FORMATO_FECHA}.")
-    raise ValueError(f"{nombre_campo} debe ser una fecha con formato {_FORMATO_FECHA}.")
+    return convertir_fecha(valor, nombre_campo)
 
 
 def _validar_dia_pago(valor) -> int:
@@ -145,47 +144,19 @@ def _validar_porcentaje_mora(valor) -> Decimal:
 
 
 def _validar_deposito_monto(valor) -> Decimal | None:
-    """Valida el depósito en garantía: ausente/vacío -> None (no exigible).
-
-    Un monto presente debe ser Decimal(12, 2) mayor a cero; el contrato
-    nace entonces con deposito_estado 'PENDIENTE'.
-    """
-    if valor is None or (isinstance(valor, str) and not valor.strip()):
-        return None
-    try:
-        monto = Decimal(str(valor)).quantize(Decimal("0.01"))
-    except (InvalidOperation, ValueError, TypeError, AttributeError):
-        raise ValueError("El monto del depósito debe ser un número válido con hasta 2 decimales.")
-    if monto <= Decimal("0.00"):
-        raise ValueError("El monto del depósito debe ser mayor a cero.")
-    return monto
+    """Valida el depósito en garantía: ausente/vacío -> None (no exigible)."""
+    return convertir_decimal(
+        valor,
+        "El monto del depósito",
+        obligatorio=False,
+        permitir_cero=False,
+        mensaje_invalido="El monto del depósito debe ser un número válido con hasta 2 decimales.",
+        mensaje_rango="El monto del depósito debe ser mayor a cero.",
+    )
 
 
-def _resolver_cuenta_creacion(cuenta_id) -> int:
-    """Cuenta para altas: explícita o g.cuenta_id (fail-closed sin fallback)."""
-    if cuenta_id is not None:
-        try:
-            return int(cuenta_id)
-        except (TypeError, ValueError):
-            raise ValueError("La cuenta es inválida.")
-    try:
-        from flask import g, has_app_context
-
-        if has_app_context():
-            valor = getattr(g, "cuenta_id", None)
-            if valor is not None:
-                return int(valor)
-    except (TypeError, ValueError, RuntimeError):
-        pass
-    raise ValueError("Cuenta de sesión no resuelta.")
-
-
-def _exigir_cuenta_existente(cuenta_id: int) -> None:
-    """Lanza ValueError si la cuenta propietaria no existe."""
-    from app.models.cuenta import Cuenta
-
-    if db.session.get(Cuenta, int(cuenta_id)) is None:
-        raise ValueError(f"Cuenta con id {cuenta_id} no encontrada.")
+_resolver_cuenta_creacion = resolver_cuenta_creacion
+_exigir_cuenta_existente = exigir_cuenta_existente
 
 
 def listar_contratos(
@@ -193,29 +164,30 @@ def listar_contratos(
     propiedad_id: int | None = None,
     inquilino_id: int | None = None,
     cuenta_id: int | None = None,
-) -> list[Contrato]:
-    """Lista contratos con filtros opcionales por estado, propiedad, inquilino y cuenta."""
+    pagina: int | None = None,
+    por_pagina: int | None = None,
+):
+    """Lista contratos con filtros opcionales y paginación retrocompatible."""
     if cuenta_id is None:
-        raise ValueError("Cuenta de sesión no resuelta.")
-    consulta = Contrato.query
-    if cuenta_id is not None:
-        consulta = consulta.filter_by(cuenta_id=int(cuenta_id))
+        raise ValidacionError("Cuenta de sesión no resuelta.")
+    consulta = Contrato.query.filter_by(cuenta_id=int(cuenta_id))
     if estado is not None:
         if estado not in ESTADOS_CONTRATO:
-            raise ValueError(f"Estado inválido. Permitidos: {', '.join(ESTADOS_CONTRATO)}.")
+            raise ValidacionError(
+                f"Estado inválido. Permitidos: {', '.join(ESTADOS_CONTRATO)}."
+            )
         consulta = consulta.filter_by(estado=estado)
     if propiedad_id is not None:
         consulta = consulta.filter_by(propiedad_id=propiedad_id)
     if inquilino_id is not None:
         consulta = consulta.filter_by(inquilino_id=inquilino_id)
-    # Carga anticipada de la propiedad: `Contrato.to_dict()` lee sus expensas
-    # para el desglose; sin esto se dispara un SELECT por contrato al serializar
-    # el listado (N+1).
-    return (
-        consulta.order_by(Contrato.id.desc())
-        .options(joinedload(Contrato.propiedad))
-        .all()
+    consulta = consulta.order_by(Contrato.id.desc()).options(
+        joinedload(Contrato.propiedad)
     )
+    if pagina is not None or por_pagina is not None:
+        items, meta = paginar_consulta(consulta, int(pagina or 1), int(por_pagina or 50))
+        return {"items": items, "meta": meta}
+    return consulta.all()
 
 
 def obtener_contrato_por_id(contrato_id: int, cuenta_id: int | None = None) -> Contrato:
@@ -257,25 +229,29 @@ def crear_contrato(
     """
     cuenta_resuelta = _resolver_cuenta_creacion(cuenta_id)
     _exigir_cuenta_existente(cuenta_resuelta)
-    propiedad = Propiedad.query.filter_by(
-        id=propiedad_id, cuenta_id=cuenta_resuelta
+    propiedad = bloquear_para_escritura(
+        Propiedad.query.filter_by(id=propiedad_id, cuenta_id=cuenta_resuelta)
     ).first()
     if propiedad is None:
-        raise ValueError(f"Propiedad con id {propiedad_id} no encontrada.")
+        raise NoEncontradoError(f"Propiedad con id {propiedad_id} no encontrada.")
+    if propiedad.activo is False:
+        raise ValueError("La propiedad seleccionada está archivada. Reactívela antes de crear un contrato.")
     inquilino = Inquilino.query.filter_by(
         id=inquilino_id, cuenta_id=cuenta_resuelta
     ).first()
     if inquilino is None:
         raise ValueError(f"Inquilino con id {inquilino_id} no encontrado.")
+    if inquilino.activo is False:
+        raise ValueError("El inquilino seleccionado está archivado. Reactívelo antes de crear un contrato.")
     if propiedad.estado != "disponible":
-        raise ValueError(
+        raise ConflictoError(
             f"La propiedad {propiedad_id} no está disponible (estado actual: {propiedad.estado})."
         )
     existente = Contrato.query.filter_by(
         propiedad_id=propiedad_id, estado="activo", cuenta_id=cuenta_resuelta
     ).first()
     if existente is not None:
-        raise ValueError(
+        raise ConflictoError(
             f"La propiedad {propiedad_id} ya tiene un contrato activo (id {existente.id})."
         )
 
@@ -306,6 +282,7 @@ def crear_contrato(
         with db.session.begin_nested():
             db.session.add(contrato)
             propiedad.estado = "alquilada"
+            propiedad.motivo_mantenimiento = None
             db.session.flush()
         db.session.commit()
     except IntegrityError as exc:
@@ -353,10 +330,12 @@ def _liberar_propiedad(
             _convertir_fecha(fecha_rescision, "La fecha de rescisión")
             if fecha_rescision is not None
             and not (isinstance(fecha_rescision, str) and not fecha_rescision.strip())
-            else date.today()
+            else hoy_local()
         )
         contrato.motivo_rescision = _normalizar_motivo_rescision(motivo_rescision)
     try:
+        from app.services import auditoria_service
+
         with db.session.begin_nested():
             contrato.estado = nuevo_estado
             if contrato.propiedad is not None:
@@ -365,6 +344,17 @@ def _liberar_propiedad(
                 propiedad = db.session.get(Propiedad, contrato.propiedad_id)
                 if propiedad is not None:
                     propiedad.estado = "disponible"
+            auditoria_service.registrar_evento(
+                cuenta_id=int(contrato.cuenta_id),
+                entidad="contrato",
+                entidad_id=contrato.id,
+                accion="RESCINDIR" if nuevo_estado == "rescindido" else "FINALIZAR",
+                detalle={
+                    "motivo": contrato.motivo_rescision,
+                    "fecha_rescision": contrato.fecha_rescision.isoformat() if contrato.fecha_rescision else None,
+                },
+                confirmar=False,
+            )
             db.session.flush()
         db.session.commit()
     except Exception:
@@ -446,7 +436,12 @@ def eliminar_contrato(contrato_id: int, cuenta_id: int | None = None) -> None:
     cuenta_contrato = getattr(contrato, "cuenta_id", cuenta_id)
     adjunto_previo = contrato.archivo_adjunto
     try:
+        from app.models.enlace_cobro_mercadopago import EnlaceCobroMercadoPago
+
         with db.session.begin_nested():
+            EnlaceCobroMercadoPago.query.filter_by(contrato_id=contrato.id).delete(
+                synchronize_session=False
+            )
             db.session.delete(contrato)
             db.session.flush()
             consulta_otro = Contrato.query.filter_by(
@@ -457,7 +452,7 @@ def eliminar_contrato(contrato_id: int, cuenta_id: int | None = None) -> None:
             otro_activo = consulta_otro.first()
             if otro_activo is None:
                 propiedad = db.session.get(Propiedad, propiedad_id)
-                if propiedad is not None and propiedad.estado != "disponible":
+                if propiedad is not None and propiedad.estado == "alquilada":
                     propiedad.estado = "disponible"
             db.session.flush()
         db.session.commit()
@@ -801,6 +796,23 @@ def resolver_adjunto_contrato(contrato_id: int, cuenta_id: int | None = None) ->
     return {"tipo": "local", "directorio": ruta.parent, "nombre": ruta.name}
 
 
+def _normalizar_bool(valor, default: bool = False) -> bool:
+    """Interpreta flags booleanos de entrada con validación explícita."""
+    if valor is None:
+        return default
+    if isinstance(valor, bool):
+        return valor
+    if isinstance(valor, int) and valor in (0, 1):
+        return valor == 1
+    if isinstance(valor, str):
+        texto = valor.strip().lower()
+        if texto in ("true", "1", "si", "sí", "yes"):
+            return True
+        if texto in ("false", "0", "no"):
+            return False
+    raise ValidacionError("El campo 'transferir_deposito' debe ser booleano.")
+
+
 def renovar_contrato(
     contrato_id: int,
     fecha_inicio,
@@ -809,24 +821,30 @@ def renovar_contrato(
     dia_pago=None,
     porcentaje_mora_diaria=None,
     cuenta_id: int | None = None,
+    transferir_deposito=False,
+    deposito_monto=None,
+    tipo_ajuste=None,
+    frecuencia_ajuste_meses=None,
+    usuario_id: int | None = None,
 ) -> dict:
-    """Finaliza el contrato activo y crea su renovación (atómico).
+    """Finaliza el contrato activo y crea su renovación con manejo de depósito."""
+    from app.services import auditoria_service, pago_service
 
-    El previo pasa a 'finalizado' sin liberar la propiedad; el nuevo hereda
-    propiedad e inquilino y toma día de pago / mora nuevos o los vigentes.
-    Ambas escrituras ocurren en un único bloque transaccional: si la
-    creación del nuevo falla, el previo sigue activo (rollback integral).
-    Retorna {"anterior": ..., "nuevo": ...}.
-    """
-    previo = obtener_contrato_por_id(contrato_id, cuenta_id=cuenta_id)
+    if cuenta_id is None:
+        raise ValidacionError("Cuenta de sesión no resuelta.")
+    previo = bloquear_para_escritura(
+        Contrato.query.filter_by(id=contrato_id, cuenta_id=int(cuenta_id))
+    ).first()
+    if previo is None:
+        raise NoEncontradoError(f"Contrato con id {contrato_id} no encontrado.")
     if previo.estado != "activo":
-        raise ValueError(
+        raise ValidacionError(
             f"Solo se puede renovar un contrato activo (estado actual: {previo.estado})."
         )
     inicio = _convertir_fecha(fecha_inicio, "La fecha de inicio")
     fin = _convertir_fecha(fecha_fin, "La fecha de fin")
     if inicio >= fin:
-        raise ValueError("La fecha de inicio debe ser anterior a la fecha de fin.")
+        raise ValidacionError("La fecha de inicio debe ser anterior a la fecha de fin.")
     monto = _convertir_monto(monto_mensual)
     dia = _validar_dia_pago(
         previo.dia_pago if dia_pago is None or dia_pago == "" else dia_pago
@@ -836,6 +854,48 @@ def renovar_contrato(
         if porcentaje_mora_diaria is None or porcentaje_mora_diaria == ""
         else porcentaje_mora_diaria
     )
+    tipo_final = _validar_tipo_ajuste(
+        getattr(previo, "tipo_ajuste", None)
+        if tipo_ajuste is None or (isinstance(tipo_ajuste, str) and not tipo_ajuste.strip())
+        else tipo_ajuste
+    )
+    freq_final = _validar_frecuencia_ajuste(
+        getattr(previo, "frecuencia_ajuste_meses", None)
+        if frecuencia_ajuste_meses is None or frecuencia_ajuste_meses == ""
+        else frecuencia_ajuste_meses
+    )
+    dep_nuevo = _validar_deposito_monto(deposito_monto)
+    transferir = _normalizar_bool(transferir_deposito, default=False)
+
+    estado_dep_final = "PENDIENTE" if dep_nuevo is not None else None
+    origen_transferido = None
+    monto_dep_final = dep_nuevo
+
+    if transferir:
+        estado_dep_prev = getattr(previo, "deposito_estado", None)
+        if estado_dep_prev in pago_service.ESTADOS_DEPOSITO_TERMINALES:
+            raise ConflictoError(
+                f"El depósito del contrato previo ya fue {estado_dep_prev.lower()} y no puede transferirse."
+            )
+        cobrado_prev = pago_service._total_deposito_cobrado(previo.id)
+        if cobrado_prev <= Decimal("0.00"):
+            raise ValidacionError(
+                "El contrato previo no tiene depósito cobrado para transferir."
+            )
+        pactado_prev = (
+            Decimal(str(previo.deposito_monto))
+            if getattr(previo, "deposito_monto", None) is not None
+            else cobrado_prev
+        )
+        monto_dep_final = dep_nuevo if dep_nuevo is not None else pactado_prev
+        if monto_dep_final < cobrado_prev:
+            raise ValidacionError(
+                f"El depósito del nuevo contrato (${monto_dep_final:,.2f}) no puede ser "
+                f"menor al saldo transferido (${cobrado_prev:,.2f})."
+            )
+        origen_transferido = cobrado_prev
+        estado_dep_final = "PAGADO" if cobrado_prev >= monto_dep_final else "PENDIENTE"
+
     nuevo = Contrato(
         cuenta_id=previo.cuenta_id,
         propiedad_id=previo.propiedad_id,
@@ -846,18 +906,37 @@ def renovar_contrato(
         dia_pago=dia,
         porcentaje_mora_diaria=porcentaje,
         estado="activo",
-        # La renovación hereda el esquema de ajuste pero reinicia el ciclo:
-        # el primer trimestre se cuenta desde la nueva fecha de inicio.
-        tipo_ajuste=_validar_tipo_ajuste(getattr(previo, "tipo_ajuste", None)),
-        frecuencia_ajuste_meses=_validar_frecuencia_ajuste(
-            getattr(previo, "frecuencia_ajuste_meses", None)
-        ),
+        deposito_monto=monto_dep_final,
+        deposito_estado=estado_dep_final,
+        deposito_origen_monto=origen_transferido,
+        contrato_anterior_id=previo.id,
+        tipo_ajuste=tipo_final,
+        frecuencia_ajuste_meses=freq_final,
         fecha_ultimo_ajuste=None,
     )
     try:
         with db.session.begin_nested():
             previo.estado = "finalizado"
+            if transferir:
+                previo.deposito_estado = "TRANSFERIDO"
+                previo.deposito_fecha_liquidacion = hoy_local()
+                previo.deposito_motivo_liquidacion = "Transferido a renovación"
             db.session.add(nuevo)
+            db.session.flush()
+            auditoria_service.registrar_evento(
+                cuenta_id=int(previo.cuenta_id),
+                entidad="contrato",
+                entidad_id=nuevo.id,
+                accion="RENOVAR",
+                usuario_id=usuario_id,
+                detalle={
+                    "contrato_anterior_id": previo.id,
+                    "monto_nuevo": str(monto),
+                    "transferir_deposito": transferir,
+                    "deposito_transferido": str(origen_transferido) if origen_transferido is not None else None,
+                },
+                confirmar=False,
+            )
             db.session.flush()
         db.session.commit()
     except IntegrityError as exc:
@@ -866,6 +945,8 @@ def renovar_contrato(
     except Exception:
         db.session.rollback()
         raise
+    if not transferir:
+        _notificar_liquidacion_deposito(previo)
     return {"anterior": previo, "nuevo": nuevo}
 
 
@@ -902,6 +983,24 @@ def asegurar_esquema_contratos() -> None:
         "deposito_estado": "ADD COLUMN deposito_estado VARCHAR(20)"
         if es_sqlite
         else "ADD COLUMN deposito_estado VARCHAR(20) NULL",
+        "deposito_monto_devuelto": "ADD COLUMN deposito_monto_devuelto NUMERIC(12, 2)"
+        if es_sqlite
+        else "ADD COLUMN deposito_monto_devuelto DECIMAL(12, 2) NULL",
+        "deposito_monto_retenido": "ADD COLUMN deposito_monto_retenido NUMERIC(12, 2)"
+        if es_sqlite
+        else "ADD COLUMN deposito_monto_retenido DECIMAL(12, 2) NULL",
+        "deposito_motivo_liquidacion": "ADD COLUMN deposito_motivo_liquidacion VARCHAR(255)"
+        if es_sqlite
+        else "ADD COLUMN deposito_motivo_liquidacion VARCHAR(255) NULL",
+        "deposito_fecha_liquidacion": "ADD COLUMN deposito_fecha_liquidacion DATE"
+        if es_sqlite
+        else "ADD COLUMN deposito_fecha_liquidacion DATE NULL",
+        "deposito_origen_monto": "ADD COLUMN deposito_origen_monto NUMERIC(12, 2)"
+        if es_sqlite
+        else "ADD COLUMN deposito_origen_monto DECIMAL(12, 2) NULL",
+        "contrato_anterior_id": "ADD COLUMN contrato_anterior_id INTEGER"
+        if es_sqlite
+        else "ADD COLUMN contrato_anterior_id INT NULL",
         "archivo_adjunto": "ADD COLUMN archivo_adjunto VARCHAR(255)"
         if es_sqlite
         else "ADD COLUMN archivo_adjunto VARCHAR(255) NULL",
@@ -952,7 +1051,7 @@ def procesar_vencimientos_contratos(dias_anticipacion: int = 30, cuenta_id: int 
     if anticipacion < 1 or anticipacion > 365:
         raise ValueError("Los días de anticipación deben ser un entero entre 1 y 365.")
 
-    hoy = date.today()
+    hoy = hoy_local()
     limite = hoy + timedelta(days=anticipacion)
     consulta = Contrato.query.filter(
         Contrato.estado == "activo",
@@ -969,7 +1068,7 @@ def procesar_vencimientos_contratos(dias_anticipacion: int = 30, cuenta_id: int 
     notificados = []
     for contrato in candidatos:
         if not email_service.email_valido(
-            (contrato.inquilino.email if contrato.inquilino is not None else "")
+            contrato.inquilino.email if contrato.inquilino is not None else ""
         ):
             continue
         encontrados += 1

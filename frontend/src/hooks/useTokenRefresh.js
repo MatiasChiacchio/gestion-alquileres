@@ -3,43 +3,56 @@ import { obtenerToken } from '../api/authStorage';
 
 // Renovación silenciosa del JWT (sesión deslizante): renueva el token a mitad
 // de su vida útil para que un usuario activo no sea expulsado a mitad de la
-// jornada, incluso con sesiones que superan la vigencia configurada.
-// El cierre por inactividad lo sigue aplicando useAutoLogout.
-
-// Nunca reintentar antes de 1 minuto (evita bucles ante respuestas raras).
+// jornada, incluso en equipos que estuvieron suspendidos.
 const ESPERA_MINIMA_MS = 60 * 1000;
-// Revisión de respaldo cuando no se puede leer `exp` del token.
 const ESPERA_RESPALDO_MS = 30 * 60 * 1000;
-// Piso de seguridad para `exp` ya vencido o muy próximo.
 const ESPERA_VENCIDO_MS = 30 * 1000;
+const UMBRAL_RESPALDO_MITAD_MS = 5 * 60 * 1000;
 
-// Lee `exp` (segundos epoch) del payload del JWT sin verificarlo; el backend
-// sigue siendo la autoridad. Devuelve ms epoch o null si no es legible.
-function vencimientoTokenMs(token) {
+// Decodifica Base64URL en UTF-8 sin verificar firma; el backend valida todo.
+function tiemposTokenMs(token) {
   try {
     const payload = String(token).split('.')[1];
     if (!payload) return null;
     const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
     const relleno = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
-    const datos = JSON.parse(atob(relleno));
+    const binario = atob(relleno);
+    let textoJson = binario;
+    if (typeof TextDecoder !== 'undefined') {
+      const bytes = Uint8Array.from(binario, (ch) => ch.charCodeAt(0));
+      textoJson = new TextDecoder('utf-8').decode(bytes);
+    }
+    const datos = JSON.parse(textoJson);
     const exp = Number(datos?.exp);
-    return Number.isFinite(exp) && exp > 0 ? exp * 1000 : null;
+    if (!Number.isFinite(exp) || exp <= 0) return null;
+    const iat = Number(datos?.iat);
+    return {
+      expMs: exp * 1000,
+      iatMs: Number.isFinite(iat) && iat > 0 ? iat * 1000 : null,
+    };
   } catch {
     return null;
   }
 }
 
+function pasoMitadDeVida(tiempos, ahora = Date.now()) {
+  if (!tiempos) return false;
+  if (tiempos.expMs <= ahora) return true;
+  if (tiempos.iatMs && tiempos.expMs > tiempos.iatMs) {
+    const puntoMedio = tiempos.iatMs + (tiempos.expMs - tiempos.iatMs) / 2;
+    return ahora >= puntoMedio;
+  }
+  return tiempos.expMs - ahora <= UMBRAL_RESPALDO_MITAD_MS;
+}
+
 /**
  * useTokenRefresh: programa la renovación del token mientras hay sesión.
- *
- * @param {object} opciones
- * @param {boolean} opciones.habilitado - solo corre con sesión activa.
- * @param {Function} opciones.alRenovar - callback que renueva el token.
  */
 export function useTokenRefresh({ habilitado = true, alRenovar } = {}) {
   const temporizador = useRef(null);
   const programarRef = useRef(null);
   const alRenovarRef = useRef(alRenovar);
+  const renovandoRef = useRef(false);
 
   useEffect(() => {
     alRenovarRef.current = alRenovar;
@@ -52,45 +65,48 @@ export function useTokenRefresh({ habilitado = true, alRenovar } = {}) {
     }
   }, []);
 
+  const ejecutarRenovacion = useCallback(async () => {
+    if (renovandoRef.current || typeof alRenovarRef.current !== 'function') return;
+    renovandoRef.current = true;
+    try {
+      await alRenovarRef.current?.();
+    } catch {
+      // Fallo transitorio: no fuerza logout; el próximo 401 real lo hará.
+    } finally {
+      renovandoRef.current = false;
+      programarRef.current?.();
+    }
+  }, []);
+
   const programar = useCallback(() => {
     limpiar();
     if (typeof alRenovarRef.current !== 'function') return;
     const token = obtenerToken();
     if (!token) return;
 
-    const vence = vencimientoTokenMs(token);
+    const tiempos = tiemposTokenMs(token);
     let espera = ESPERA_RESPALDO_MS;
-    if (vence !== null) {
-      const restante = vence - Date.now();
+    if (tiempos) {
+      const restante = tiempos.expMs - Date.now();
       if (restante <= 0) {
         espera = ESPERA_VENCIDO_MS;
       } else {
-        // Renovar a mitad de vida: margen amplio ante latencias o suspensión.
         espera = Math.max(ESPERA_MINIMA_MS, Math.floor(restante / 2));
       }
     }
 
-    temporizador.current = setTimeout(async () => {
-      // Pestaña en segundo plano: no gastar red; reprogramar la revisión.
+    temporizador.current = setTimeout(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
         programarRef.current?.();
         return;
       }
-      try {
-        await alRenovarRef.current?.();
-      } catch {
-        // Fallo transitorio: no se fuerza logout; el próximo 401 real lo hará.
-      } finally {
-        programarRef.current?.();
-      }
+      ejecutarRenovacion();
     }, espera);
-  }, [limpiar]);
+  }, [limpiar, ejecutarRenovacion]);
 
-  // Referencia estable para reprogramar desde dentro del propio timeout.
   useEffect(() => {
     programarRef.current = programar;
   }, [programar]);
-
 
   useEffect(() => {
     if (!habilitado) {
@@ -98,10 +114,14 @@ export function useTokenRefresh({ habilitado = true, alRenovar } = {}) {
       return undefined;
     }
     programar();
-    // Al volver a la pestaña (o recuperar foco) se revalida de inmediato: en
-    // equipos suspendidos los setTimeout se disparan tarde.
+    // Al volver a la pestaña o recuperar foco: si ya pasó la mitad de vida
+    // tras una suspensión del sistema, renovamos de inmediato.
     const alVolver = () => {
-      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      const token = obtenerToken();
+      if (token && pasoMitadDeVida(tiemposTokenMs(token))) {
+        ejecutarRenovacion();
+      } else {
         programar();
       }
     };
@@ -112,7 +132,7 @@ export function useTokenRefresh({ habilitado = true, alRenovar } = {}) {
       window.removeEventListener('focus', alVolver);
       limpiar();
     };
-  }, [habilitado, programar, limpiar]);
+  }, [habilitado, programar, limpiar, ejecutarRenovacion]);
 
   return { programar, limpiar };
 }

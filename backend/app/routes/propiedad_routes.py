@@ -7,13 +7,24 @@ from flask import Blueprint, g, jsonify, request
 
 from app.services import propiedad_service
 from app.utils.auth import jwt_required, roles_required
+from app.utils.errores import codigo_http_para_error
+from app.utils.validaciones import leer_paginacion_query
 
 propiedad_bp = Blueprint("propiedades", __name__, url_prefix="/api/propiedades")
 
 
 def _codigo_error(exc: ValueError) -> int:
-    """404 si el recurso no existe, 400 para el resto de reglas de negocio."""
-    return 404 if "no encontrad" in str(exc).lower() else 400
+    """404 si el recurso no existe, 409 si conflicto/archivado, 400 el resto."""
+    codigo = codigo_http_para_error(exc, default=0)
+    if codigo:
+        return codigo
+    if "no se puede" in str(exc).lower():
+        return 409
+    return 400
+
+
+def _es_verdadero_query(valor: str | None) -> bool:
+    return str(valor or "").strip().lower() in ("1", "true", "si", "sí", "yes")
 
 
 def _cuerpo_json():
@@ -25,17 +36,28 @@ def _cuerpo_json():
 @propiedad_bp.route("/", methods=["GET"])
 @jwt_required
 def listar_propiedades():
-    """Lista propiedades de la cuenta con filtros opcionales ?estado= y ?tipo=."""
+    """Lista propiedades de la cuenta con filtros SQL y paginación opcional."""
     estado = request.args.get("estado") or None
     tipo = request.args.get("tipo")
     tipo = tipo.strip() if isinstance(tipo, str) and tipo.strip() else None
     try:
-        propiedades = propiedad_service.listar_propiedades(
-            estado=estado, cuenta_id=getattr(g, "cuenta_id", None)
+        pag = leer_paginacion_query(request.args)
+        resultado = propiedad_service.listar_propiedades(
+            estado=estado,
+            cuenta_id=getattr(g, "cuenta_id", None),
+            incluir_inactivos=_es_verdadero_query(request.args.get("incluir_inactivos")),
+            tipo=tipo,
+            pagina=pag[0] if pag else None,
+            por_pagina=pag[1] if pag else None,
         )
-        if tipo is not None:
-            propiedades = [p for p in propiedades if (p.tipo or "") == tipo]
-        return jsonify({"data": [p.to_dict() for p in propiedades]}), 200
+        if pag:
+            return jsonify(
+                {
+                    "data": [p.to_dict() for p in resultado["items"]],
+                    "meta": resultado["meta"],
+                }
+            ), 200
+        return jsonify({"data": [p.to_dict() for p in resultado]}), 200
     except ValueError as exc:
         return jsonify({"error": str(exc)}), _codigo_error(exc)
 
@@ -137,3 +159,35 @@ def eliminar_propiedad(propiedad_id: int):
         if "no se puede eliminar" in mensaje.lower():
             return jsonify({"error": mensaje}), 409
         return jsonify({"error": mensaje}), _codigo_error(exc)
+
+
+@propiedad_bp.route("/<int:propiedad_id>/archivar", methods=["PATCH"])
+@jwt_required
+@roles_required("ADMIN")
+def archivar_propiedad(propiedad_id: int):
+    """Archiva (baja lógica) una propiedad sin contrato activo."""
+    try:
+        propiedad = propiedad_service.archivar_propiedad(
+            propiedad_id,
+            cuenta_id=getattr(g, "cuenta_id", None),
+            usuario_id=getattr(g, "usuario_id", None),
+        )
+        return jsonify({"data": propiedad.to_dict()}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)
+
+
+@propiedad_bp.route("/<int:propiedad_id>/reactivar", methods=["PATCH"])
+@jwt_required
+@roles_required("ADMIN")
+def reactivar_propiedad(propiedad_id: int):
+    """Reactiva una propiedad archivada."""
+    try:
+        propiedad = propiedad_service.reactivar_propiedad(
+            propiedad_id,
+            cuenta_id=getattr(g, "cuenta_id", None),
+            usuario_id=getattr(g, "usuario_id", None),
+        )
+        return jsonify({"data": propiedad.to_dict()}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), _codigo_error(exc)

@@ -1,7 +1,7 @@
 """Lógica de negocio de autenticación (login, tokens y seeder inicial)."""
 import os
 import re
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 import jwt
 from flask import current_app
@@ -10,6 +10,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from app import db
 from app.extensions import security_logger
 from app.models.usuario import Usuario
+from app.utils.fechas import ahora_utc
 
 MINUTOS_VIGENCIA_SESION = 480
 MINUTOS_VIGENCIA_RECUPERACION = 15
@@ -18,9 +19,20 @@ PROPOSITO_RECIBO = "recibo-pago"
 # Vigencia corta por defecto: el enlace público expone datos personales del
 # comprobante (aunque el DNI se enmascara). Configurable por RECIBO_TOKEN_EXP_DAYS.
 DIAS_VIGENCIA_RECIBO = 30
-LONGITUD_MINIMA_CLAVE = 6
+LONGITUD_MINIMA_CLAVE = 8
 LONGITUD_MINIMA_CLAVE_ADMIN = 12
 PATRON_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _exigir_longitud_clave(clave: str, rol: str = "OPERADOR") -> None:
+    """Valida la longitud mínima según el rol (12 para ADMIN, 8 para OPERADOR)."""
+    rol_norm = str(rol or "OPERADOR").strip().upper()
+    minimo = LONGITUD_MINIMA_CLAVE_ADMIN if rol_norm == "ADMIN" else LONGITUD_MINIMA_CLAVE
+    etiqueta = " del administrador" if rol_norm == "ADMIN" else ""
+    if not isinstance(clave, str) or len(clave) < minimo:
+        raise ValueError(
+            f"La contraseña{etiqueta} debe tener al menos {minimo} caracteres."
+        )
 
 
 def generar_token(usuario: Usuario) -> str:
@@ -37,7 +49,7 @@ def generar_token(usuario: Usuario) -> str:
         "username": usuario.username,
         "cuenta_id": getattr(usuario, "cuenta_id", None),
         "token_version": usuario.token_version or 1,
-        "exp": datetime.utcnow() + expiracion,
+        "exp": ahora_utc() + expiracion,
     }
     return jwt.encode(datos, current_app.config["SECRET_KEY"], algorithm="HS256")
 
@@ -74,6 +86,9 @@ def autenticar_usuario(username: str, password: str) -> Usuario:
         raise ValueError("Credenciales inválidas.")
     if not usuario.activo:
         raise ValueError("Cuenta deshabilitada. Contacte al administrador.")
+    cuenta = getattr(usuario, "cuenta", None)
+    if cuenta is None or not cuenta.activo:
+        raise ValueError("Cuenta deshabilitada. Contacte al administrador.")
     return usuario
 
 
@@ -98,7 +113,7 @@ def obtener_usuario_por_id(usuario_id: int, cuenta_id: int | None = None) -> Usu
     Sin cuenta_id retorna por id (compatibilidad con cron y recibo público).
     """
     if cuenta_id is None:
-        usuario = Usuario.query.get(usuario_id)
+        usuario = db.session.get(Usuario, usuario_id)
     else:
         try:
             cuenta = int(cuenta_id)
@@ -131,7 +146,7 @@ def generar_token_recuperacion(usuario: Usuario) -> str:
         "sub": str(usuario.id),
         "proposito": PROPOSITO_RECUPERACION,
         "token_version": usuario.token_version or 1,
-        "exp": datetime.utcnow() + timedelta(minutes=MINUTOS_VIGENCIA_RECUPERACION),
+        "exp": ahora_utc() + timedelta(minutes=MINUTOS_VIGENCIA_RECUPERACION),
     }
     return jwt.encode(datos, current_app.config["SECRET_KEY"], algorithm="HS256")
 
@@ -196,7 +211,7 @@ def generar_token_recibo(pago_id: int) -> str:
     datos = {
         "proposito": PROPOSITO_RECIBO,
         "pago_id": identificador,
-        "exp": datetime.utcnow() + timedelta(days=_obtener_dias_vigencia_recibo()),
+        "exp": ahora_utc() + timedelta(days=_obtener_dias_vigencia_recibo()),
     }
     return jwt.encode(datos, current_app.config["SECRET_KEY"], algorithm="HS256")
 
@@ -227,12 +242,19 @@ def restablecer_clave(usuario: Usuario, nueva_clave: str) -> Usuario:
     Incrementa token_version: los JWT en vuelo y cualquier token de
     recuperación pendiente quedan invalidados de inmediato.
     """
-    if not nueva_clave or len(nueva_clave) < LONGITUD_MINIMA_CLAVE:
-        raise ValueError("La nueva contraseña debe tener al menos 6 caracteres.")
+    _exigir_longitud_clave(nueva_clave, getattr(usuario, "rol", "OPERADOR"))
     usuario.password_hash = generate_password_hash(nueva_clave)
     usuario.token_version = (usuario.token_version or 1) + 1
     db.session.commit()
     return usuario
+
+
+def revocar_sesion(usuario: Usuario) -> None:
+    """Revoca la sesión activa del usuario incrementando token_version."""
+    if usuario is None:
+        return
+    usuario.token_version = (usuario.token_version or 1) + 1
+    db.session.commit()
 
 
 def cambiar_clave(usuario: Usuario, clave_actual: str, nueva_clave: str) -> Usuario:
@@ -259,10 +281,9 @@ def registrar_usuario(username: str, password: str, nombre: str, email: str, rol
         raise ValueError("Se requieren nombre, correo, usuario y contraseña.")
     if not PATRON_EMAIL.match(correo):
         raise ValueError("El correo electrónico no tiene un formato válido.")
-    if len(password) < LONGITUD_MINIMA_CLAVE:
-        raise ValueError("La contraseña debe tener al menos 6 caracteres.")
     if rol_normalizado not in ROLES_VALIDOS:
         raise ValueError("Rol inválido. Permitidos: ADMIN, OPERADOR.")
+    _exigir_longitud_clave(password, rol_normalizado)
     if Usuario.query.filter_by(username=nombre_usuario).first() is not None:
         raise ValueError("El nombre de usuario ya está en uso.")
     if Usuario.query.filter(db.func.lower(Usuario.email) == correo.lower()).first() is not None:
@@ -335,6 +356,18 @@ def cambiar_estado_usuario(admin_id: int, usuario_id: int, activo: bool, cuenta_
     usuario.activo = bool(activo)
     if not usuario.activo:
         usuario.token_version = (usuario.token_version or 1) + 1
+    if getattr(usuario, "cuenta_id", None) is not None:
+        from app.services import auditoria_service
+
+        auditoria_service.registrar_evento(
+            cuenta_id=int(usuario.cuenta_id),
+            entidad="usuario",
+            entidad_id=usuario.id,
+            accion="ACTIVAR" if usuario.activo else "DESACTIVAR",
+            usuario_id=admin_id,
+            detalle={"username": usuario.username, "activo": usuario.activo},
+            confirmar=False,
+        )
     db.session.commit()
     return usuario
 
@@ -364,11 +397,31 @@ def cambiar_rol_usuario(actor_id: int, usuario_id: int, rol: str, cuenta_id: int
     if rol_normalizado not in ROLES_VALIDOS:
         raise ValueError("Rol inválido. Permitidos: ADMIN, OPERADOR.")
     usuario = obtener_usuario_por_id(usuario_id, cuenta_id=cuenta_id)
-    if int(actor_id) == int(usuario.id) and rol_normalizado != str(usuario.rol or "").upper():
+    rol_anterior = str(usuario.rol or "").upper()
+    if int(actor_id) == int(usuario.id) and rol_normalizado != rol_anterior:
         raise ValueError("No podés modificar tu propio rol.")
     if rol_normalizado != "ADMIN" and _es_unico_admin_activo(usuario):
         raise ValueError("No es posible degradar ni desactivar al único administrador activo del sistema.")
-    usuario.rol = rol_normalizado
+    if rol_normalizado != rol_anterior:
+        usuario.rol = rol_normalizado
+        # Revoca sesiones vigentes tras el cambio de privilegios.
+        usuario.token_version = (usuario.token_version or 1) + 1
+        if getattr(usuario, "cuenta_id", None) is not None:
+            from app.services import auditoria_service
+
+            auditoria_service.registrar_evento(
+                cuenta_id=int(usuario.cuenta_id),
+                entidad="usuario",
+                entidad_id=usuario.id,
+                accion="CAMBIAR_ROL",
+                usuario_id=actor_id,
+                detalle={
+                    "username": usuario.username,
+                    "rol_anterior": rol_anterior,
+                    "rol_nuevo": rol_normalizado,
+                },
+                confirmar=False,
+            )
     db.session.commit()
     return usuario
 
@@ -482,6 +535,17 @@ def asegurar_esquema_cuentas() -> None:
             db.session.execute(text(f"ALTER TABLE {tabla} {clausula}"))
     db.session.commit()
     if "cuentas" in set(inspect(db.engine).get_table_names()):
+        existentes_cuentas = [c["name"] for c in inspect(db.engine).get_columns("cuentas")]
+        agregados_cuentas = {
+            "transfer_banco": "ADD COLUMN transfer_banco VARCHAR(100) NULL",
+            "transfer_cbu": "ADD COLUMN transfer_cbu VARCHAR(50) NULL",
+            "transfer_alias": "ADD COLUMN transfer_alias VARCHAR(100) NULL",
+            "transfer_titular": "ADD COLUMN transfer_titular VARCHAR(150) NULL",
+        }
+        for col, clausula in agregados_cuentas.items():
+            if col not in existentes_cuentas:
+                db.session.execute(text(f"ALTER TABLE cuentas {clausula}"))
+        db.session.commit()
         db.session.execute(
             text(
                 "INSERT OR IGNORE INTO cuentas (id, nombre, activo) VALUES (1, 'Propietario Principal', 1)"
@@ -494,9 +558,16 @@ def asegurar_esquema_cuentas() -> None:
             db.session.commit()
         except Exception:
             db.session.rollback()
-        for tabla in ("usuarios", "propiedades", "inquilinos", "contratos", "pagos"):
+        sentencias_backfill = (
+            "UPDATE usuarios SET cuenta_id = 1 WHERE cuenta_id IS NULL",
+            "UPDATE propiedades SET cuenta_id = 1 WHERE cuenta_id IS NULL",
+            "UPDATE inquilinos SET cuenta_id = 1 WHERE cuenta_id IS NULL",
+            "UPDATE contratos SET cuenta_id = 1 WHERE cuenta_id IS NULL",
+            "UPDATE pagos SET cuenta_id = 1 WHERE cuenta_id IS NULL",
+        )
+        for sentencia_sql in sentencias_backfill:
             try:
-                db.session.execute(text(f"UPDATE {tabla} SET cuenta_id = 1 WHERE cuenta_id IS NULL"))
+                db.session.execute(text(sentencia_sql))
                 db.session.commit()
             except Exception:
                 db.session.rollback()
@@ -530,9 +601,6 @@ def asegurar_usuario_inicial() -> Usuario | None:
             cambios = True
         if not existente.rol:
             existente.rol = "ADMIN" if existente.id == 1 else "OPERADOR"
-            cambios = True
-        if existente.id == 1 and existente.rol != "ADMIN":
-            existente.rol = "ADMIN"
             cambios = True
         if existente.activo is None:
             existente.activo = True

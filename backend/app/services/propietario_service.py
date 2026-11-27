@@ -9,10 +9,12 @@ Todo el dinero interno usa Decimal; la serialización a float ocurre
 solo en el borde del resumen.
 """
 import re
+from calendar import monthrange
 from collections import defaultdict
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 
@@ -21,6 +23,13 @@ from app.models.contrato import Contrato
 from app.models.pago import Pago
 from app.models.propiedad import Propiedad
 from app.models.propietario import Propietario
+from app.utils.fechas import ahora_utc_naive, hoy_local
+from app.utils.formato import formatear_direccion_completa
+from app.utils.validaciones import (
+    exigir_cuenta_existente,
+    paginar_consulta,
+    resolver_cuenta_creacion,
+)
 
 _PATRON_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -29,12 +38,7 @@ def _direccion_completa(propiedad) -> str | None:
     """Dirección con unidad (piso/dpto/torre) para el resumen del propietario."""
     if propiedad is None:
         return None
-    try:
-        from app.services import propiedad_service
-
-        return propiedad_service.direccion_completa(propiedad)
-    except Exception:
-        return getattr(propiedad, "direccion", None)
+    return formatear_direccion_completa(propiedad)
 
 
 def _validar_texto_obligatorio(valor, nombre_campo: str, maximo: int) -> str:
@@ -133,42 +137,51 @@ def _exigir_documento_unico(dni_cuit: str, excluir_id: int | None = None,
         raise ValueError(f"Ya existe un propietario con DNI/CUIT {dni_cuit}.")
 
 
-def _resolver_cuenta_creacion(cuenta_id) -> int:
-    """Cuenta para altas: explícita o g.cuenta_id (fail-closed sin fallback)."""
-    if cuenta_id is not None:
-        try:
-            return int(cuenta_id)
-        except (TypeError, ValueError):
-            raise ValueError("La cuenta es inválida.")
-    try:
-        from flask import g, has_app_context
-
-        if has_app_context():
-            valor = getattr(g, "cuenta_id", None)
-            if valor is not None:
-                return int(valor)
-    except (TypeError, ValueError, RuntimeError):
-        pass
-    raise ValueError("Cuenta de sesión no resuelta.")
+_resolver_cuenta_creacion = resolver_cuenta_creacion
+_exigir_cuenta_existente = exigir_cuenta_existente
 
 
-def _exigir_cuenta_existente(cuenta_id: int) -> None:
-    """Lanza ValueError si la cuenta propietaria no existe."""
-    from app.models.cuenta import Cuenta
-
-    if db.session.get(Cuenta, int(cuenta_id)) is None:
-        raise ValueError(f"Cuenta con id {cuenta_id} no encontrada.")
-
-
-def listar_propietarios(cuenta_id: int | None = None) -> list[Propietario]:
-    """Lista propietarios de la cuenta ordenados por id descendente."""
-    if cuenta_id is None:
-        raise ValueError("Cuenta de sesión no resuelta.")
-    return (
-        Propietario.query.filter_by(cuenta_id=int(cuenta_id))
-        .order_by(Propietario.id.desc())
+def _cargar_conteo_propiedades(propietarios: list[Propietario], cuenta_id: int) -> None:
+    """Precarga `_cantidad_propiedades` con un único GROUP BY (evita N+1)."""
+    ids = [p.id for p in propietarios]
+    if not ids:
+        return
+    conteos = dict(
+        db.session.query(Propiedad.propietario_id, func.count(Propiedad.id))
+        .filter(
+            Propiedad.cuenta_id == int(cuenta_id),
+            Propiedad.propietario_id.in_(ids),
+        )
+        .group_by(Propiedad.propietario_id)
         .all()
     )
+    for propietario in propietarios:
+        propietario._cantidad_propiedades = int(conteos.get(propietario.id, 0))
+
+
+def listar_propietarios(
+    cuenta_id: int | None = None,
+    incluir_inactivos: bool = False,
+    pagina: int | None = None,
+    por_pagina: int | None = None,
+):
+    """Lista propietarios de la cuenta ordenados por id descendente (paginación opcional)."""
+    if cuenta_id is None:
+        raise ValueError("Cuenta de sesión no resuelta.")
+    cuenta = int(cuenta_id)
+    consulta = Propietario.query.filter_by(cuenta_id=cuenta)
+    if not incluir_inactivos:
+        consulta = consulta.filter(
+            or_(Propietario.activo.is_(True), Propietario.activo.is_(None))
+        )
+    consulta = consulta.order_by(Propietario.id.desc())
+    if pagina is not None or por_pagina is not None:
+        items, meta = paginar_consulta(consulta, int(pagina or 1), int(por_pagina or 50))
+        _cargar_conteo_propiedades(items, cuenta)
+        return {"items": items, "meta": meta}
+    propietarios = consulta.all()
+    _cargar_conteo_propiedades(propietarios, cuenta)
+    return propietarios
 
 
 def obtener_propietario_por_id(propietario_id: int,
@@ -256,7 +269,7 @@ def eliminar_propietario(propietario_id: int, cuenta_id: int | None = None) -> d
     if vinculadas > 0:
         raise ValueError(
             f"No se puede eliminar: el propietario tiene {vinculadas} "
-            "propiedad(es) asignada(s). Desasignelas primero."
+            "propiedad(es) asignada(s). Desasignelas o archive el propietario cuando no tenga inmuebles activos."
         )
     try:
         db.session.delete(propietario)
@@ -268,6 +281,78 @@ def eliminar_propietario(propietario_id: int, cuenta_id: int | None = None) -> d
         db.session.rollback()
         raise
     return {"eliminado": True}
+
+
+def archivar_propietario(
+    propietario_id: int,
+    cuenta_id: int | None = None,
+    usuario_id: int | None = None,
+) -> Propietario:
+    """Baja lógica de propietario: bloquea solo si tiene propiedades activas."""
+    propietario = obtener_propietario_por_id(propietario_id, cuenta_id=cuenta_id)
+    if propietario.activo is False:
+        raise ValueError("El propietario ya se encuentra archivado.")
+    activas = (
+        Propiedad.query.filter_by(
+            propietario_id=propietario.id, cuenta_id=propietario.cuenta_id
+        )
+        .filter(or_(Propiedad.activo.is_(True), Propiedad.activo.is_(None)))
+        .count()
+    )
+    if activas > 0:
+        raise ValueError(
+            f"No se puede archivar: el propietario tiene {activas} "
+            "propiedad(es) activa(s) asignada(s). Desasignelas o archívelas primero."
+        )
+    propietario.activo = False
+    propietario.archivado_en = ahora_utc_naive()
+    try:
+        from app.services import auditoria_service
+
+        auditoria_service.registrar_evento(
+            cuenta_id=int(propietario.cuenta_id),
+            entidad="propietario",
+            entidad_id=propietario.id,
+            accion="ARCHIVAR",
+            usuario_id=usuario_id,
+            detalle={"nombre_completo": propietario.nombre_completo},
+            confirmar=False,
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+    return propietario
+
+
+def reactivar_propietario(
+    propietario_id: int,
+    cuenta_id: int | None = None,
+    usuario_id: int | None = None,
+) -> Propietario:
+    """Reactiva un propietario previamente archivado."""
+    propietario = obtener_propietario_por_id(propietario_id, cuenta_id=cuenta_id)
+    if propietario.activo is not False:
+        return propietario
+    propietario.activo = True
+    propietario.archivado_en = None
+    try:
+        from app.services import auditoria_service
+
+        auditoria_service.registrar_evento(
+            cuenta_id=int(propietario.cuenta_id),
+            entidad="propietario",
+            entidad_id=propietario.id,
+            accion="REACTIVAR",
+            usuario_id=usuario_id,
+            detalle={"nombre_completo": propietario.nombre_completo},
+            confirmar=False,
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+    return propietario
 
 
 def _validar_mes_anio(mes, anio) -> tuple[int, int]:
@@ -328,6 +413,7 @@ def obtener_resumen_mensual_propietario(propietario_id: int, mes, anio,
                 Pago.contrato_id.in_(contrato_ids),
                 Pago.periodo == periodo,
                 Pago.cuenta_id == cuenta,
+                or_(Pago.estado == "VIGENTE", Pago.estado.is_(None)),
             )
             .order_by(Pago.fecha_pago.asc(), Pago.id.asc())
             .all()
@@ -384,18 +470,28 @@ def obtener_resumen_mensual_propietario(propietario_id: int, mes, anio,
             "dias_retraso": int(pago.dias_retraso or 0),
         })
 
-    # Canon pendiente: contratos activos con saldo a la fecha (reutiliza
-    # la lógica contable de pago_service sin duplicarla).
+    # Canon pendiente: contratos vigentes durante el mes consultado (sin incluir
+    # contratos futuros ni ocultar finalizados con deuda de ese período).
     from app.services import pago_service as servicio_pagos
 
-    hoy = date.today()
+    hoy = hoy_local()
+    primer_dia_mes = date(anio_entero, mes_entero, 1)
+    ultimo_dia_mes = date(anio_entero, mes_entero, monthrange(anio_entero, mes_entero)[1])
     pendientes = []
     total_pendiente = Decimal("0.00")
-    # Batch de bases del período: una sola consulta en vez de un agregado
-    # por contrato activo (N+1 en carteras grandes).
     sumas_alquiler = servicio_pagos._sumas_alquiler_por_contrato(contrato_ids, periodo)
     for contrato in contratos:
-        if contrato.estado != "activo":
+        inicio_c = contrato.fecha_inicio.date() if isinstance(contrato.fecha_inicio, datetime) else contrato.fecha_inicio
+        if inicio_c and inicio_c > ultimo_dia_mes:
+            continue
+        fin_ref = (
+            contrato.fecha_rescision
+            if contrato.estado == "rescindido" and contrato.fecha_rescision
+            else contrato.fecha_fin
+        )
+        if isinstance(fin_ref, datetime):
+            fin_ref = fin_ref.date()
+        if fin_ref and fin_ref < primer_dia_mes:
             continue
         pactado = servicio_pagos._canon_pactado_periodo(contrato, periodo)
         abonado = sumas_alquiler.get(contrato.id, Decimal("0.00"))
@@ -421,6 +517,12 @@ def obtener_resumen_mensual_propietario(propietario_id: int, mes, anio,
         })
     pendientes.sort(key=lambda fila: fila["contrato_id"])
 
+    datos_alquiler = por_concepto.get("ALQUILER", {})
+    datos_deposito = por_concepto.get("DEPOSITO", {})
+    base_alquiler = Decimal(str(datos_alquiler.get("base") or 0))
+    mora_alquiler = Decimal(str(datos_alquiler.get("mora") or 0))
+    depositos_custodia = Decimal(str(datos_deposito.get("total") or 0))
+
     return {
         "propietario": propietario.to_dict(),
         "periodo": periodo,
@@ -430,6 +532,9 @@ def obtener_resumen_mensual_propietario(propietario_id: int, mes, anio,
             "total_recaudado": float(total_base + total_mora),
             "total_base": float(total_base),
             "total_mora": float(total_mora),
+            "total_rendible": float(base_alquiler + mora_alquiler),
+            "base_alquiler": float(base_alquiler),
+            "depositos_en_custodia": float(depositos_custodia),
             "cantidad_cobros": len(cobros),
             "cantidad_propiedades": len(propiedades),
             "cantidad_contratos": len(contratos),
@@ -470,12 +575,18 @@ def asegurar_esquema_propietarios() -> None:
         Propietario.__table__.create(db.engine, checkfirst=True)
     else:
         existentes = [c["name"] for c in inspector.get_columns("propietarios")]
+        es_sqlite = db.engine.dialect.name == "sqlite"
         agregados = {
             "dni_cuit": "ADD COLUMN dni_cuit VARCHAR(20) NULL",
             "email": "ADD COLUMN email VARCHAR(120) NULL",
             "telefono": "ADD COLUMN telefono VARCHAR(50) NULL",
             "cbu_alias": "ADD COLUMN cbu_alias VARCHAR(120) NULL",
             "notas": "ADD COLUMN notas VARCHAR(500) NULL",
+            "activo": "ADD COLUMN activo BOOLEAN DEFAULT 1"
+            if es_sqlite
+            else "ADD COLUMN activo TINYINT(1) NOT NULL DEFAULT 1",
+            "archivado_en": "ADD COLUMN archivado_en DATETIME NULL",
+            "actualizado_en": "ADD COLUMN actualizado_en DATETIME NULL",
         }
         for columna, clausula in agregados.items():
             if columna not in existentes:

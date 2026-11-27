@@ -11,7 +11,7 @@ import logging
 from flask import Blueprint, jsonify, request
 
 from app.services import ajuste_service
-from app.utils.auth import jwt_required, roles_required
+from app.utils.auth import jwt_required, plataforma_admin_required
 from app.utils.http_cache import json_cacheable
 
 logger = logging.getLogger(__name__)
@@ -44,11 +44,11 @@ def listar_indices():
 
 @indice_bp.route("/", methods=["POST"])
 @jwt_required
-@roles_required("ADMIN")
+@plataforma_admin_required
 def registrar_indice():
     """Carga manual del IPC mensual: {"periodo": "YYYY-MM-DD", "valor_mensual", "tipo"?, "fecha_publicacion"?}.
 
-    Solo ADMIN: la serie es global y afecta el canon de todos los tenants.
+    Solo ADMIN de plataforma: la serie es global y afecta a todos los tenants.
     Idempotente por (tipo, período): re-cargar un mes pisa el valor
     (corrección de dato provisorio).
     """
@@ -69,9 +69,9 @@ def registrar_indice():
 
 @indice_bp.route("/sincronizar", methods=["POST"])
 @jwt_required
-@roles_required("ADMIN")
+@plataforma_admin_required
 def sincronizar_indices():
-    """Sincroniza el IPC desde la API pública de datos argentinos (solo ADMIN).
+    """Sincroniza el IPC desde la API pública de datos argentinos (solo ADMIN de plataforma).
 
     Deriva la variación mensual desde los niveles de la serie oficial.
     Cuerpo opcional: {"serie_id"?, "limite_meses"?} con `limite_meses`

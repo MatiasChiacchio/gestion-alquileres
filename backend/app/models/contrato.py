@@ -1,7 +1,9 @@
 """Modelo de dominio Contrato."""
-from datetime import datetime
+from decimal import Decimal
 
 from app import db
+from app.utils import ajustes_calendario
+from app.utils.fechas import ahora_utc_naive
 
 
 class Contrato(db.Model):
@@ -31,6 +33,14 @@ class Contrato(db.Model):
     # estado del ciclo PENDIENTE -> PAGADO -> DEVUELTO | RETENIDO.
     deposito_monto = db.Column(db.Numeric(12, 2), nullable=True)
     deposito_estado = db.Column(db.String(20), nullable=True)
+    deposito_monto_devuelto = db.Column(db.Numeric(12, 2), nullable=True)
+    deposito_monto_retenido = db.Column(db.Numeric(12, 2), nullable=True)
+    deposito_motivo_liquidacion = db.Column(db.String(255), nullable=True)
+    deposito_fecha_liquidacion = db.Column(db.Date, nullable=True)
+    deposito_origen_monto = db.Column(db.Numeric(12, 2), nullable=True)
+    contrato_anterior_id = db.Column(
+        db.Integer, db.ForeignKey("contratos.id", ondelete="SET NULL"), nullable=True
+    )
     # Copia digitalizada del contrato físico firmado (PDF o imagen),
     # almacenada en backend/uploads/contratos/ (solo el nombre de archivo).
     archivo_adjunto = db.Column(db.String(255), nullable=True)
@@ -38,7 +48,7 @@ class Contrato(db.Model):
     dia_pago = db.Column(db.SmallInteger, nullable=False, default=10)
     porcentaje_mora_diaria = db.Column(db.Numeric(5, 2), nullable=False, default=0)
     estado = db.Column(db.String(20), nullable=False, default="activo", index=True)
-    fecha_creacion = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    fecha_creacion = db.Column(db.DateTime, nullable=False, default=ahora_utc_naive)
     # Trazabilidad de rescisión: solo se cargan al pasar a 'rescindido'.
     fecha_rescision = db.Column(db.Date, nullable=True)
     motivo_rescision = db.Column(db.String(255), nullable=True)
@@ -63,6 +73,12 @@ class Contrato(db.Model):
         lazy="select",
         cascade="all, delete-orphan",
     )
+    ajustes = db.relationship(
+        "ContratoAjuste",
+        back_populates="contrato",
+        lazy="select",
+        cascade="all, delete-orphan",
+    )
 
     def __repr__(self) -> str:
         """Representación legible del contrato."""
@@ -70,18 +86,21 @@ class Contrato(db.Model):
 
     def to_dict(self) -> dict:
         """Serializa el contrato a diccionario apto para JSON."""
-        monto = float(self.monto_mensual) if self.monto_mensual is not None else None
-        expensas = None
+        monto_dec = Decimal(str(self.monto_mensual)) if self.monto_mensual is not None else None
+        expensas_dec = None
         try:
             propiedad = getattr(self, "propiedad", None)
             bruto = getattr(propiedad, "expensas", None) if propiedad is not None else None
             if bruto is not None:
-                expensas = float(bruto)
+                expensas_dec = Decimal(str(bruto))
         except Exception:
-            expensas = None
-        total = None
-        if monto is not None:
-            total = monto + (expensas or 0.0)
+            expensas_dec = None
+        total_dec = None
+        if monto_dec is not None:
+            total_dec = monto_dec + (expensas_dec or Decimal("0.00"))
+        monto = float(monto_dec) if monto_dec is not None else None
+        expensas = float(expensas_dec) if expensas_dec is not None else None
+        total = float(total_dec) if total_dec is not None else None
         ajuste = self._estado_ajuste()
         return {
             "id": self.id,
@@ -97,6 +116,28 @@ class Contrato(db.Model):
             "monto_total_mensual": total,
             "deposito_monto": float(self.deposito_monto) if self.deposito_monto is not None else None,
             "deposito_estado": self.deposito_estado,
+            "deposito_monto_devuelto": (
+                float(self.deposito_monto_devuelto)
+                if self.deposito_monto_devuelto is not None
+                else None
+            ),
+            "deposito_monto_retenido": (
+                float(self.deposito_monto_retenido)
+                if self.deposito_monto_retenido is not None
+                else None
+            ),
+            "deposito_motivo_liquidacion": self.deposito_motivo_liquidacion,
+            "deposito_fecha_liquidacion": (
+                self.deposito_fecha_liquidacion.isoformat()
+                if self.deposito_fecha_liquidacion
+                else None
+            ),
+            "deposito_origen_monto": (
+                float(self.deposito_origen_monto)
+                if self.deposito_origen_monto is not None
+                else None
+            ),
+            "contrato_anterior_id": self.contrato_anterior_id,
             "archivo_adjunto": self.archivo_adjunto,
             "dia_pago": int(self.dia_pago) if self.dia_pago is not None else 10,
             "porcentaje_mora_diaria": float(self.porcentaje_mora_diaria) if self.porcentaje_mora_diaria is not None else 0.0,
@@ -132,8 +173,6 @@ class Contrato(db.Model):
             "periodos_pendientes": 0,
         }
         try:
-            from app.services import ajuste_service
-
-            return ajuste_service.estado_ajuste_contrato(self)
+            return ajustes_calendario.estado_ajuste_contrato(self)
         except Exception:
             return neutro

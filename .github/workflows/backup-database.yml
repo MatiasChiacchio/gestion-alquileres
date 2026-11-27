@@ -59,19 +59,20 @@ jobs:
       TIDB_USER: ${{ secrets.TIDB_USER }}
       TIDB_PASSWORD: ${{ secrets.TIDB_PASSWORD }}
       TIDB_NAME: ${{ secrets.TIDB_NAME }}
+      BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
 
     steps:
-      - name: Instalar cliente MySQL (mysqldump)
+      - name: Instalar cliente MySQL (mysqldump) y GPG
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends default-mysql-client
+          sudo apt-get install -y --no-install-recommends default-mysql-client gnupg
 
       - name: Validar secrets requeridos
         run: |
           set -euo pipefail
           faltantes=0
-          for var in TIDB_HOST TIDB_PORT TIDB_USER TIDB_PASSWORD TIDB_NAME; do
+          for var in TIDB_HOST TIDB_PORT TIDB_USER TIDB_PASSWORD TIDB_NAME BACKUP_ENCRYPTION_KEY; do
             if [ -z "${!var}" ]; then
               echo "::error::Falta configurar el secret $var (Settings > Secrets and variables > Actions)."
               faltantes=1
@@ -81,12 +82,13 @@ jobs:
             exit 1
           fi
 
-      - name: Generar volcado comprimido
+      - name: Generar volcado comprimido y cifrado (AES-256)
         id: dump
         run: |
           set -euo pipefail
 
           ARCHIVO="backup_tidb_${TIDB_NAME}_$(date +'%Y-%m-%d_%H-%M').sql.gz"
+          ARCHIVO_CIFRADO="${ARCHIVO}.gpg"
           mkdir -p backups
 
           banderas=(
@@ -114,17 +116,25 @@ jobs:
           MYSQL_PWD="$TIDB_PASSWORD" mysqldump "${banderas[@]}" \
             --databases "$TIDB_NAME" | gzip -9 > "backups/$ARCHIVO"
 
-          # Integridad mínima antes de publicar el artefacto.
+          # Integridad completa: gzip válido, tamaño no vacío y cierre del dump.
           gzip -t "backups/$ARCHIVO"
           test -s "backups/$ARCHIVO"
+          zcat "backups/$ARCHIVO" | tail -n 10 | grep -q "Dump completed"
 
-          TAMANO="$(du -h "backups/$ARCHIVO" | cut -f1)"
-          echo "archivo=$ARCHIVO" >> "$GITHUB_OUTPUT"
-          echo "Volcado generado: $ARCHIVO ($TAMANO)"
-          echo "### Backup completado" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Archivo: \`$ARCHIVO\` ($TAMANO)" >> "$GITHUB_STEP_SUMMARY"
+          # Cifrado simétrico AES-256 antes de publicar como GitHub Artifact.
+          # Para descifrar: gpg --decrypt backup_...sql.gz.gpg > backup.sql.gz
+          printf '%s' "$BACKUP_ENCRYPTION_KEY" | gpg --batch --yes --passphrase-fd 0 \
+            --symmetric --cipher-algo AES256 --output "backups/$ARCHIVO_CIFRADO" "backups/$ARCHIVO"
+          rm -f "backups/$ARCHIVO"
+          test -s "backups/$ARCHIVO_CIFRADO"
 
-      - name: Subir backup como artefacto (30 días)
+          TAMANO="$(du -h "backups/$ARCHIVO_CIFRADO" | cut -f1)"
+          echo "archivo=$ARCHIVO_CIFRADO" >> "$GITHUB_OUTPUT"
+          echo "Volcado cifrado generado: $ARCHIVO_CIFRADO ($TAMANO)"
+          echo "### Backup completado (cifrado GPG AES-256)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Archivo: \`$ARCHIVO_CIFRADO\` ($TAMANO)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Subir backup cifrado como artefacto (30 días)
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.dump.outputs.archivo }}
