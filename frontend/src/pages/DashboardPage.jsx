@@ -558,9 +558,9 @@ export default function DashboardPage() {
                 <tbody className="divide-y divide-slate-800/60">
                   {ultimosPagos.map((pago) => (
                     <tr key={pago.id} className="transition-colors hover:bg-slate-800/40">
-                      <td className="whitespace-nowrap px-5 py-2 font-bold text-slate-100">#{pago.id}</td>
+                      <td className="whitespace-nowrap px-5 py-2 font-bold text-slate-100">#{pago.numero ?? pago.id}</td>
                       <td className="px-3 py-2 text-slate-200">
-                        {pago.inquilino_nombre ?? `Contrato #${pago.contrato_id}`}
+                        {pago.inquilino_nombre ?? `Contrato #${pago.contrato_numero ?? pago.contrato_id}`}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 text-right font-bold tabular-nums text-slate-100">
                         {formatCurrency(pago.monto)}

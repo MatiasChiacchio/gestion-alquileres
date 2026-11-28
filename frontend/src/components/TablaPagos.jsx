@@ -30,7 +30,8 @@ const nombreLocatario = (pago, contratoPorId, inquilinoPorId) => {
   if (!pago) return '—';
   const contrato = contratoPorId[pago?.contrato_id];
   const inquilino = contrato ? inquilinoPorId[contrato.inquilino_id] : null;
-  return inquilino ? `${inquilino.nombre} ${inquilino.apellido}` : `Contrato #${pago.contrato_id}`;
+  const numContrato = contrato?.numero ?? pago.contrato_numero ?? pago.contrato_id;
+  return inquilino ? `${inquilino.nombre} ${inquilino.apellido}` : `Contrato #${numContrato}`;
 };
 
 const direccion = (pago, contratoPorId, propiedadPorId) => {
@@ -108,7 +109,7 @@ const botones = (pago, {
   const anulado = esPagoAnulado(pago);
   return (
     <ActionMenu
-      etiquetaAria={`Abrir menú de acciones del pago ${pago?.id ?? 'desconocido'}`}
+      etiquetaAria={`Abrir menú de acciones del pago ${pago?.numero ?? pago?.id ?? 'desconocido'}`}
       acciones={[
         {
           label: 'Ver comprobante',
@@ -150,7 +151,7 @@ const FilaPago = memo(function FilaPago({
   return (
     <tr className={`border-b border-slate-800/70 last:border-b-0 transition-colors hover:bg-slate-800/30 ${anulado ? 'opacity-60' : ''}`}>
       <td className="whitespace-nowrap px-4 py-3 text-center">
-        <p className={`font-bold text-slate-100 ${anulado ? 'line-through' : ''}`}>#{pago?.id ?? '—'}</p>
+        <p className={`font-bold text-slate-100 ${anulado ? 'line-through' : ''}`}>#{pago?.numero ?? pago?.id ?? '—'}</p>
         <p className="text-xs text-slate-400">{formatearFecha(pago?.fecha_pago)}</p>
       </td>
       <td className="px-4 py-3">
@@ -196,7 +197,7 @@ const TarjetaPago = memo(function TarjetaPago({
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className={`font-bold text-slate-100 ${anulado ? 'line-through' : ''}`}>
-            #{pago?.id ?? '—'} · {nombreLocatario(pago, contratoPorId, inquilinoPorId)}
+            #{pago?.numero ?? pago?.id ?? '—'} · {nombreLocatario(pago, contratoPorId, inquilinoPorId)}
           </p>
           <p className="text-xs text-slate-400">
             {direccion(pago, contratoPorId, propiedadPorId)} · {periodoCorto(pago?.periodo)} · {medioLegible(pago?.medio_pago)}

@@ -23,11 +23,14 @@ class Pago(db.Model):
         db.Index("ix_pagos_cuenta_concepto", "cuenta_id", "concepto"),
         db.Index("ix_pagos_contrato_periodo_estado", "contrato_id", "periodo", "estado"),
         db.UniqueConstraint("cuenta_id", "idempotency_key", name="uq_pago_cuenta_idempotency"),
+        db.UniqueConstraint("cuenta_id", "numero", name="uq_pago_cuenta_numero"),
         {"mysql_auto_id_cache": "1"},
     )
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
     cuenta_id = db.Column(db.Integer, db.ForeignKey("cuentas.id"), nullable=False, index=True)
+    # Numeración correlativa legible de recibos por cuenta (1, 2, 3...).
+    numero = db.Column(db.Integer, nullable=True)
     contrato_id = db.Column(db.Integer, db.ForeignKey("contratos.id"), nullable=False, index=True)
     monto = db.Column(db.Numeric(12, 2), nullable=False)
     fecha_pago = db.Column(db.Date, nullable=False)
@@ -73,6 +76,7 @@ class Pago(db.Model):
         """Serializa el pago a diccionario apto para JSON."""
         return {
             "id": self.id,
+            "numero": self.numero,
             "cuenta_id": self.cuenta_id,
             "contrato_id": self.contrato_id,
             "monto": float(self.monto) if self.monto is not None else None,

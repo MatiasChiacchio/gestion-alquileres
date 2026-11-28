@@ -451,12 +451,14 @@ def obtener_resumen_mensual_propietario(propietario_id: int, mes, anio,
         por_medio[medio]["total"] += total
         cobros.append({
             "pago_id": pago.id,
+            "pago_numero": getattr(pago, "numero", None),
             "fecha_pago": pago.fecha_pago.isoformat() if pago.fecha_pago else None,
             "propiedad_id": propiedad.id if propiedad is not None else (
                 contrato.propiedad_id if contrato is not None else None),
             "propiedad_direccion": (
                 _direccion_completa(propiedad) if propiedad is not None else None),
             "contrato_id": pago.contrato_id,
+            "contrato_numero": getattr(contrato, "numero", None) if contrato is not None else None,
             "inquilino_id": contrato.inquilino_id if contrato is not None else None,
             "inquilino_nombre": (
                 f"{inquilino.nombre} {inquilino.apellido}".strip()
@@ -504,6 +506,7 @@ def obtener_resumen_mensual_propietario(propietario_id: int, mes, anio,
         total_pendiente += saldo
         pendientes.append({
             "contrato_id": contrato.id,
+            "contrato_numero": getattr(contrato, "numero", None),
             "propiedad_id": contrato.propiedad_id,
             "propiedad_direccion": _direccion_completa(propiedad),
             "inquilino_nombre": (

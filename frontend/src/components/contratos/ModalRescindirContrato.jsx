@@ -30,7 +30,7 @@ export default function ModalRescindirContrato({
     >
       <div className="grid w-full gap-3 rounded-2xl border border-slate-800/90 bg-slate-900/95 p-6 text-sm text-slate-200 shadow-2xl backdrop-blur-xl">
         <h1 id={idTitulo} className="m-0 text-lg font-semibold tracking-tight text-slate-100">
-          Rescindir contrato #{contrato.id}
+          Rescindir contrato #{contrato.numero ?? contrato.id}
         </h1>
         <p className="m-0 text-xs text-slate-400">
           Se registra la fecha y el motivo como trazabilidad y la propiedad vuelve a estar disponible. Esta acción no se puede deshacer.

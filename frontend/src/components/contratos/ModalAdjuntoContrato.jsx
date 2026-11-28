@@ -30,7 +30,7 @@ export default function ModalAdjuntoContrato({
         className="grid w-full gap-3 rounded-2xl border border-slate-800/90 bg-slate-900/95 p-6 text-sm text-slate-200 shadow-2xl backdrop-blur-xl"
       >
         <h1 id={idTitulo} className="m-0 text-base font-bold tracking-tight text-slate-100">
-          {contrato.archivo_adjunto ? 'Reemplazar documento' : 'Adjuntar contrato'} · #{contrato.id}
+          {contrato.archivo_adjunto ? 'Reemplazar documento' : 'Adjuntar contrato'} · #{contrato.numero ?? contrato.id}
         </h1>
         <p className="m-0 text-xs text-slate-400">
           {nombreInquilino} · {direccionPropiedad}

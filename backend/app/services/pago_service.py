@@ -17,6 +17,7 @@ from sqlalchemy.orm import joinedload
 from app import db
 from app.models.contrato import Contrato
 from app.models.pago import Pago
+from app.services import secuencia_service
 from app.utils import cache_ttl
 from app.utils.errores import ConflictoError, NoEncontradoError, ValidacionError
 from app.utils.fechas import (
@@ -912,6 +913,7 @@ def listar_cobros_pendientes(periodo: str | None = None, cuenta_id: int | None =
         )
         base_fila = {
             "contrato_id": contrato.id,
+            "contrato_numero": getattr(contrato, "numero", None),
             "inquilino_id": contrato.inquilino_id,
             "inquilino_nombre": nombre_inquilino,
             "inquilino_telefono": inquilino.telefono if inquilino is not None else None,
@@ -1165,6 +1167,9 @@ def registrar_pago(
     )
     pago._es_replay = False
     try:
+        pago.numero = secuencia_service.siguiente_numero(
+            contrato.cuenta_id, secuencia_service.ENTIDAD_PAGO
+        )
         db.session.add(pago)
         if confirmar:
             db.session.commit()
@@ -1387,6 +1392,7 @@ def obtener_estado_deposito(
         saldo = Decimal("0.00")
     return {
         "contrato_id": contrato.id,
+        "contrato_numero": getattr(contrato, "numero", None),
         "exigible": exigible,
         "deposito_monto": float(pactado) if exigible else None,
         "deposito_estado": contrato.deposito_estado if exigible else None,
@@ -1480,6 +1486,9 @@ def registrar_cobro_deposito(
     pago._es_replay = False
     try:
         with db.session.begin_nested():
+            pago.numero = secuencia_service.siguiente_numero(
+                contrato.cuenta_id, secuencia_service.ENTIDAD_PAGO
+            )
             db.session.add(pago)
             db.session.flush()
             # El refresh de PAGADO/PENDIENTE confirma en el mismo commit:
@@ -1721,6 +1730,7 @@ def obtener_depositos_pendientes_liquidacion(
         inquilino = contrato.inquilino
         pendientes.append({
             "contrato_id": contrato.id,
+            "contrato_numero": getattr(contrato, "numero", None),
             "cuenta_id": contrato.cuenta_id,
             "estado_contrato": contrato.estado,
             "propiedad_id": contrato.propiedad_id,
@@ -1759,6 +1769,9 @@ def asegurar_esquema_pagos() -> None:
     existentes = [c["name"] for c in inspector.get_columns("pagos")]
     es_sqlite = db.engine.dialect.name == "sqlite"
     agregados = {
+        "numero": "ADD COLUMN numero INTEGER"
+        if es_sqlite
+        else "ADD COLUMN numero INT NULL",
         "dias_retraso": "ADD COLUMN dias_retraso INTEGER DEFAULT 0"
         if es_sqlite
         else "ADD COLUMN dias_retraso INT NOT NULL DEFAULT 0",

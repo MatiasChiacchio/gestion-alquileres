@@ -127,7 +127,7 @@ export const etiquetaContrato = (contrato, inquilinoPorId = {}, propiedadPorId =
   const propiedad = propiedadPorId[contrato.propiedad_id];
   const nombre = inquilino ? `${inquilino.nombre} ${inquilino.apellido}` : `Inquilino ${contrato.inquilino_id}`;
   const direccion = propiedad ? formatearDireccionCompleta(propiedad) : `Propiedad ${contrato.propiedad_id}`;
-  return `Contrato #${contrato.id} - ${nombre} - ${direccion}`;
+  return `Contrato #${contrato.numero ?? contrato.id} - ${nombre} - ${direccion}`;
 };
 
 // RF05: acumulado de bases imputadas por (contrato, período) -> { [pagoId]: { acumulado, canon } }.
@@ -248,6 +248,7 @@ export const filtrarPagosPorTexto = (lista, texto, mapas, conPeriodo = false) =>
       inquilino?.dni,
       propiedad?.direccion,
       propiedad ? formatearDireccionCompleta(propiedad) : '',
+      pago.numero != null ? String(pago.numero) : '',
       String(pago.id),
     ];
     if (conPeriodo) campos.push(pago.periodo);

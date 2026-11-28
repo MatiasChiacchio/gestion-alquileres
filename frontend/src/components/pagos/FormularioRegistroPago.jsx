@@ -30,6 +30,13 @@ export default function FormularioRegistroPago({
   onEnviar,
   onCancelar,
 }) {
+  const contratoDepSeleccionado = esDepositoFormulario
+    ? contratosConDepositoPendiente.find((c) => String(c.id) === String(formulario.contrato_id))
+    : null;
+  const numeroContratoDepSeleccionado = contratoDepSeleccionado
+    ? (contratoDepSeleccionado.numero ?? contratoDepSeleccionado.id)
+    : formulario.contrato_id;
+
   return (
     <form
       ref={referenciaFormulario}
@@ -70,7 +77,7 @@ export default function FormularioRegistroPago({
       {esDepositoFormulario && (
         <p role="status" className="m-0 rounded-xl border border-violet-800/60 bg-violet-950/30 px-3 py-2.5 text-sm text-violet-200">
           Concepto: Depósito en garantía
-          {formulario.contrato_id !== '' && ` — Contrato #${formulario.contrato_id}`} · sin período mensual ni mora. Emite recibo de garantía en PDF.
+          {formulario.contrato_id !== '' && ` — Contrato #${numeroContratoDepSeleccionado}`} · sin período mensual ni mora. Emite recibo de garantía en PDF.
         </p>
       )}
 
@@ -85,7 +92,7 @@ export default function FormularioRegistroPago({
           className="rounded-xl border border-slate-800/60 bg-slate-800/50 p-4 text-sm text-slate-200"
         >
           <h3 className="m-0 text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Depósito en garantía · Contrato #{estadoDeposito.contrato_id}
+            Depósito en garantía · Contrato #{estadoDeposito.contrato_numero ?? estadoDeposito.contrato_id}
           </h3>
           <dl className="m-0 mt-2 space-y-1.5">
             <div className="flex items-baseline justify-between gap-2">

@@ -244,6 +244,7 @@ def generar_recibo_pdf_bytes(pago, enmascarar_dni: bool = False) -> io.BytesIO:
         )
     else:
         firma_hex = hashlib.sha256(base_validacion.encode("utf-8")).hexdigest()[:8].upper()
+    numero_visible = getattr(pago, "numero", None) or pago.id
     codigo_validacion = f"REC-{str(pago.id).zfill(6)}-{firma_hex}"
 
     buffer = io.BytesIO()
@@ -254,7 +255,7 @@ def generar_recibo_pdf_bytes(pago, enmascarar_dni: bool = False) -> io.BytesIO:
         rightMargin=15 * mm,
         topMargin=18 * mm,
         bottomMargin=18 * mm,
-        title=f"Recibo de pago {pago.id}",
+        title=f"Recibo de pago {numero_visible}",
     )
 
     estilos = getSampleStyleSheet()
@@ -303,7 +304,7 @@ def generar_recibo_pdf_bytes(pago, enmascarar_dni: bool = False) -> io.BytesIO:
     elementos = [
         Paragraph(titulo_recibo, titulo),
         Spacer(1, 4 * mm),
-        Paragraph(f"N° REC-{str(pago.id).zfill(6)}", centrado),
+        Paragraph(f"N° REC-{str(numero_visible).zfill(6)}", centrado),
         Paragraph(f"Fecha de emisión: {_fecha_legible(pago.fecha_pago)}", centrado),
         Spacer(1, 6 * mm),
         Paragraph("<b>Datos de las partes</b>", normal),

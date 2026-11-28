@@ -84,7 +84,7 @@ export default function ModalEditarPago({ pago, onClose, onGuardado }) {
           onSubmit={manejarEnvio}
           className="grid w-full gap-3 rounded-2xl border border-slate-800/90 bg-slate-900/95 p-6 text-sm text-slate-200 shadow-2xl backdrop-blur-xl"
         >
-          <h1 id={idTitulo} className="m-0 text-lg font-semibold tracking-tight text-slate-100">Editar pago #{pago.id}</h1>
+          <h1 id={idTitulo} className="m-0 text-lg font-semibold tracking-tight text-slate-100">Editar pago #{pago.numero ?? pago.id}</h1>
           <p role="note" className="m-0 rounded-xl border border-amber-800/50 bg-amber-950/25 px-3 py-2 text-xs leading-relaxed text-amber-200">
             Por integridad contable, el monto, la fecha y el período son inmutables. Para corregir esos datos, anulá este pago y registrá uno nuevo.
           </p>

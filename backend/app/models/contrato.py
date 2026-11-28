@@ -19,11 +19,14 @@ class Contrato(db.Model):
         db.Index("ix_contratos_cuenta_estado", "cuenta_id", "estado"),
         db.Index("ix_contratos_cuenta_fecha_fin", "cuenta_id", "fecha_fin"),
         db.Index("ix_contratos_cuenta_fecha_inicio", "cuenta_id", "fecha_inicio"),
+        db.UniqueConstraint("cuenta_id", "numero", name="uq_contrato_cuenta_numero"),
         {"mysql_auto_id_cache": "1"},
     )
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
     cuenta_id = db.Column(db.Integer, db.ForeignKey("cuentas.id"), nullable=False, index=True)
+    # Numeración correlativa legible por cuenta (1, 2, 3...), inmune a saltos de TiDB.
+    numero = db.Column(db.Integer, nullable=True)
     propiedad_id = db.Column(db.Integer, db.ForeignKey("propiedades.id"), nullable=False, index=True)
     inquilino_id = db.Column(db.Integer, db.ForeignKey("inquilinos.id"), nullable=False, index=True)
     fecha_inicio = db.Column(db.Date, nullable=False)
@@ -104,6 +107,7 @@ class Contrato(db.Model):
         ajuste = self._estado_ajuste()
         return {
             "id": self.id,
+            "numero": self.numero,
             "cuenta_id": self.cuenta_id,
             "propiedad_id": self.propiedad_id,
             "inquilino_id": self.inquilino_id,

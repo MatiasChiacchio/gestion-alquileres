@@ -68,11 +68,14 @@ export default function ModalComprobante({ pago, contrato = null, inquilino, pro
   const moraComprobante = Number(pago?.interes_mora) || 0;
   const baseComprobante = Math.max(0, (Number(pago?.monto) || 0) - moraComprobante);
 
+  const numeroPagoVisible = pago.numero ?? pago.id;
+  const numeroContratoVisible = contrato?.numero ?? pago?.contrato_numero ?? pago?.contrato_id ?? '—';
+
   const mensajeWhatsApp = esDepositoComprobante
-    ? `Hola ${inquilino?.nombre ?? `Contrato #${pago?.contrato_id ?? '—'}`}, confirmamos la recepción de tu depósito en garantía de ` +
-      `$${formatoMonedaRecibo(pago?.monto)} (Contrato #${pago?.contrato_id ?? '—'}).\n\n` +
+    ? `Hola ${inquilino?.nombre ?? `Contrato #${numeroContratoVisible}`}, confirmamos la recepción de tu depósito en garantía de ` +
+      `$${formatoMonedaRecibo(pago?.monto)} (Contrato #${numeroContratoVisible}).\n\n` +
       `Puedes ver y descargar tu recibo oficial en el siguiente enlace:\n${enlaceActual}\n\n¡Muchas gracias!`
-    : `Hola ${inquilino?.nombre ?? `Contrato #${pago?.contrato_id ?? '—'}`}, confirmamos la recepción de tu pago de ` +
+    : `Hola ${inquilino?.nombre ?? `Contrato #${numeroContratoVisible}`}, confirmamos la recepción de tu pago de ` +
       `$${formatoMonedaRecibo(pago?.monto)} correspondiente al período ${periodoLegibleRecibo(pago?.periodo)}.\n\n` +
       `Puedes ver y descargar tu recibo oficial en el siguiente enlace:\n${enlaceActual}\n\n¡Muchas gracias!`;
 
@@ -118,7 +121,7 @@ export default function ModalComprobante({ pago, contrato = null, inquilino, pro
           {esDepositoComprobante ? 'COMPROBANTE DE DEPÓSITO EN GARANTÍA' : 'COMPROBANTE DE PAGO DE ALQUILER'}
         </h1>
         <p className="mt-1 text-center text-sm text-slate-400">
-          Transacción #{pago.id} · Emitido el {formatearFecha(pago.fecha_pago)}
+          Transacción #{numeroPagoVisible} · Emitido el {formatearFecha(pago.fecha_pago)}
         </p>
 
         {estaAnulado && (
@@ -146,7 +149,7 @@ export default function ModalComprobante({ pago, contrato = null, inquilino, pro
         <dl className="mt-3 space-y-1 rounded-xl border border-slate-800/60 bg-slate-950/60 p-4 text-sm">
           <div className="flex justify-between gap-3">
             <dt className="text-slate-400">Concepto</dt>
-            <dd className="font-medium text-slate-100">{conceptoLegible(pago.concepto)}{esDepositoComprobante ? ` — Contrato #${pago.contrato_id}` : ''}</dd>
+            <dd className="font-medium text-slate-100">{conceptoLegible(pago.concepto)}{esDepositoComprobante ? ` — Contrato #${numeroContratoVisible}` : ''}</dd>
           </div>
           {!esDepositoComprobante && (
             <div className="flex justify-between gap-3">

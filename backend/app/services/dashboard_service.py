@@ -92,6 +92,7 @@ def _ultimos_pagos_resumen(cuenta_id: int, limite: int = 5) -> list[dict]:
     for pago in filas:
         item = pago.to_dict()
         contrato = getattr(pago, "contrato", None)
+        item["contrato_numero"] = getattr(contrato, "numero", None) if contrato else None
         propiedad = getattr(contrato, "propiedad", None) if contrato else None
         inquilino = getattr(contrato, "inquilino", None) if contrato else None
         item["propiedad_direccion"] = (
@@ -227,6 +228,7 @@ def _proximos_cobros_operativos(pendientes_bandeja: dict, limite: int = 5) -> li
         resultado.append(
             {
                 "contrato_id": fila.get("contrato_id"),
+                "contrato_numero": fila.get("contrato_numero"),
                 "propiedad_direccion": fila.get("propiedad_direccion"),
                 "propiedad_piso": fila.get("propiedad_piso"),
                 "propiedad_numero_depto": fila.get("propiedad_numero_depto"),

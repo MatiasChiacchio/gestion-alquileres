@@ -31,6 +31,7 @@ from app import db
 from app.models.contrato import Contrato
 from app.models.inquilino import Inquilino
 from app.models.propiedad import Propiedad
+from app.services import secuencia_service
 from app.utils.errores import ConflictoError, NoEncontradoError, ValidacionError
 from app.utils.fechas import hoy_local
 from app.utils.validaciones import (
@@ -280,6 +281,9 @@ def crear_contrato(
     )
     try:
         with db.session.begin_nested():
+            contrato.numero = secuencia_service.siguiente_numero(
+                cuenta_resuelta, secuencia_service.ENTIDAD_CONTRATO
+            )
             db.session.add(contrato)
             propiedad.estado = "alquilada"
             propiedad.motivo_mantenimiento = None
@@ -916,6 +920,9 @@ def renovar_contrato(
     )
     try:
         with db.session.begin_nested():
+            nuevo.numero = secuencia_service.siguiente_numero(
+                int(previo.cuenta_id), secuencia_service.ENTIDAD_CONTRATO
+            )
             previo.estado = "finalizado"
             if transferir:
                 previo.deposito_estado = "TRANSFERIDO"
@@ -959,6 +966,9 @@ def asegurar_esquema_contratos() -> None:
     existentes = [c["name"] for c in inspector.get_columns("contratos")]
     es_sqlite = db.engine.dialect.name == "sqlite"
     agregados = {
+        "numero": "ADD COLUMN numero INTEGER"
+        if es_sqlite
+        else "ADD COLUMN numero INT NULL",
         "dia_pago": "ADD COLUMN dia_pago SMALLINT DEFAULT 10"
         if es_sqlite
         else "ADD COLUMN dia_pago SMALLINT NOT NULL DEFAULT 10",

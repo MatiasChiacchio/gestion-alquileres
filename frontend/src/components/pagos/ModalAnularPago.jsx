@@ -41,7 +41,7 @@ export default function ModalAnularPago({ pago, anulando = false, onConfirmar, o
           </span>
           <div className="min-w-0 flex-1">
             <h1 id={idTitulo} className="text-base font-semibold tracking-tight text-slate-100">
-              Anular pago #{pago.id}
+              Anular pago #{pago.numero ?? pago.id}
             </h1>
             <p id={idDescripcion} className="mt-1 text-sm text-slate-300">
               ¿Confirmás la anulación del {conceptoLegible(pago.concepto).toLowerCase()}

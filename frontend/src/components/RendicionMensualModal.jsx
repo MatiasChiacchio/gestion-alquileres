@@ -282,7 +282,7 @@ function ContenidoRendicion({ propietario, onCerrar }) {
                     <tbody>
                       {pendiente.detalle.map((d) => (
                         <tr key={d.contrato_id} className="border-t border-slate-800/60">
-                          <td className="whitespace-nowrap px-3 py-2">#{d.contrato_id} · {d.inquilino_nombre ?? '—'}</td>
+                          <td className="whitespace-nowrap px-3 py-2">#{d.contrato_numero ?? d.contrato_id} · {d.inquilino_nombre ?? '—'}</td>
                           <td className="px-3 py-2">{d.propiedad_direccion ?? `Prop. #${d.propiedad_id}`}</td>
                           <td className="whitespace-nowrap px-3 py-2 text-right font-bold tabular-nums text-amber-300">
                             {formatCurrency(d.saldo_pendiente)}

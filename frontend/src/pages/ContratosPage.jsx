@@ -611,7 +611,7 @@ export default function ContratosPage() {
       const [titulo, desc] = etiquetas[destino] ?? ['Depósito actualizado', 'liquidado'];
       setAlerta({
         titulo,
-        mensaje: `El depósito del contrato #${contrato.id} se registró como ${desc}.`,
+        mensaje: `El depósito del contrato #${contrato.numero ?? contrato.id} se registró como ${desc}.`,
         variante: 'exito',
       });
     } catch (err) {
@@ -1111,7 +1111,7 @@ export default function ContratosPage() {
                         <tbody>
                           {paginacionContratos.itemsPagina.map((contrato) => (
                             <tr key={contrato.id} className="border-b border-slate-800/70 last:border-b-0 transition-colors hover:bg-slate-800/30">
-                              <td className="whitespace-nowrap px-4 py-3 font-bold text-slate-100">#{contrato.id}</td>
+                              <td className="whitespace-nowrap px-4 py-3 font-bold text-slate-100">#{contrato.numero ?? contrato.id}</td>
                               <td className="px-4 py-3">
                                 <p className="font-semibold text-slate-100">{direccionPropiedad(contrato)}</p>
                                 {tipoPropiedad(contrato) && (
@@ -1151,7 +1151,7 @@ export default function ContratosPage() {
                                         type="button"
                                         onClick={() => abrirLiquidacionDeposito(contrato)}
                                         title="Liquidar el depósito en garantía"
-                                        aria-label={`Liquidar depósito del contrato ${contrato.id}`}
+                                        aria-label={`Liquidar depósito del contrato ${contrato.numero ?? contrato.id}`}
                                         className="inline-flex items-center gap-1 rounded-lg border border-amber-800/60 bg-amber-950/40 px-2 py-1 text-xs font-medium text-amber-300 transition-all hover:bg-amber-900/40"
                                       >
                                         <Scale size={14} /> Liquidar
@@ -1178,7 +1178,7 @@ export default function ContratosPage() {
                         <div key={contrato.id} className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-4 shadow-lg">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
-                              <p className="font-bold text-slate-100">Contrato #{contrato.id}</p>
+                              <p className="font-bold text-slate-100">Contrato #{contrato.numero ?? contrato.id}</p>
                               <p className="text-sm font-semibold text-slate-200">{direccionPropiedad(contrato)}</p>
                               <p className="text-xs text-slate-400">
                                 {nombreInquilino(contrato)} · DNI {dniInquilino(contrato)}

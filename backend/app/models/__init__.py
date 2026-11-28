@@ -10,6 +10,7 @@ from app.models.propiedad import Propiedad
 from app.models.inquilino import Inquilino
 from app.models.indice_economico import IndiceEconomico
 from app.models.pago import Pago
+from app.models.secuencia_cuenta import SecuenciaCuenta
 from app.models.usuario import Usuario
 
 __all__ = [
@@ -24,5 +25,6 @@ __all__ = [
     "Inquilino",
     "IndiceEconomico",
     "Pago",
+    "SecuenciaCuenta",
     "Usuario",
 ]
