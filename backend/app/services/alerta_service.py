@@ -11,6 +11,7 @@ from app.models.pago import Pago
 from app.services.pago_service import (
     ESTADOS_DEPOSITO_TERMINALES,
     _canon_pactado_periodo,
+    _cargar_snapshots_por_contratos,
     _interes_mora,
     _sumas_deposito_por_contrato,
     calcular_mora,
@@ -123,8 +124,12 @@ def obtener_alertas(cuenta_id: int | None = None) -> dict:
             "urgencia": urgencia,
         })
 
-    # Batch único de pagos vigentes de ALQUILER en ventana de arrastre.
+    # Batch único de pagos vigentes de ALQUILER, snapshots y ajustes IPC en ventana.
+    from app.services import ajuste_service
+
     sumas_por_contrato_periodo: dict[tuple[int, str], Decimal] = {}
+    snapshots_mapa: dict[tuple[int, str], Pago] = {}
+    ajustes_mapa: dict[int, list] = {}
     if ids_activos:
         periodos_ventana = _meses_desde_hasta(piso_arrastre, inicio_mes_actual)
         filas_pagos = (
@@ -148,6 +153,8 @@ def obtener_alertas(cuenta_id: int | None = None) -> dict:
             (int(cid), str(per)): Decimal(str(total or 0))
             for cid, per, total in filas_pagos
         }
+        snapshots_mapa = _cargar_snapshots_por_contratos(ids_activos, periodos_ventana)
+        ajustes_mapa = ajuste_service.cargar_ajustes_por_contratos(ids_activos)
 
     pagos = []
     for contrato in activos:
@@ -164,7 +171,12 @@ def obtener_alertas(cuenta_id: int | None = None) -> dict:
         desde_alerta = min(max(candidatos_piso), inicio_mes_actual)
 
         for periodo_eval in _meses_desde_hasta(desde_alerta, inicio_mes_actual):
-            canon = _canon_pactado_periodo(contrato, periodo_eval)
+            canon = _canon_pactado_periodo(
+                contrato,
+                periodo_eval,
+                snapshots_mapa=snapshots_mapa,
+                ajustes_mapa=ajustes_mapa,
+            )
             abonado = sumas_por_contrato_periodo.get(
                 (contrato.id, periodo_eval), Decimal("0.00")
             )

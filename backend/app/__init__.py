@@ -35,12 +35,18 @@ def _commit_desplegado() -> str:
 
 
 def _configurar_logs_seguridad():
-    """RotatingFileHandler hacia backend/logs/security.log (5 MB, 5 respaldos)."""
+    """RotatingFileHandler hacia backend/logs/security.log (5 MB, 5 respaldos).
+
+    En producción (Render / FLASK_ENV=production), también emite a stderr para
+    que los eventos de seguridad queden en los logs centralizados y no se
+    pierdan en el disco efímero del contenedor.
+    """
     raiz_backend = Path(__file__).resolve().parent.parent
     directorio_logs = raiz_backend / "logs"
     directorio_logs.mkdir(parents=True, exist_ok=True)
     if security_logger.handlers:
         return
+    formato = FormatoObservabilidad(FORMATO_OBSERVABILIDAD)
     manejador = RotatingFileHandler(
         directorio_logs / "security.log",
         maxBytes=5 * 1024 * 1024,
@@ -48,9 +54,14 @@ def _configurar_logs_seguridad():
         encoding="utf-8",
     )
     manejador.setLevel(logging.WARNING)
-    manejador.setFormatter(FormatoObservabilidad(FORMATO_OBSERVABILIDAD))
+    manejador.setFormatter(formato)
     security_logger.setLevel(logging.WARNING)
     security_logger.addHandler(manejador)
+    if os.getenv("FLASK_ENV") == "production" or os.getenv("RENDER"):
+        consola = logging.StreamHandler()
+        consola.setLevel(logging.WARNING)
+        consola.setFormatter(formato)
+        security_logger.addHandler(consola)
     security_logger.propagate = False
 
 def _configurar_almacen_adjuntos(app):

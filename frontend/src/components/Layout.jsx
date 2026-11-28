@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { BuildingComplex, Users, FileText, Banknote, LayoutDashboard, LogOut, Menu, ShieldCheck, X, KeyRound, User } from 'lucide-react';
 import ConfirmModal from './ConfirmModal.jsx';
@@ -25,14 +25,56 @@ export default function Layout() {
   const navigate = useNavigate();
   const [mostrarConfirmarSalida, setMostrarConfirmarSalida] = useState(false);
   const [menuMovilAbierto, setMenuMovilAbierto] = useState(false);
+  const botonMenuRef = useRef(null);
+  const drawerMovilRef = useRef(null);
+  const menuPrevioAbiertoRef = useRef(false);
 
-  const cerrarMenuMovil = () => setMenuMovilAbierto(false);
+  const cerrarMenuMovil = useCallback(() => {
+    setMenuMovilAbierto(false);
+  }, []);
 
-  // El drawer móvil se cierra con Escape.
+  // Accesibilidad modal del drawer móvil: foco inicial, focus trap, Escape y
+  // retorno de foco al disparador al cerrar.
   useEffect(() => {
-    if (!menuMovilAbierto) return undefined;
+    if (!menuMovilAbierto) {
+      if (menuPrevioAbiertoRef.current) {
+        menuPrevioAbiertoRef.current = false;
+        botonMenuRef.current?.focus();
+      }
+      return undefined;
+    }
+    menuPrevioAbiertoRef.current = true;
+    const contenedor = drawerMovilRef.current;
+    const obtenerFocables = () =>
+      contenedor
+        ? Array.from(
+            contenedor.querySelectorAll(
+              'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+            ),
+          )
+        : [];
+    const focablesIniciales = obtenerFocables();
+    focablesIniciales[0]?.focus();
+
     const manejarTecla = (evento) => {
-      if (evento.key === 'Escape') setMenuMovilAbierto(false);
+      if (evento.key === 'Escape') {
+        evento.preventDefault();
+        setMenuMovilAbierto(false);
+        return;
+      }
+      if (evento.key === 'Tab') {
+        const focables = obtenerFocables();
+        if (focables.length === 0) return;
+        const primero = focables[0];
+        const ultimo = focables[focables.length - 1];
+        if (evento.shiftKey && document.activeElement === primero) {
+          evento.preventDefault();
+          ultimo.focus();
+        } else if (!evento.shiftKey && document.activeElement === ultimo) {
+          evento.preventDefault();
+          primero.focus();
+        }
+      }
     };
     document.addEventListener('keydown', manejarTecla);
     return () => document.removeEventListener('keydown', manejarTecla);
@@ -143,6 +185,9 @@ export default function Layout() {
             className="fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-sm md:hidden"
           />
           <nav
+            ref={drawerMovilRef}
+            role="dialog"
+            aria-modal="true"
             aria-label="Navegación principal"
             className="fixed inset-y-0 left-0 z-50 flex h-full w-72 max-w-[85vw] flex-col overflow-y-auto border-r border-slate-800/80 bg-slate-900/95 p-5 shadow-2xl backdrop-blur-xl md:hidden"
           >
@@ -155,6 +200,7 @@ export default function Layout() {
         {/* Header móvil */}
         <header className="flex items-center gap-3 border-b border-slate-800/80 bg-slate-900/60 px-4 py-3 backdrop-blur-xl md:hidden">
           <button
+            ref={botonMenuRef}
             type="button"
             onClick={() => setMenuMovilAbierto(true)}
             aria-label="Abrir menú de navegación"

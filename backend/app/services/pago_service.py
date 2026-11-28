@@ -443,11 +443,42 @@ def _expensas_mensuales(contrato) -> Decimal:
     return expensas
 
 
+def _cargar_snapshots_por_contratos(
+    ids_contratos: list[int],
+    periodos: list[str] | None = None,
+) -> dict[tuple[int, str], Pago]:
+    """Precarga el primer snapshot contable vigente por (contrato_id, periodo)."""
+    ids = sorted({int(cid) for cid in ids_contratos if cid is not None})
+    if not ids:
+        return {}
+    consulta = _es_vigente(
+        _es_alquiler(
+            Pago.query.filter(
+                Pago.contrato_id.in_(ids),
+                Pago.total_pactado_snapshot.isnot(None),
+            )
+        )
+    )
+    if periodos is not None:
+        lista_periodos = sorted({str(p) for p in periodos if p})
+        if not lista_periodos:
+            return {}
+        consulta = consulta.filter(Pago.periodo.in_(lista_periodos))
+    filas = consulta.order_by(Pago.id.asc()).all()
+    mapa: dict[tuple[int, str], Pago] = {}
+    for pago in filas:
+        clave = (int(pago.contrato_id), str(pago.periodo))
+        mapa.setdefault(clave, pago)
+    return mapa
+
+
 def _desglose_pactado_periodo(
     contrato,
     periodo: str,
     *,
     usar_snapshot_vigente: bool = True,
+    snapshots_mapa: dict[tuple[int, str], Pago] | None = None,
+    ajustes_mapa: dict[int, list] | None = None,
 ) -> dict:
     """Desglose exigible del período: snapshot -> canon histórico + expensas.
 
@@ -459,23 +490,31 @@ def _desglose_pactado_periodo(
     from app.services import ajuste_service
 
     contrato_id = getattr(contrato, "id", None)
+    ajustes_precargados = (
+        ajustes_mapa.get(int(contrato_id), [])
+        if ajustes_mapa is not None and contrato_id is not None
+        else None
+    )
     if usar_snapshot_vigente and contrato_id is not None:
-        try:
-            snap = (
-                _es_vigente(
-                    _es_alquiler(
-                        Pago.query.filter(
-                            Pago.contrato_id == int(contrato_id),
-                            Pago.periodo == periodo,
-                            Pago.total_pactado_snapshot.isnot(None),
+        if snapshots_mapa is not None:
+            snap = snapshots_mapa.get((int(contrato_id), periodo))
+        else:
+            try:
+                snap = (
+                    _es_vigente(
+                        _es_alquiler(
+                            Pago.query.filter(
+                                Pago.contrato_id == int(contrato_id),
+                                Pago.periodo == periodo,
+                                Pago.total_pactado_snapshot.isnot(None),
+                            )
                         )
                     )
+                    .order_by(Pago.id.asc())
+                    .first()
                 )
-                .order_by(Pago.id.asc())
-                .first()
-            )
-        except Exception:
-            snap = None
+            except Exception:
+                snap = None
         if snap is not None:
             canon_snap = Decimal(str(snap.canon_pactado_snapshot or 0)).quantize(
                 Decimal("0.01"), rounding=ROUND_HALF_UP
@@ -487,9 +526,15 @@ def _desglose_pactado_periodo(
                 Decimal("0.01"), rounding=ROUND_HALF_UP
             )
             es_prop = bool(snap.es_proporcional_snapshot)
-            canon_hist = ajuste_service.canon_vigente_para_periodo(contrato, periodo)
+            canon_mensual = (
+                ajuste_service.canon_vigente_para_periodo(
+                    contrato, periodo, ajustes_precargados=ajustes_precargados
+                )
+                if es_prop
+                else canon_snap
+            )
             return {
-                "canon_mensual": canon_snap if not es_prop else canon_hist,
+                "canon_mensual": canon_mensual,
                 "expensas_mensuales": exp_snap if not es_prop else _expensas_mensuales(contrato),
                 "monto_canon": canon_snap,
                 "monto_expensas": exp_snap,
@@ -499,7 +544,9 @@ def _desglose_pactado_periodo(
                 "dias_ocupados": None,
             }
 
-    canon_mensual = ajuste_service.canon_vigente_para_periodo(contrato, periodo)
+    canon_mensual = ajuste_service.canon_vigente_para_periodo(
+        contrato, periodo, ajustes_precargados=ajustes_precargados
+    )
     expensas_mensuales = _expensas_mensuales(contrato)
     inicio = _fecha_inicio_contrato(contrato)
     if inicio is None or periodo != inicio.strftime("%Y-%m"):
@@ -549,7 +596,12 @@ def _desglose_pactado_periodo(
     }
 
 
-def _canon_pactado_periodo(contrato, periodo: str) -> Decimal:
+def _canon_pactado_periodo(
+    contrato,
+    periodo: str,
+    snapshots_mapa: dict[tuple[int, str], Pago] | None = None,
+    ajustes_mapa: dict[int, list] | None = None,
+) -> Decimal:
     """Total exigible del período: canon + expensas, proporcional si es alta.
 
     Si el contrato inicia después del día 1 dentro de su mes de alta,
@@ -560,7 +612,12 @@ def _canon_pactado_periodo(contrato, periodo: str) -> Decimal:
     dias_ocupados, 2)`. En cualquier otro caso rige el total mensual
     completo (canon + expensas). Sin expensas equivale al canon histórico.
     """
-    return _desglose_pactado_periodo(contrato, periodo)["total"]
+    return _desglose_pactado_periodo(
+        contrato,
+        periodo,
+        snapshots_mapa=snapshots_mapa,
+        ajustes_mapa=ajustes_mapa,
+    )["total"]
 
 
 def calcular_mora(contrato: Contrato, periodo: str, fecha_liquidacion: date) -> dict:
@@ -893,11 +950,14 @@ def listar_cobros_pendientes(periodo: str | None = None, cuenta_id: int | None =
         .options(joinedload(Contrato.inquilino), joinedload(Contrato.propiedad))
         .all()
     )
-    # Batch de agregados: una sola consulta por concepto en vez de una por
-    # contrato (evita N+1 en pandillas de cobros grandes).
+    # Batch de agregados y snapshots: evita N+1 en bandejas de cobros grandes.
+    from app.services import ajuste_service
+
     ids_contratos = [contrato.id for contrato in contratos]
     sumas_alquiler = _sumas_alquiler_por_contrato(ids_contratos, periodo_normalizado)
     sumas_deposito = _sumas_deposito_por_contrato(ids_contratos)
+    snapshots_mapa = _cargar_snapshots_por_contratos(ids_contratos, [periodo_normalizado])
+    ajustes_mapa = ajuste_service.cargar_ajustes_por_contratos(ids_contratos)
     pendientes = []
     for contrato in contratos:
         # El contrato aún no existía en el período evaluado: no genera cobro.
@@ -930,8 +990,13 @@ def listar_cobros_pendientes(periodo: str | None = None, cuenta_id: int | None =
             "propiedad_tipo": getattr(propiedad, "tipo", None) if propiedad is not None else None,
         }
         # 1) Total mensual del período: canon + expensas (con mora a hoy).
-        canon_base = _canon_pactado_periodo(contrato, periodo_normalizado)
-        desglose = _desglose_pactado_periodo(contrato, periodo_normalizado)
+        desglose = _desglose_pactado_periodo(
+            contrato,
+            periodo_normalizado,
+            snapshots_mapa=snapshots_mapa,
+            ajustes_mapa=ajustes_mapa,
+        )
+        canon_base = desglose["total"]
         pagos_base = sumas_alquiler.get(contrato.id, Decimal("0.00"))
         saldo_pendiente = canon_base - pagos_base
         if saldo_pendiente > Decimal("0.00"):
@@ -1176,13 +1241,24 @@ def registrar_pago(
         else:
             db.session.flush()
     except IntegrityError as exc:
-        db.session.rollback()
-        if clave_normalizada:
-            existente = _buscar_por_idempotencia(cuenta_resuelta, clave_normalizada)
-            if existente is not None:
-                existente._es_replay = True
-                return existente
-        raise ValueError(f"No se pudo registrar el pago: {exc.orig}")
+        if confirmar:
+            db.session.rollback()
+            if clave_normalizada:
+                existente = _buscar_por_idempotencia(cuenta_resuelta, clave_normalizada)
+                if existente is not None:
+                    existente._es_replay = True
+                    return existente
+            if pago.mp_payment_id:
+                existente_mp = obtener_pago_por_mp_payment_id(pago.mp_payment_id)
+                if existente_mp is not None and int(existente_mp.cuenta_id) == int(cuenta_resuelta):
+                    existente_mp._es_replay = True
+                    return existente_mp
+        logger.warning(
+            "Conflicto de integridad al registrar pago (contrato=%s): %s",
+            contrato.id,
+            exc.orig,
+        )
+        raise ConflictoError("No se pudo registrar el pago por un conflicto de datos.")
     except Exception:
         if confirmar:
             db.session.rollback()
@@ -1266,7 +1342,8 @@ def actualizar_pago(
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
-        raise ValueError(f"No se pudo actualizar el pago: {exc.orig}")
+        logger.warning("Conflicto de integridad al actualizar pago %s: %s", pago.id, exc.orig)
+        raise ConflictoError("No se pudo actualizar el pago por un conflicto de datos.")
     except Exception:
         db.session.rollback()
         raise
@@ -1498,13 +1575,24 @@ def registrar_cobro_deposito(
         if confirmar:
             db.session.commit()
     except IntegrityError as exc:
-        db.session.rollback()
-        if clave_normalizada:
-            existente = _buscar_por_idempotencia(cuenta_resuelta, clave_normalizada)
-            if existente is not None:
-                existente._es_replay = True
-                return existente
-        raise ValueError(f"No se pudo registrar el pago: {exc.orig}")
+        if confirmar:
+            db.session.rollback()
+            if clave_normalizada:
+                existente = _buscar_por_idempotencia(cuenta_resuelta, clave_normalizada)
+                if existente is not None:
+                    existente._es_replay = True
+                    return existente
+            if pago.mp_payment_id:
+                existente_mp = obtener_pago_por_mp_payment_id(pago.mp_payment_id)
+                if existente_mp is not None and int(existente_mp.cuenta_id) == int(cuenta_resuelta):
+                    existente_mp._es_replay = True
+                    return existente_mp
+        logger.warning(
+            "Conflicto de integridad al registrar pago (contrato=%s): %s",
+            contrato.id,
+            exc.orig,
+        )
+        raise ConflictoError("No se pudo registrar el pago por un conflicto de datos.")
     except Exception:
         if confirmar:
             db.session.rollback()
@@ -1548,7 +1636,8 @@ def _actualizar_cobro_deposito(pago: Pago, datos: dict) -> Pago:
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
-        raise ValueError(f"No se pudo actualizar el pago: {exc.orig}")
+        logger.warning("Conflicto de integridad al actualizar pago %s: %s", pago.id, exc.orig)
+        raise ConflictoError("No se pudo actualizar el pago por un conflicto de datos.")
     except Exception:
         db.session.rollback()
         raise
@@ -1857,12 +1946,23 @@ def eliminar_pago(
     La anulación revoca el enlace público de recibo (pasa a 404).
     """
     pago = obtener_pago_por_id(pago_id, cuenta_id=cuenta_id, incluir_anulados=True)
+    # Lock pesimista del pago (y del contrato si afecta depósito) para evitar
+    # anulaciones concurrentes o carreras con la liquidación del depósito.
+    pago_bloqueado = bloquear_para_escritura(Pago.query.filter_by(id=pago.id)).first()
+    if pago_bloqueado is not None:
+        pago = pago_bloqueado
     if (pago.estado or "VIGENTE") == "ANULADO":
         raise ValueError("El pago ya se encuentra anulado.")
 
     motivo_limpio = _normalizar_motivo_anulacion(motivo)
     era_deposito = (pago.concepto or "ALQUILER") == "DEPOSITO"
-    contrato = pago.contrato or db.session.get(Contrato, pago.contrato_id)
+    if era_deposito and pago.contrato_id is not None:
+        contrato = (
+            bloquear_para_escritura(Contrato.query.filter_by(id=pago.contrato_id)).first()
+            or pago.contrato
+        )
+    else:
+        contrato = pago.contrato or db.session.get(Contrato, pago.contrato_id)
     if (
         era_deposito
         and contrato is not None
@@ -1904,7 +2004,8 @@ def eliminar_pago(
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
-        raise ValueError(f"No se pudo anular el pago: {exc.orig}")
+        logger.warning("Conflicto de integridad al anular pago %s: %s", pago.id, exc.orig)
+        raise ConflictoError("No se pudo anular el pago por un conflicto de datos.")
     except Exception:
         db.session.rollback()
         raise

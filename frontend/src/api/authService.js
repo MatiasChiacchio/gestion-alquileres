@@ -3,6 +3,7 @@ import {
   guardarToken,
   guardarUsuario,
   limpiarSesion,
+  obtenerToken,
   obtenerUsuarioGuardado,
 } from './authStorage';
 
@@ -82,15 +83,18 @@ export const restablecerClave = async (token, new_password) => {
   return respuesta.data?.message ?? '';
 };
 
-// Cierra la sesión: revoca el JWT en el servidor (best effort, ruta
-// idempotente que siempre responde 200) y limpia lo local en `finally`
-// para que ningún 401/timeout/fallo de red rompa la salida.
+// Cierra la sesión: limpia inmediatamente el almacenamiento local (evita
+// ventanas con JWT activo si la red demora) y revoca el token capturado en el
+// servidor (best effort, ruta idempotente que siempre responde 200).
 export const logout = async () => {
+  const tokenPrevio = obtenerToken();
+  limpiarSesion();
+  if (!tokenPrevio) return;
   try {
-    await api.post('/auth/logout');
+    await api.post('/auth/logout', undefined, {
+      headers: { Authorization: `Bearer ${tokenPrevio}` },
+    });
   } catch {
-    // Sin red o servidor caído: igual se limpia local (fail-closed UX).
-  } finally {
-    limpiarSesion();
+    // Sin red o servidor caído: el almacenamiento local ya quedó limpio.
   }
 };

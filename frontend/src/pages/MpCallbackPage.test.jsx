@@ -24,7 +24,7 @@ const renderCallback = (rutaInicial) =>
   render(
     <MemoryRouter initialEntries={[rutaInicial]}>
       <Routes>
-        <Route path="/mercadopago/callback" element={<MpCallbackPage />} />
+        <Route path="/mp/callback" element={<MpCallbackPage />} />
         <Route path="/pagos" element={<DestinoPagos />} />
       </Routes>
     </MemoryRouter>,
@@ -36,7 +36,7 @@ describe('MpCallbackPage', () => {
   });
 
   it('redirige con aviso de error si Mercado Pago retorna ?error=', async () => {
-    renderCallback('/mercadopago/callback?error=access_denied');
+    renderCallback('/mp/callback?error=access_denied');
 
     await waitFor(() => {
       expect(screen.getByTestId('tipo-aviso')).toHaveTextContent('error');
@@ -46,7 +46,7 @@ describe('MpCallbackPage', () => {
   });
 
   it('redirige con error si faltan code o state', async () => {
-    renderCallback('/mercadopago/callback?code=solo-codigo');
+    renderCallback('/mp/callback?code=solo-codigo');
 
     await waitFor(() => {
       expect(screen.getByTestId('tipo-aviso')).toHaveTextContent('error');
@@ -57,7 +57,7 @@ describe('MpCallbackPage', () => {
 
   it('canjea code y state y redirige a /pagos con confirmación exitosa', async () => {
     vincularConCodigoMock.mockResolvedValueOnce({ conectado: true });
-    renderCallback('/mercadopago/callback?code=mp-code-1&state=csrf-state-1');
+    renderCallback('/mp/callback?code=mp-code-1&state=csrf-state-1');
 
     await waitFor(() => {
       expect(screen.getByTestId('tipo-aviso')).toHaveTextContent('exito');
@@ -70,7 +70,7 @@ describe('MpCallbackPage', () => {
     vincularConCodigoMock.mockRejectedValueOnce({
       response: { data: { error: 'State OAuth inválido o expirado.' } },
     });
-    renderCallback('/mercadopago/callback?code=mp-code-2&state=csrf-bad');
+    renderCallback('/mp/callback?code=mp-code-2&state=csrf-bad');
 
     await waitFor(() => {
       expect(screen.getByTestId('tipo-aviso')).toHaveTextContent('error');

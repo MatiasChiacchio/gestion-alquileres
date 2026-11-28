@@ -6,6 +6,7 @@ contratos activos antes de eliminar. Es la única capa que ejecuta
 commit() y rollback().
 """
 from decimal import Decimal
+import logging
 
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -23,6 +24,8 @@ from app.utils.validaciones import (
     paginar_consulta,
     resolver_cuenta_creacion,
 )
+
+logger = logging.getLogger(__name__)
 
 ESTADOS_PROPIEDAD = ("disponible", "alquilada", "mantenimiento")
 
@@ -345,7 +348,8 @@ def crear_propiedad(datos: dict, cuenta_id: int | None = None) -> Propiedad:
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
-        raise ValueError(f"No se pudo crear la propiedad: {exc.orig}")
+        logger.warning("Conflicto de integridad al crear propiedad: %s", exc.orig)
+        raise ConflictoError("No se pudo crear la propiedad por un conflicto de datos.")
     except SQLAlchemyError as exc:
         raise _error_persistencia("crear", exc)
     except Exception:
@@ -412,7 +416,8 @@ def actualizar_propiedad(propiedad_id: int, datos: dict, cuenta_id: int | None =
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
-        raise ValueError(f"No se pudo actualizar la propiedad: {exc.orig}")
+        logger.warning("Conflicto de integridad al actualizar propiedad %s: %s", propiedad_id, exc.orig)
+        raise ConflictoError("No se pudo actualizar la propiedad por un conflicto de datos.")
     except SQLAlchemyError as exc:
         raise _error_persistencia("actualizar", exc)
     except Exception:
@@ -443,7 +448,8 @@ def actualizar_expensas(propiedad_id: int, monto, cuenta_id: int | None = None) 
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
-        raise ValueError(f"No se pudieron actualizar las expensas: {exc.orig}")
+        logger.warning("Conflicto de integridad al actualizar expensas de propiedad %s: %s", propiedad_id, exc.orig)
+        raise ConflictoError("No se pudieron actualizar las expensas por un conflicto de datos.")
     except SQLAlchemyError as exc:
         raise _error_persistencia("actualizar", exc)
     except Exception:
@@ -474,7 +480,8 @@ def eliminar_propiedad(propiedad_id: int, cuenta_id: int | None = None) -> None:
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
-        raise ValueError(f"No se pudo eliminar la propiedad: {exc.orig}")
+        logger.warning("Conflicto de integridad al eliminar propiedad %s: %s", propiedad_id, exc.orig)
+        raise ConflictoError("No se pudo eliminar la propiedad por un conflicto de datos.")
     except SQLAlchemyError as exc:
         raise _error_persistencia("eliminar", exc)
     except Exception:

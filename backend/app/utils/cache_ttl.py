@@ -22,6 +22,7 @@ import time
 _ALMACEN: dict = {}
 _CANDADO = threading.Lock()
 _INVALIDACION_REGISTRADA = False
+MAX_ENTRADAS = 1024
 
 
 def _ttl_configurado() -> int:
@@ -54,12 +55,23 @@ def obtener(clave):
 
 
 def guardar(clave, valor) -> None:
-    """Guarda ``valor`` bajo ``clave`` por el TTL configurado (no-op si 0)."""
+    """Guarda ``valor`` bajo ``clave`` por el TTL configurado (no-op si 0).
+
+    Mantiene el almacén acotado a ``MAX_ENTRADAS`` purgando primero las
+    entradas expiradas y, si aún supera el tope, expulsando las más antiguas.
+    """
     ttl = _ttl_configurado()
     if ttl <= 0:
         return
+    ahora = time.monotonic()
     with _CANDADO:
-        _ALMACEN[clave] = (time.monotonic() + ttl, valor)
+        if clave not in _ALMACEN and len(_ALMACEN) >= MAX_ENTRADAS:
+            expiradas = [k for k, (exp, _) in _ALMACEN.items() if exp < ahora]
+            for k in expiradas:
+                _ALMACEN.pop(k, None)
+            while len(_ALMACEN) >= MAX_ENTRADAS:
+                _ALMACEN.pop(next(iter(_ALMACEN)), None)
+        _ALMACEN[clave] = (ahora + ttl, valor)
 
 
 def invalidar(cuenta_id: int | None = None) -> None:

@@ -17,6 +17,8 @@ class SecuenciaCuenta(db.Model):
     entidad = db.Column(db.String(30), primary_key=True, nullable=False)
     ultimo_numero = db.Column(db.Integer, nullable=False, default=0)
 
+    cuenta = db.relationship("Cuenta", back_populates="secuencias_cuenta")
+
     def __repr__(self) -> str:
         """Representación legible de la secuencia por cuenta."""
         return (

@@ -40,9 +40,9 @@ export default function ModalAnularPago({ pago, anulando = false, onConfirmar, o
             <OctagonAlert size={20} />
           </span>
           <div className="min-w-0 flex-1">
-            <h1 id={idTitulo} className="text-base font-semibold tracking-tight text-slate-100">
+            <h2 id={idTitulo} className="text-base font-semibold tracking-tight text-slate-100">
               Anular pago #{pago.numero ?? pago.id}
-            </h1>
+            </h2>
             <p id={idDescripcion} className="mt-1 text-sm text-slate-300">
               ¿Confirmás la anulación del {conceptoLegible(pago.concepto).toLowerCase()}
               {!esDep && pago.periodo ? ` de ${periodoLegible(pago.periodo)}` : ''} por{' '}

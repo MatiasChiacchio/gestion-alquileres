@@ -27,7 +27,12 @@ from app import db
 from app.models.contrato_ajuste import ContratoAjuste
 from app.models.indice_economico import IndiceEconomico
 from app.utils import ajustes_calendario
-from app.utils.errores import NoEncontradoError, ReglaNegocioError, ValidacionError
+from app.utils.errores import (
+    ConflictoError,
+    NoEncontradoError,
+    ReglaNegocioError,
+    ValidacionError,
+)
 from app.utils.fechas import hoy_local, sumar_meses
 from app.utils.formato import formatear_direccion_completa
 from app.utils.validaciones import bloquear_para_escritura, convertir_decimal
@@ -198,7 +203,8 @@ def registrar_indice(tipo="IPC", periodo=None, valor_mensual=None, fecha_publica
         return indice
     except IntegrityError as exc:
         db.session.rollback()
-        raise ValueError(f"No se pudo registrar el índice: {exc.orig}")
+        logger.warning("Conflicto de integridad al registrar índice %s/%s: %s", tipo_normalizado, mes, exc.orig)
+        raise ConflictoError("No se pudo registrar el índice por un conflicto de datos.")
     except Exception:
         db.session.rollback()
         raise
@@ -613,7 +619,27 @@ def listar_ajustes_contrato(
     )
 
 
-def canon_vigente_para_periodo(contrato, periodo: str) -> Decimal:
+def cargar_ajustes_por_contratos(ids_contratos: list[int]) -> dict[int, list[ContratoAjuste]]:
+    """Precarga el historial de ajustes IPC por contrato en una sola consulta."""
+    ids = sorted({int(cid) for cid in ids_contratos if cid is not None})
+    if not ids:
+        return {}
+    filas = (
+        ContratoAjuste.query.filter(ContratoAjuste.contrato_id.in_(ids))
+        .order_by(ContratoAjuste.fecha_vigencia.asc(), ContratoAjuste.id.asc())
+        .all()
+    )
+    mapa: dict[int, list[ContratoAjuste]] = {}
+    for ajuste in filas:
+        mapa.setdefault(int(ajuste.contrato_id), []).append(ajuste)
+    return mapa
+
+
+def canon_vigente_para_periodo(
+    contrato,
+    periodo: str,
+    ajustes_precargados: list | None = None,
+) -> Decimal:
     """Retorna el canon vigente aplicable al período YYYY-MM según el historial IPC."""
     canon_actual = Decimal(str(getattr(contrato, "monto_mensual", 0) or 0))
     contrato_id = getattr(contrato, "id", None)
@@ -624,11 +650,14 @@ def canon_vigente_para_periodo(contrato, periodo: str) -> Decimal:
         fecha_periodo = date(anio, mes, 1)
     except (TypeError, ValueError):
         return canon_actual
-    ajustes = (
-        ContratoAjuste.query.filter_by(contrato_id=int(contrato_id))
-        .order_by(ContratoAjuste.fecha_vigencia.asc(), ContratoAjuste.id.asc())
-        .all()
-    )
+    if ajustes_precargados is not None:
+        ajustes = ajustes_precargados
+    else:
+        ajustes = (
+            ContratoAjuste.query.filter_by(contrato_id=int(contrato_id))
+            .order_by(ContratoAjuste.fecha_vigencia.asc(), ContratoAjuste.id.asc())
+            .all()
+        )
     for ajuste in ajustes:
         if ajuste.fecha_vigencia > fecha_periodo:
             return Decimal(str(ajuste.monto_anterior))

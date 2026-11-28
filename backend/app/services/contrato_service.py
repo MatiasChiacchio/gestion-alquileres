@@ -14,6 +14,7 @@ import os
 import re
 import uuid
 from pathlib import Path
+from urllib.parse import urlparse
 
 import requests
 from flask import current_app, has_app_context
@@ -291,7 +292,8 @@ def crear_contrato(
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
-        raise ValueError(f"No se pudo crear el contrato: {exc.orig}")
+        logger.warning("Conflicto de integridad al crear contrato: %s", exc.orig)
+        raise ConflictoError("No se pudo crear el contrato por un conflicto de datos.")
     except Exception:
         db.session.rollback()
         raise
@@ -462,7 +464,8 @@ def eliminar_contrato(contrato_id: int, cuenta_id: int | None = None) -> None:
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
-        raise ValueError(f"No se pudo eliminar el contrato: {exc.orig}")
+        logger.warning("Conflicto de integridad al eliminar contrato %s: %s", contrato_id, exc.orig)
+        raise ConflictoError("No se pudo eliminar el contrato por un conflicto de datos.")
     except Exception:
         db.session.rollback()
         raise
@@ -628,10 +631,23 @@ def descargar_adjunto_remoto(url: str, contrato_id: int) -> tuple:
     """Descarga el adjunto de Cloudinary para servirlo tras el JWT.
 
     Proxear (en vez de redirigir) mantiene la autorización y entrega al
-    frontend el blob con su Content-Type. Tope de 25 MB por seguridad.
+    frontend el blob con su Content-Type. Valida esquema HTTPS y dominio
+    Cloudinary (anti-SSRF) y aplica tope de 25 MB por seguridad.
     """
+    destino = str(url or "").strip()
+    analizada = urlparse(destino)
+    host = (analizada.hostname or "").lower()
+    if analizada.scheme != "https" or not (
+        host == "res.cloudinary.com" or host.endswith(".cloudinary.com")
+    ):
+        logger.warning(
+            "URL de adjunto remoto rechazada por seguridad | contrato=%s host=%s",
+            contrato_id,
+            host or "-",
+        )
+        raise ValueError("La URL del adjunto remoto no pertenece a un origen permitido.")
     try:
-        respuesta = requests.get(str(url).strip(), timeout=20, stream=True)
+        respuesta = requests.get(destino, timeout=20, stream=True)
         respuesta.raise_for_status()
         partes, total = [], 0
         for trozo in respuesta.iter_content(chunk_size=65536):
@@ -645,10 +661,11 @@ def descargar_adjunto_remoto(url: str, contrato_id: int) -> tuple:
     except ValueError:
         raise
     except Exception as exc:
-        raise ValueError(f"No se pudo descargar el adjunto remoto del contrato {contrato_id}: {exc}")
+        logger.warning("No se pudo descargar adjunto remoto del contrato %s: %s", contrato_id, exc)
+        raise ValueError(f"No se pudo descargar el adjunto remoto del contrato {contrato_id}.")
     if not contenido:
         raise ValueError(f"Archivo adjunto del contrato {contrato_id} no encontrado.")
-    tipo = respuesta.headers.get("Content-Type", "") or tipo_mime_adjunto(url)
+    tipo = respuesta.headers.get("Content-Type", "") or tipo_mime_adjunto(destino)
     return contenido, tipo
 
 
@@ -948,7 +965,8 @@ def renovar_contrato(
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
-        raise ValueError(f"No se pudo renovar el contrato: {exc.orig}")
+        logger.warning("Conflicto de integridad al renovar contrato %s: %s", contrato_id, exc.orig)
+        raise ConflictoError("No se pudo renovar el contrato por un conflicto de datos.")
     except Exception:
         db.session.rollback()
         raise

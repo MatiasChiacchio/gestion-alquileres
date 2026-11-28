@@ -11,7 +11,7 @@ load_dotenv(dotenv_path=env_file)
 
 # Validación estricta de SECRET_KEY
 _secret = os.getenv("SECRET_KEY", "").strip()
-_is_prod = os.getenv("FLASK_ENV") == "production"
+_is_prod = os.getenv("FLASK_ENV") == "production" or bool(os.getenv("RENDER"))
 
 # Vigencia por defecto del JWT de sesión: 8 horas, para una jornada de
 # trabajo continua sin expulsar al usuario activo. El cierre por
@@ -216,6 +216,12 @@ class Config:
         )
     except (TypeError, ValueError):
         MP_WEBHOOK_MAX_AGE_SEGUNDOS = 300
+
+    # Almacenamiento de Flask-Limiter (memory:// por defecto; configurable a
+    # redis://... en entornos multi-worker mediante RATELIMIT_STORAGE_URI).
+    RATELIMIT_STORAGE_URI = (
+        os.getenv("RATELIMIT_STORAGE_URI", "memory://").strip() or "memory://"
+    )
 
     # Zona horaria de negocio (vencimientos, mora y período corriente).
     APP_TIMEZONE = (

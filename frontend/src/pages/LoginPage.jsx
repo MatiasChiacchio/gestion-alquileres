@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CircleExclamationPoint,
   Clock,
@@ -30,7 +30,7 @@ function mapearErrorLogin(error) {
 }
 
 export default function LoginPage() {
-  const { login } = useAuth();
+  const { isAuthenticated, cargando: cargandoSesion, login } = useAuth();
   const navigate = useNavigate();
   const [parametros] = useSearchParams();
   const motivo = parametros.get('motivo');
@@ -43,8 +43,13 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [enviando, setEnviando] = useState(false);
 
+  if (!cargandoSesion && isAuthenticated) {
+    return <Navigate to="/" replace />;
+  }
+
   const enviar = async (e) => {
     e.preventDefault();
+    if (enviando) return;
     setError('');
     setEnviando(true);
     try {

@@ -34,6 +34,7 @@ export default function ForgotPasswordPage() {
 
   const enviar = async (e) => {
     e.preventDefault();
+    if (enviando) return;
     setError('');
     setMensaje('');
     setEnviando(true);
@@ -82,7 +83,7 @@ export default function ForgotPasswordPage() {
               </span>
               <div>
                 <h1 className="text-2xl font-bold tracking-tight text-white">
-                  Gestión de Alquileres
+                  RentaSimple
                 </h1>
                 <p className="mt-0.5 text-sm text-slate-400">
                   Sistema de administración inmobiliaria
@@ -123,7 +124,7 @@ export default function ForgotPasswordPage() {
               </span>
               <div>
                 <p className="text-base font-bold tracking-tight text-white">
-                  Gestión de Alquileres
+                  RentaSimple
                 </p>
                 <p className="text-xs text-slate-400">
                   Sistema de administración inmobiliaria

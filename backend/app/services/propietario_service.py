@@ -8,6 +8,7 @@ Es la única capa que ejecuta commit() y rollback() para propietarios.
 Todo el dinero interno usa Decimal; la serialización a float ocurre
 solo en el borde del resumen.
 """
+import logging
 import re
 from calendar import monthrange
 from collections import defaultdict
@@ -23,6 +24,7 @@ from app.models.contrato import Contrato
 from app.models.pago import Pago
 from app.models.propiedad import Propiedad
 from app.models.propietario import Propietario
+from app.utils.errores import ConflictoError
 from app.utils.fechas import ahora_utc_naive, hoy_local
 from app.utils.formato import formatear_direccion_completa
 from app.utils.validaciones import (
@@ -30,6 +32,8 @@ from app.utils.validaciones import (
     paginar_consulta,
     resolver_cuenta_creacion,
 )
+
+logger = logging.getLogger(__name__)
 
 _PATRON_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -217,7 +221,8 @@ def crear_propietario(datos: dict, cuenta_id: int | None = None) -> Propietario:
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
-        raise ValueError(f"No se pudo crear el propietario: {exc.orig}")
+        logger.warning("Conflicto de integridad al crear propietario: %s", exc.orig)
+        raise ConflictoError("No se pudo crear el propietario por un conflicto de datos.")
     except Exception:
         db.session.rollback()
         raise
@@ -246,7 +251,8 @@ def actualizar_propietario(propietario_id: int, datos: dict,
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
-        raise ValueError(f"No se pudo actualizar el propietario: {exc.orig}")
+        logger.warning("Conflicto de integridad al actualizar propietario %s: %s", propietario_id, exc.orig)
+        raise ConflictoError("No se pudo actualizar el propietario por un conflicto de datos.")
     except Exception:
         db.session.rollback()
         raise
@@ -276,7 +282,8 @@ def eliminar_propietario(propietario_id: int, cuenta_id: int | None = None) -> d
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
-        raise ValueError(f"No se pudo eliminar el propietario: {exc.orig}")
+        logger.warning("Conflicto de integridad al eliminar propietario %s: %s", propietario_id, exc.orig)
+        raise ConflictoError("No se pudo eliminar el propietario por un conflicto de datos.")
     except Exception:
         db.session.rollback()
         raise

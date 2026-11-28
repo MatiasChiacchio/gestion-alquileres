@@ -96,17 +96,16 @@ export function AuthProvider({ children }) {
     return nuevoUsuario;
   }, []);
 
-  // Salida garantizada: aunque falle la red, el estado se resetea en
-  // `finally` (el servicio ya limpió el almacenamiento) y quien llama
-  // redirige a /login.
+  // Salida garantizada e inmediata: el estado y el almacenamiento local se
+  // limpian de forma síncrona para evitar ventanas con JWT activo antes de
+  // redirigir a /login; la revocación en servidor corre en paralelo (best effort).
   const logout = useCallback(async () => {
+    setToken(null);
+    setUsuario(null);
     try {
       await logoutServicio();
     } catch {
       limpiarSesion();
-    } finally {
-      setToken(null);
-      setUsuario(null);
     }
   }, []);
 

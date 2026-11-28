@@ -20,6 +20,7 @@ import ContadorAnimado from '../components/ui/ContadorAnimado.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { formatCurrency } from '../utils/formatters.js';
 import { esDeposito, formatearDireccionCobro, formatearFecha, periodoLegible, periodoMesCorriente } from '../utils/pagos.js';
+import { diasHastaFechaISO } from '../utils/vencimientos.js';
 
 const CLASE_BOTON_PRIMARIO =
   'inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 font-semibold text-white shadow-lg shadow-emerald-600/25 transition-all duration-150 hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 disabled:cursor-not-allowed disabled:opacity-50 motion-safe:active:scale-[0.98]';
@@ -369,16 +370,14 @@ export default function DashboardPage() {
     : `${depositos.cantidad} depósitos en garantía pendientes de liquidación`;
 
   const ultimosPagos = useMemo(() => resumen?.ultimos_pagos ?? [], [resumen]);
-  const proximosCobros = useMemo(() => {
-    const ahora = new Date();
-    ahora.setHours(0, 0, 0, 0);
-    return (resumen?.proximos_cobros ?? []).map((cobro) => {
-      const [anio, mes, dia] = String(cobro.fecha_vencimiento ?? '').split('-').map(Number);
-      const venc = new Date(anio || 0, (mes || 1) - 1, dia || 1);
-      venc.setHours(0, 0, 0, 0);
-      return { ...cobro, diasRestantes: Math.max(0, Math.round((venc - ahora) / 86400000)) };
-    });
-  }, [resumen]);
+  const proximosCobros = useMemo(
+    () =>
+      (resumen?.proximos_cobros ?? []).map((cobro) => {
+        const diff = diasHastaFechaISO(cobro.fecha_vencimiento);
+        return { ...cobro, diasRestantes: Math.max(0, diff ?? 0) };
+      }),
+    [resumen],
+  );
 
   if (cargando) {
     return (

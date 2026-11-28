@@ -14,6 +14,7 @@ from app.utils.fechas import ahora_utc
 
 MINUTOS_VIGENCIA_SESION = 480
 MINUTOS_VIGENCIA_RECUPERACION = 15
+PROPOSITO_SESION = "sesion"
 PROPOSITO_RECUPERACION = "recuperacion-clave"
 PROPOSITO_RECIBO = "recibo-pago"
 # Vigencia corta por defecto: el enlace público expone datos personales del
@@ -21,17 +22,22 @@ PROPOSITO_RECIBO = "recibo-pago"
 DIAS_VIGENCIA_RECIBO = 30
 LONGITUD_MINIMA_CLAVE = 8
 LONGITUD_MINIMA_CLAVE_ADMIN = 12
+LONGITUD_MAXIMA_CLAVE = 128
 PATRON_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 def _exigir_longitud_clave(clave: str, rol: str = "OPERADOR") -> None:
-    """Valida la longitud mínima según el rol (12 para ADMIN, 8 para OPERADOR)."""
+    """Valida la longitud mínima y máxima según el rol (12 ADMIN, 8 OPERADOR, máx. 128)."""
     rol_norm = str(rol or "OPERADOR").strip().upper()
     minimo = LONGITUD_MINIMA_CLAVE_ADMIN if rol_norm == "ADMIN" else LONGITUD_MINIMA_CLAVE
     etiqueta = " del administrador" if rol_norm == "ADMIN" else ""
     if not isinstance(clave, str) or len(clave) < minimo:
         raise ValueError(
             f"La contraseña{etiqueta} debe tener al menos {minimo} caracteres."
+        )
+    if len(clave) > LONGITUD_MAXIMA_CLAVE:
+        raise ValueError(
+            f"La contraseña{etiqueta} no puede superar los {LONGITUD_MAXIMA_CLAVE} caracteres."
         )
 
 
@@ -46,6 +52,7 @@ def generar_token(usuario: Usuario) -> str:
     expiracion = _obtener_expiracion_sesion()
     datos = {
         "sub": str(usuario.id),
+        "proposito": PROPOSITO_SESION,
         "username": usuario.username,
         "cuenta_id": getattr(usuario, "cuenta_id", None),
         "token_version": usuario.token_version or 1,
@@ -75,8 +82,10 @@ def autenticar_usuario(username: str, password: str) -> Usuario:
     if not username or not password:
         raise ValueError("Se requieren usuario y contraseña.")
     identificador = username.strip() if isinstance(username, str) else ""
-    if not identificador or not password:
+    if not identificador or not isinstance(password, str) or not password:
         raise ValueError("Se requieren usuario y contraseña.")
+    if len(password) > LONGITUD_MAXIMA_CLAVE:
+        raise ValueError("Credenciales inválidas.")
     usuario = Usuario.query.filter_by(username=identificador).first()
     if usuario is None:
         usuario = Usuario.query.filter(
@@ -98,7 +107,12 @@ def verificar_clave(usuario: Usuario, password: str) -> bool:
     No autentica ni emite tokens: solo compara el hash. Se usa como
     confirmación explícita en la baja de cuenta (derecho de supresión).
     """
-    if usuario is None or not isinstance(password, str) or not password:
+    if (
+        usuario is None
+        or not isinstance(password, str)
+        or not password
+        or len(password) > LONGITUD_MAXIMA_CLAVE
+    ):
         return False
     try:
         return check_password_hash(usuario.password_hash, password)

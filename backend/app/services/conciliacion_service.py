@@ -12,6 +12,7 @@ import time
 from decimal import Decimal, InvalidOperation
 
 from flask import current_app
+from sqlalchemy.exc import IntegrityError
 
 from app import db
 from app.services import (
@@ -21,6 +22,7 @@ from app.services import (
     mercadopago_service,
     pago_service,
 )
+from app.utils.errores import ConflictoError
 from app.utils.fechas import hoy_local
 
 logger = logging.getLogger(__name__)
@@ -179,6 +181,17 @@ def conciliar_pago_mp(cuenta_id: int, mp_payment_id: str) -> dict:
             confirmar=False,
         )
         db.session.commit()
+    except (IntegrityError, ConflictoError):
+        db.session.rollback()
+        # Race condition entre dos webhooks simultáneos para el mismo mp_payment_id:
+        # si el pago ya fue persistido por el request ganador, devolver duplicado.
+        concurrente = pago_service.obtener_pago_por_mp_payment_id(identificador)
+        if concurrente is not None:
+            if int(concurrente.cuenta_id) != cuenta:
+                raise ValueError("El pago pertenece a otra cuenta.")
+            enlace_existente = enlace_cobro_service.obtener_por_payment(identificador)
+            return {"pago": concurrente, "duplicado": True, "enlace": enlace_existente}
+        raise
     except Exception:
         db.session.rollback()
         raise

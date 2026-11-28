@@ -102,10 +102,11 @@ def enviar_correo(
     if not _api_key_resend():
         logger.error("Envío de correo omitido: falta configurar RESEND_API_KEY en el .env.")
         return False
+    asunto_limpio = str(asunto or "").replace("\r", " ").replace("\n", " ").strip()
     parametros = {
         "from": _remitente_configurado(),
         "to": [destinatario],
-        "subject": asunto,
+        "subject": asunto_limpio,
         "html": html,
     }
     if texto_plano:
@@ -115,8 +116,9 @@ def enviar_correo(
 
     def _enviar():
         with _CANDADO_RESEND:
-            resend.api_key = api_key
-            return resend.Emails.send(parametros)
+            if resend.api_key != api_key:
+                resend.api_key = api_key
+        return resend.Emails.send(parametros)
 
     futuro = _EXECUTOR_CORREO.submit(_enviar)
     try:

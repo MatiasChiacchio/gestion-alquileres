@@ -88,6 +88,15 @@ def _ultimos_pagos_resumen(cuenta_id: int, limite: int = 5) -> list[dict]:
             for cid, per, total in filas_acum
         }
 
+    from app.services import ajuste_service
+
+    ids_contratos_ultimos = list({int(p.contrato_id) for p in filas if p.contrato_id is not None})
+    periodos_ultimos = list({str(p.periodo) for p in filas if p.periodo})
+    snapshots_mapa = pago_service._cargar_snapshots_por_contratos(
+        ids_contratos_ultimos, periodos_ultimos
+    )
+    ajustes_mapa = ajuste_service.cargar_ajustes_por_contratos(ids_contratos_ultimos)
+
     resultado = []
     for pago in filas:
         item = pago.to_dict()
@@ -109,7 +118,12 @@ def _ultimos_pagos_resumen(cuenta_id: int, limite: int = 5) -> list[dict]:
         if es_deposito or contrato is None or not pago.periodo:
             item["periodo_saldado"] = None
         else:
-            canon = pago_service._canon_pactado_periodo(contrato, pago.periodo)
+            canon = pago_service._canon_pactado_periodo(
+                contrato,
+                pago.periodo,
+                snapshots_mapa=snapshots_mapa,
+                ajustes_mapa=ajustes_mapa,
+            )
             acumulado = acumulados_alquiler.get(
                 (pago.contrato_id, pago.periodo), Decimal("0.00")
             )

@@ -117,9 +117,9 @@ export default function ModalComprobante({ pago, contrato = null, inquilino, pro
         >
           <X size={18} />
         </button>
-        <h1 id={idTitulo} className="text-center text-lg font-bold tracking-wide text-slate-100">
+        <h2 id={idTitulo} className="text-center text-lg font-bold tracking-wide text-slate-100">
           {esDepositoComprobante ? 'COMPROBANTE DE DEPÓSITO EN GARANTÍA' : 'COMPROBANTE DE PAGO DE ALQUILER'}
-        </h1>
+        </h2>
         <p className="mt-1 text-center text-sm text-slate-400">
           Transacción #{numeroPagoVisible} · Emitido el {formatearFecha(pago.fecha_pago)}
         </p>

@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { HandCoins, Mail } from 'lucide-react';
 import { conceptoLegible, desgloseExpensasCobro, esDeposito, formatearDireccionCobro, formatearFecha } from '../utils/pagos.js';
 import { formatCurrency } from '../utils/formatters.js';
+import { diasHastaFechaISO } from '../utils/vencimientos.js';
 
 // Badge `shrink-0`: en la tarjeta mobile el texto largo del inquilino cede
 // espacio (`min-w-0`) antes que la píldora de estado, que nunca se parte.
@@ -29,16 +30,7 @@ const badgeConceptoCobro = (item) => {
 };
 
 // Días que quedan hasta el vencimiento (negativo si ya venció).
-const diasHastaVencimiento = (fechaVencimiento) => {
-  if (!fechaVencimiento) return null;
-  const [anio, mes, dia] = String(fechaVencimiento).split('-').map(Number);
-  if (!anio || !mes || !dia) return null;
-  const venc = new Date(anio, mes - 1, dia);
-  const hoy = new Date();
-  hoy.setHours(0, 0, 0, 0);
-  venc.setHours(0, 0, 0, 0);
-  return Math.round((venc - hoy) / 86400000);
-};
+const diasHastaVencimiento = (fechaVencimiento) => diasHastaFechaISO(fechaVencimiento);
 
 // Badge operativo: la garantía no tiene vencimiento ni mora (badge propio);
 // el canon conserva verde al día, amarillo próximo (≤2 días), rojo en mora.

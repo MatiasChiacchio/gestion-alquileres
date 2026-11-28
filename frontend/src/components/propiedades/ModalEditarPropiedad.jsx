@@ -47,7 +47,7 @@ export default function ModalEditarPropiedad({
         className="flex max-h-[90vh] w-full flex-col overflow-hidden rounded-2xl border border-slate-800/90 bg-slate-900/95 text-sm text-slate-200 shadow-2xl backdrop-blur-xl"
       >
         <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-slate-800/80 bg-slate-900/95 p-6 backdrop-blur">
-          <h1 id={idTitulo} className="m-0 text-lg font-semibold tracking-tight text-slate-100">Editar propiedad #{propiedad.id}</h1>
+          <h2 id={idTitulo} className="m-0 text-lg font-semibold tracking-tight text-slate-100">Editar propiedad #{propiedad.id}</h2>
           <button
             type="button"
             onClick={onSolicitarCerrar}

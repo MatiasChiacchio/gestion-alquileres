@@ -5,6 +5,7 @@ db/session en esta capa. Serializa con .to_dict().
 """
 from flask import Blueprint, current_app, g, jsonify, request, send_file, url_for
 
+from app.extensions import limiter
 from app.services import auth_service, email_service, pago_service, pdf_service
 from app.utils.auth import jwt_required, obtener_usuario_autenticado, roles_required
 from app.utils.errores import codigo_http_para_error
@@ -195,6 +196,7 @@ def generar_enlace_recibo(pago_id: int):
 
 
 @pago_bp.route("/<int:pago_id>/recibo", methods=["GET"])
+@limiter.limit("30 per minute")
 def descargar_recibo(pago_id: int):
     """Retorna el recibo PDF del pago para previsualización inline.
 

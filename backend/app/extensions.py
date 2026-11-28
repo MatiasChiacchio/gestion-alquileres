@@ -16,8 +16,8 @@ limiter = Limiter(
     key_func=get_remote_address,
     # Cuotas holgadas para desarrollo local (StrictMode + pre-flights paralelos).
     # Los endpoints sensibles conservan sus límites estrictos por ruta.
+    # El backend de almacenamiento se configura vía RATELIMIT_STORAGE_URI en Config.
     default_limits=["2000 per day", "500 per hour", "120 per minute"],
-    storage_uri="memory://",
 )
 
 # Compresión de payloads (brotli/gzip) para respuestas JSON grandes.

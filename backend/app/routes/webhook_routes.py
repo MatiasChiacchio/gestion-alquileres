@@ -38,7 +38,7 @@ def _extraer_payment_id(datos: dict) -> str | None:
 
 
 @webhook_bp.route("/mercadopago", methods=["POST"])
-@limiter.exempt
+@limiter.limit("300 per minute")
 def notificacion_mercadopago():
     """Recibe notificaciones de pago y concilia las aprobadas (ALQUILER)."""
     crudo = request.get_data() or b""
@@ -57,6 +57,18 @@ def notificacion_mercadopago():
     if tipo and tipo not in ("payment", "payments", "payment.created", "payment.updated"):
         return jsonify({"ok": True, "ignorado": tipo}), 200
 
+    # Firma HMAC fail-closed (manifest oficial MP) ANTES de consultar BD.
+    data_id = request.args.get("data.id") or payment_id
+    valida = conciliacion_service.verificar_firma_webhook(
+        crudo,
+        request.headers.get("x-signature"),
+        request.headers.get("x-request-id"),
+        data_id=data_id,
+    )
+    if not valida:
+        logger.warning("Webhook MP con firma inválida | pago=%s", payment_id)
+        return jsonify({"error": "Firma del webhook inválida."}), 403
+
     # Resolución de cuenta: query explícita (notification_url) o enlace.
     cuenta_id = request.args.get("cuenta_id")
     try:
@@ -69,18 +81,6 @@ def notificacion_mercadopago():
             cuenta = int(enlace.cuenta_id)
     if cuenta is None:
         return jsonify({"error": "Falta la cuenta del cobro (?cuenta_id=)."}), 400
-
-    # Firma HMAC fail-closed (manifest oficial MP).
-    data_id = request.args.get("data.id") or payment_id
-    valida = conciliacion_service.verificar_firma_webhook(
-        crudo,
-        request.headers.get("x-signature"),
-        request.headers.get("x-request-id"),
-        data_id=data_id,
-    )
-    if not valida:
-        logger.warning("Webhook MP con firma inválida | cuenta=%s pago=%s", cuenta, payment_id)
-        return jsonify({"error": "Firma del webhook inválida."}), 403
 
     try:
         resultado = conciliacion_service.conciliar_pago_mp(cuenta, payment_id)

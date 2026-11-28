@@ -128,6 +128,8 @@ def obtener_pago_mp(mp_payment_id: str, token_cuenta: str) -> dict:
     identificador = (mp_payment_id or "").strip()
     if not identificador:
         raise ValueError("El id de pago es obligatorio.")
+    if not re.fullmatch(r"\d+", identificador):
+        raise ValueError("El id de pago de Mercado Pago es inválido.")
     if not (token_cuenta or "").strip():
         raise ValueError("La cuenta no tiene Mercado Pago vinculado.")
     try:

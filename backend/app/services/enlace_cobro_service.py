@@ -4,6 +4,7 @@ Permite rutear el webhook público (sin JWT) a la cuenta correcta sin
 adivinar tokens. Única capa con commit()/rollback() para esta tabla.
 """
 from decimal import Decimal
+import logging
 
 from sqlalchemy.exc import IntegrityError
 
@@ -11,6 +12,8 @@ from app import db
 from app.models.contrato import Contrato
 from app.models.enlace_cobro_mercadopago import EnlaceCobroMercadoPago
 from app.utils.errores import ConflictoError, NoEncontradoError, ValidacionError
+
+logger = logging.getLogger(__name__)
 
 ESTADOS_ENLACE = ("pendiente", "aprobado", "rechazado", "expirado")
 
@@ -42,7 +45,8 @@ def crear_enlace(
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
-        raise ValueError(f"No se pudo registrar el enlace de cobro: {exc.orig}")
+        logger.warning("Conflicto de integridad al registrar enlace de cobro: %s", exc.orig)
+        raise ConflictoError("No se pudo registrar el enlace de cobro por un conflicto de datos.")
     except Exception:
         db.session.rollback()
         raise

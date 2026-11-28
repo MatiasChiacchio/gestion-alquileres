@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, CircleExclamationPoint, CircleCheck, KeyRound, LoaderCircle, ShieldCheck } from 'lucide-react';
 import { restablecerClave } from '../api/authService';
@@ -21,15 +21,20 @@ export default function ResetPasswordPage() {
   const [enviando, setEnviando] = useState(false);
   const [exito, setExito] = useState('');
   const [error, setError] = useState('');
+  const timerRedireccionRef = useRef(null);
 
   useEffect(() => {
     if (window.location.search && window.history?.replaceState) {
       window.history.replaceState({}, document.title, window.location.pathname);
     }
+    return () => {
+      if (timerRedireccionRef.current) clearTimeout(timerRedireccionRef.current);
+    };
   }, []);
 
   const enviar = async (e) => {
     e.preventDefault();
+    if (enviando || exito) return;
     setError('');
     if (nueva.length < 8) {
       setError('La contraseña debe tener al menos 8 caracteres (12 para administradores).');
@@ -42,7 +47,7 @@ export default function ResetPasswordPage() {
     setEnviando(true);
     try {
       setExito(await restablecerClave(token, nueva));
-      setTimeout(() => navigate('/login', { replace: true }), 2500);
+      timerRedireccionRef.current = setTimeout(() => navigate('/login', { replace: true }), 2500);
     } catch (err) {
       setError(err?.response?.data?.error ?? 'El enlace es inválido o expiró. Solicitá uno nuevo.');
     } finally {

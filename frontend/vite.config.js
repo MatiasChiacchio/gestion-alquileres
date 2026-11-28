@@ -34,7 +34,7 @@ export default defineConfig({
             ) {
               return 'vendor-react';
             }
-            if (id.includes('node_modules/lucide-react')) {
+            if (/[\\/]node_modules[\\/]lucide-react([\\/]|$)/.test(id)) {
               return 'vendor-icons';
             }
             // NOTA (2026-10): axios NO se separa en un chunk propio. Rolldown

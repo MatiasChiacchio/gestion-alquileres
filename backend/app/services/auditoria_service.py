@@ -4,6 +4,7 @@ import math
 from typing import Any
 
 from flask import g, has_app_context, request
+from sqlalchemy.orm import joinedload
 
 from app import db
 from app.models.auditoria_evento import AuditoriaEvento
@@ -116,7 +117,8 @@ def listar_eventos(
 
     total = consulta.count()
     items = (
-        consulta.order_by(AuditoriaEvento.creado_en.desc(), AuditoriaEvento.id.desc())
+        consulta.options(joinedload(AuditoriaEvento.usuario))
+        .order_by(AuditoriaEvento.creado_en.desc(), AuditoriaEvento.id.desc())
         .offset((page - 1) * per_page)
         .limit(per_page)
         .all()

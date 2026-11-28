@@ -74,7 +74,19 @@ export default function ModalRecordatorioPago({ item, periodo, onClose = () => {
       setConectando(true);
       setErrorConexion(null);
       const { url } = await getOAuthUrl();
-      if (typeof url !== 'string' || !url.startsWith('https://auth.mercadopago.com')) {
+      let destinoValido = false;
+      if (typeof url === 'string') {
+        try {
+          const parsed = new URL(url);
+          destinoValido =
+            parsed.protocol === 'https:' &&
+            (parsed.hostname === 'auth.mercadopago.com' ||
+              parsed.hostname === 'auth.mercadopago.com.ar');
+        } catch {
+          destinoValido = false;
+        }
+      }
+      if (!destinoValido) {
         throw new Error('URL de autorización inválida.');
       }
       window.location.href = url;
@@ -131,9 +143,9 @@ export default function ModalRecordatorioPago({ item, periodo, onClose = () => {
         <div className="w-full rounded-2xl border border-slate-800/80 bg-slate-900/95 p-5 shadow-2xl">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <h1 id={idTitulo} className="text-lg font-bold text-slate-100">
+              <h2 id={idTitulo} className="text-lg font-bold text-slate-100">
                 Recordatorio de pago - {item?.inquilino_nombre ?? 'Inquilino'}
-              </h1>
+              </h2>
               <p className="mt-0.5 text-sm text-slate-400">
                 {item?.propiedad_direccion}
                 {periodoCobro ? ` · ${periodoLegible(periodoCobro)}` : ''}

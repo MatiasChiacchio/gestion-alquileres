@@ -92,12 +92,12 @@ def obtener_request_id() -> str:
 
 
 class FormatoObservabilidad(logging.Formatter):
-    """Antepone [request_id] con resolución segura fuera de contexto."""
+    """Antepone [request_id] y sanea el texto final (incluidos tracebacks y loggers hijos)."""
 
     def format(self, registro: logging.LogRecord) -> str:
         if not getattr(registro, "request_id", None):
             registro.request_id = obtener_request_id()
-        return super().format(registro)
+        return sanear_texto_log(super().format(registro))
 
 
 def registrar_observabilidad(app) -> None:
@@ -112,9 +112,12 @@ def registrar_observabilidad(app) -> None:
         security_logger,
         logging.getLogger(),
     ):
-        registrador.addFilter(filtro_sensible)
+        if not any(isinstance(f, SensitiveDataFilter) for f in registrador.filters):
+            registrador.addFilter(filtro_sensible)
         for manejador in registrador.handlers:
             manejador.setFormatter(formato)
+            if not any(isinstance(f, SensitiveDataFilter) for f in manejador.filters):
+                manejador.addFilter(filtro_sensible)
 
     @app.before_request
     def asignar_request_id():

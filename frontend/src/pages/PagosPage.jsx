@@ -92,15 +92,26 @@ export default function PagosPage() {
   const [descartePendiente, setDescartePendiente] = useState(false);
   const [comprobante, setComprobante] = useState(null);
 
-  const cargarDatos = useCallback(async ({ signal } = {}) => {
-    try {
-      const [datosPagos, datosContratos, datosInquilinos, datosPropiedades, datosCobros] = await Promise.all([
+  const saldoAbortRef = useRef(null);
+  const depositoAbortRef = useRef(null);
+
+  const obtenerDatosMes = useCallback(
+    (signal) =>
+      Promise.all([
         getPagos({ periodo: periodoActual }, { signal }),
         getContratos({}, { signal }),
         getInquilinos({}, { signal }),
         getPropiedades({}, { signal }),
         getCobrosPendientes({ periodo: periodoActual }, { signal }),
-      ]);
+      ]),
+    [periodoActual],
+  );
+
+  const cargarDatos = useCallback(async ({ signal } = {}) => {
+    try {
+      const [datosPagos, datosContratos, datosInquilinos, datosPropiedades, datosCobros] =
+        await obtenerDatosMes(signal);
+      if (signal?.aborted) return;
       setPagos(Array.isArray(datosPagos) ? datosPagos : []);
       setContratos(Array.isArray(datosContratos) ? datosContratos : []);
       setInquilinos(Array.isArray(datosInquilinos) ? datosInquilinos : []);
@@ -109,26 +120,23 @@ export default function PagosPage() {
       setError(null);
       setErrorPendientes(null);
     } catch (err) {
-      if (err?.code === 'ERR_CANCELED') return;
+      if (err?.code === 'ERR_CANCELED' || signal?.aborted) return;
       console.error('Error al traer pagos:', err);
       setError('No se pudieron cargar los cobros del mes. Verificá tu conexión e intentá nuevamente.');
       setErrorPendientes('No se pudieron cargar los cobros pendientes del mes.');
     } finally {
-      setCargando(false);
-      setCargandoPendientes(false);
+      if (!signal?.aborted) {
+        setCargando(false);
+        setCargandoPendientes(false);
+      }
     }
-  }, [periodoActual]);
+  }, [obtenerDatosMes]);
 
   useEffect(() => {
     const controlador = new AbortController();
-    Promise.all([
-      getPagos({ periodo: periodoActual }, { signal: controlador.signal }),
-      getContratos({}, { signal: controlador.signal }),
-      getInquilinos({}, { signal: controlador.signal }),
-      getPropiedades({}, { signal: controlador.signal }),
-      getCobrosPendientes({ periodo: periodoActual }, { signal: controlador.signal }),
-    ])
+    obtenerDatosMes(controlador.signal)
       .then(([datosPagos, datosContratos, datosInquilinos, datosPropiedades, datosCobros]) => {
+        if (controlador.signal.aborted) return;
         setPagos(Array.isArray(datosPagos) ? datosPagos : []);
         setContratos(Array.isArray(datosContratos) ? datosContratos : []);
         setInquilinos(Array.isArray(datosInquilinos) ? datosInquilinos : []);
@@ -138,19 +146,27 @@ export default function PagosPage() {
         setErrorPendientes(null);
       })
       .catch((err) => {
-        if (err?.code === 'ERR_CANCELED') return;
+        if (err?.code === 'ERR_CANCELED' || controlador.signal.aborted) return;
         console.error('Error al traer pagos:', err);
         setError('No se pudieron cargar los cobros del mes. Verificá tu conexión e intentá nuevamente.');
         setErrorPendientes('No se pudieron cargar los cobros pendientes del mes.');
       })
       .finally(() => {
-        setCargando(false);
-        setCargandoPendientes(false);
+        if (!controlador.signal.aborted) {
+          setCargando(false);
+          setCargandoPendientes(false);
+        }
       });
     return () => controlador.abort();
-  }, [periodoActual]);
+  }, [obtenerDatosMes]);
+
+  useEffect(() => () => {
+    saldoAbortRef.current?.abort();
+    depositoAbortRef.current?.abort();
+  }, []);
 
   const consultarSaldo = useCallback((contratoId, periodo, fecha) => {
+    saldoAbortRef.current?.abort();
     const per = String(periodo ?? '').trim();
     const dia = String(fecha ?? '').trim();
     if (!contratoId || !PATRON_PERIODO.test(per)) {
@@ -158,10 +174,13 @@ export default function PagosPage() {
       setCargandoSaldo(false);
       return;
     }
+    const controlador = new AbortController();
+    saldoAbortRef.current = controlador;
     const clave = `${contratoId}|${per}|${dia}`;
     setCargandoSaldo(true);
-    getEstadoSaldo(contratoId, per, dia || undefined)
+    getEstadoSaldo(contratoId, per, dia || undefined, { signal: controlador.signal })
       .then((datos) => {
+        if (controlador.signal.aborted) return;
         setEstadoSaldo({ ...datos, _clave: clave, _fecha: dia || fechaHoy() });
         const capital = datos.saldo_capital_pendiente ?? datos.saldo_restante;
         const mora = Number(datos.mora_calculada ?? datos.interes_estimado ?? 0) || 0;
@@ -175,11 +194,14 @@ export default function PagosPage() {
           });
         }
       })
-      .catch(() => {
+      .catch((err) => {
+        if (err?.code === 'ERR_CANCELED' || controlador.signal.aborted) return;
         setEstadoSaldo(null);
       })
       .finally(() => {
-        setCargandoSaldo(false);
+        if (!controlador.signal.aborted) {
+          setCargandoSaldo(false);
+        }
       });
   }, []);
 
@@ -193,14 +215,18 @@ export default function PagosPage() {
   );
 
   const consultarDeposito = useCallback((contratoId) => {
+    depositoAbortRef.current?.abort();
     if (!contratoId) {
       setEstadoDeposito(null);
       setCargandoDeposito(false);
       return;
     }
+    const controlador = new AbortController();
+    depositoAbortRef.current = controlador;
     setCargandoDeposito(true);
-    getDeposito(contratoId)
+    getDeposito(contratoId, { signal: controlador.signal })
       .then((datos) => {
+        if (controlador.signal.aborted) return;
         setEstadoDeposito(datos);
         const saldo = datos.saldo_pendiente;
         if (Number(saldo) > 0) {
@@ -213,11 +239,14 @@ export default function PagosPage() {
           });
         }
       })
-      .catch(() => {
+      .catch((err) => {
+        if (err?.code === 'ERR_CANCELED' || controlador.signal.aborted) return;
         setEstadoDeposito(null);
       })
       .finally(() => {
-        setCargandoDeposito(false);
+        if (!controlador.signal.aborted) {
+          setCargandoDeposito(false);
+        }
       });
   }, []);
 

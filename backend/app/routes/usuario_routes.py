@@ -5,7 +5,7 @@ db/session en esta capa. Serializa con .to_dict().
 """
 from flask import Blueprint, g, jsonify, request
 
-from app.services import auth_service
+from app.services import auditoria_service, auth_service
 from app.utils.auth import jwt_required, roles_required
 
 usuario_bp = Blueprint("usuarios", __name__, url_prefix="/api/usuarios")
@@ -147,6 +147,15 @@ def restablecer_clave_empleado(usuario_id: int):
             usuario_id, cuenta_id=getattr(g, "cuenta_id", None)
         )
         auth_service.restablecer_clave(usuario, datos.get("new_password"))
+        auditoria_service.registrar_evento(
+            cuenta_id=getattr(g, "cuenta_id", None),
+            entidad="usuario",
+            entidad_id=usuario.id,
+            accion="RESET_PASSWORD",
+            usuario_id=getattr(g, "usuario_id", None),
+            detalle={"objetivo_username": usuario.username},
+            confirmar=True,
+        )
         return jsonify({"message": "Contraseña actualizada exitosamente."}), 200
     except ValueError as exc:
         mensaje = str(exc)

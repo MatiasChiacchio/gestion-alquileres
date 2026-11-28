@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from app import db
 from app.models.configuracion_mercadopago import ConfiguracionMercadoPago
 from app.utils.cifrado import cifrar, descifrar
+from app.utils.errores import ConflictoError
 from app.utils.fechas import ahora_utc, ahora_utc_naive
 
 logger = logging.getLogger(__name__)
@@ -176,7 +177,8 @@ def _guardar_configuracion(
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
-        raise ValueError(f"No se pudo guardar la vinculación: {exc.orig}")
+        logger.warning("Conflicto de integridad al guardar vinculación MP (cuenta=%s): %s", cuenta_id, exc.orig)
+        raise ConflictoError("No se pudo guardar la vinculación por un conflicto de datos.")
     except Exception:
         db.session.rollback()
         raise

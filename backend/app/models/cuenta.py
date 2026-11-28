@@ -71,6 +71,12 @@ class Cuenta(db.Model):
         lazy="select",
         cascade="all, delete-orphan",
     )
+    secuencias_cuenta = db.relationship(
+        "SecuenciaCuenta",
+        back_populates="cuenta",
+        lazy="select",
+        cascade="all, delete-orphan",
+    )
 
     def __repr__(self) -> str:
         """Representación legible de la cuenta."""

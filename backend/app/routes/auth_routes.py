@@ -9,7 +9,7 @@ import json
 from flask import Blueprint, Response, current_app, g, jsonify, request
 
 from app.extensions import limiter, security_logger
-from app.services import auth_service, cuenta_service, email_service
+from app.services import auditoria_service, auth_service, cuenta_service, email_service
 from app.utils.auth import jwt_required, obtener_usuario_autenticado, roles_required
 from app.utils.fechas import hoy_local
 from app.utils.sanitizacion import texto_seguro_log
@@ -239,6 +239,14 @@ def exportar_mi_cuenta():
         datos = cuenta_service.exportar_datos_cuenta(cuenta_id)
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 404
+    auditoria_service.registrar_evento(
+        cuenta_id=cuenta_id,
+        entidad="cuenta",
+        entidad_id=cuenta_id,
+        accion="EXPORTAR_ARCO",
+        usuario_id=getattr(g, "usuario_id", None),
+        confirmar=True,
+    )
     contenido = json.dumps(datos, ensure_ascii=False, indent=2)
     fecha = hoy_local().strftime("%Y%m%d")
     nombre = f"rentasimple-datos-cuenta-{cuenta_id}-{fecha}.json"

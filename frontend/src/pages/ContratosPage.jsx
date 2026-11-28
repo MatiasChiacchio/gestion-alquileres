@@ -690,9 +690,28 @@ export default function ContratosPage() {
     try {
       setViendoAdjuntoId(contrato.id);
       const { blob, tipo } = await obtenerAdjuntoContrato(contrato.id);
-      const url = URL.createObjectURL(new Blob([blob], { type: tipo || undefined }));
-      window.open(url, '_blank', 'noopener,noreferrer');
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      const mimeBase = String(tipo || '').split(';')[0].trim().toLowerCase();
+      const MIMES_VISUALIZABLES = new Set([
+        'application/pdf',
+        'image/jpeg',
+        'image/png',
+        'image/webp',
+      ]);
+      if (MIMES_VISUALIZABLES.has(mimeBase)) {
+        const url = URL.createObjectURL(new Blob([blob], { type: mimeBase }));
+        window.open(url, '_blank', 'noopener,noreferrer');
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      } else {
+        // Cualquier otro MIME se descarga en vez de abrirse como documento activo.
+        const url = URL.createObjectURL(new Blob([blob], { type: 'application/octet-stream' }));
+        const enlace = document.createElement('a');
+        enlace.href = url;
+        enlace.download = `contrato-${contrato.numero ?? contrato.id}-adjunto`;
+        document.body.appendChild(enlace);
+        enlace.click();
+        enlace.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      }
     } catch (err) {
       console.error('Error al abrir el adjunto:', err);
       setAlerta({

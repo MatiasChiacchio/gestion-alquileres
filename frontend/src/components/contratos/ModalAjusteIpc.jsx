@@ -73,9 +73,9 @@ function ContenidoModalAjuste({
       bloquearCierre={aplicando || cargando}
     >
       <div className="grid max-h-[90vh] w-full gap-3 overflow-y-auto rounded-2xl border border-slate-800/90 bg-slate-900/95 p-6 text-sm text-slate-200 shadow-2xl backdrop-blur-xl">
-        <h1 id={idTitulo} className="m-0 text-base font-bold tracking-tight text-slate-100">
+        <h2 id={idTitulo} className="m-0 text-base font-bold tracking-tight text-slate-100">
           Ajuste trimestral por IPC · Contrato #{contrato.numero ?? contrato.id}
-        </h1>
+        </h2>
         <p className="m-0 text-xs text-slate-400">
           {nombreInquilino} · {direccionPropiedad}
         </p>

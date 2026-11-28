@@ -25,3 +25,21 @@ export const estaProximoAVencer = (fechaFinISO, dias = 30) => {
   limite.setDate(limite.getDate() + dias);
   return fin >= hoy && fin <= fechaLocalISO(limite);
 };
+
+// Diferencia en días calendario locales respecto a hoy (negativo si ya pasó).
+export const diasHastaFechaISO = (fechaISO) => {
+  if (!fechaISO) return null;
+  const iso = String(fechaISO).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+  if (typeof globalThis.Temporal !== 'undefined') {
+    const hoyT = globalThis.Temporal.Now.plainDateISO();
+    const objetivoT = globalThis.Temporal.PlainDate.from(iso);
+    return hoyT.until(objetivoT, { largestUnit: 'day' }).days;
+  }
+  const [anio, mes, dia] = iso.split('-').map(Number);
+  const objetivo = new Date(anio, mes - 1, dia);
+  const hoy = new Date();
+  hoy.setHours(0, 0, 0, 0);
+  objetivo.setHours(0, 0, 0, 0);
+  return Math.round((objetivo - hoy) / 86400000);
+};

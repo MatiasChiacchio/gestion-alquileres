@@ -10,16 +10,19 @@ def registrar_comandos(app) -> None:
         "--dias",
         default=30,
         show_default=True,
-        type=int,
+        type=click.IntRange(min=1),
         help="Anticipación en días para avisar vencimientos.",
     )
     def procesar_vencimientos(dias: int):
         """Notifica por email los contratos que vencen dentro del plazo."""
         from app.services import contrato_service
 
-        metricas = contrato_service.procesar_vencimientos_contratos(
-            dias_anticipacion=dias
-        )
+        try:
+            metricas = contrato_service.procesar_vencimientos_contratos(
+                dias_anticipacion=dias
+            )
+        except ValueError as exc:
+            raise click.ClickException(str(exc))
         click.echo(
             f"Vencimientos procesados: encontrados={metricas['encontrados']} "
             f"enviados={metricas['enviados']} errores={metricas['errores']}"
@@ -38,33 +41,27 @@ def registrar_comandos(app) -> None:
     )
     @click.option(
         "--password",
-        required=True,
+        prompt=True,
+        hide_input=True,
         help="Contraseña inicial del administrador (mínimo 12 caracteres).",
     )
     def crear_propietario(nombre: str, email: str, password: str):
         """Crea una cuenta de propietario con su usuario administrador."""
-        from app import db
-        from app.models.cuenta import Cuenta
-        from app.services import auth_service
+        from app.services import cuenta_service
 
         nombre_limpio = (nombre or "").strip()
         correo_limpio = (email or "").strip()
         if not nombre_limpio or not correo_limpio or not password:
             raise click.ClickException("Se requieren nombre, email y password no vacíos.")
-        cuenta = Cuenta(nombre=nombre_limpio, activo=True)
-        db.session.add(cuenta)
-        db.session.flush()
         try:
-            auth_service.registrar_usuario(
-                username=correo_limpio,
-                password=password,
+            cuenta, _usuario = cuenta_service.crear_cuenta_con_admin(
                 nombre=nombre_limpio,
                 email=correo_limpio,
-                rol="ADMIN",
-                cuenta_id=cuenta.id,
+                nombre_admin=nombre_limpio,
+                username=correo_limpio,
+                password=password,
             )
         except ValueError as exc:
-            db.session.rollback()
             raise click.ClickException(str(exc))
         click.echo(
             f"Propietario '{nombre_limpio}' creado con éxito. "
@@ -94,7 +91,8 @@ def registrar_comandos(app) -> None:
     )
     @click.option(
         "--password",
-        required=True,
+        prompt=True,
+        hide_input=True,
         help="Contraseña inicial del administrador (mínimo 12 caracteres).",
     )
     def crear_cuenta(

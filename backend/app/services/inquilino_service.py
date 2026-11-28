@@ -4,6 +4,7 @@ CRUD con validación de DNI único y control de bajas: no se permite
 eliminar un inquilino con contratos activos. Única capa con
 commit() y rollback().
 """
+import logging
 import re
 
 from sqlalchemy import or_
@@ -12,8 +13,11 @@ from sqlalchemy.exc import IntegrityError
 from app import db
 from app.models.contrato import Contrato
 from app.models.inquilino import Inquilino
+from app.utils.errores import ConflictoError
 from app.utils.fechas import ahora_utc_naive
 from app.utils.validaciones import exigir_cuenta_existente, resolver_cuenta_creacion
+
+logger = logging.getLogger(__name__)
 
 _PATRON_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -150,7 +154,8 @@ def crear_inquilino(datos: dict, cuenta_id: int | None = None) -> Inquilino:
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
-        raise ValueError(f"No se pudo crear el inquilino: {exc.orig}")
+        logger.warning("Conflicto de integridad al crear inquilino: %s", exc.orig)
+        raise ConflictoError("No se pudo crear el inquilino por un conflicto de datos.")
     except Exception:
         db.session.rollback()
         raise
@@ -178,7 +183,8 @@ def actualizar_inquilino(inquilino_id: int, datos: dict, cuenta_id: int | None =
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
-        raise ValueError(f"No se pudo actualizar el inquilino: {exc.orig}")
+        logger.warning("Conflicto de integridad al actualizar inquilino %s: %s", inquilino_id, exc.orig)
+        raise ConflictoError("No se pudo actualizar el inquilino por un conflicto de datos.")
     except Exception:
         db.session.rollback()
         raise
@@ -261,7 +267,8 @@ def eliminar_inquilino(inquilino_id: int, cuenta_id: int | None = None) -> dict:
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
-        raise ValueError(f"No se pudo eliminar el inquilino: {exc.orig}")
+        logger.warning("Conflicto de integridad al eliminar inquilino %s: %s", inquilino_id, exc.orig)
+        raise ConflictoError("No se pudo eliminar el inquilino por un conflicto de datos.")
     except Exception:
         db.session.rollback()
         raise

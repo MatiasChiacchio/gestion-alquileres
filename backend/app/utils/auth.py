@@ -36,6 +36,20 @@ def obtener_usuario_autenticado():
         return None, ("El token expiró. Inicie sesión nuevamente.", 401)
     except jwt.InvalidTokenError:
         return None, ("Token inválido.", 401)
+
+    # Evitar confusión de propósito JWT: rechazar tokens de recuperación,
+    # recibos públicos, OAuth u otro propósito especial (los JWT de sesión
+    # legacy emitidos antes de este cambio omiten `proposito`, pero siempre
+    # llevan `cuenta_id`).
+    proposito = datos.get("proposito")
+    if proposito is not None and proposito != "sesion":
+        logger.warning("Intento de usar token con propósito='%s' como sesión Bearer.", proposito)
+        return None, ("Token inválido.", 401)
+
+    cuenta_token = datos.get("cuenta_id")
+    if cuenta_token is None:
+        return None, ("Token inválido.", 401)
+
     usuario = _cargar_usuario_actual(datos.get("sub"))
     if usuario is None:
         return None, ("Token inválido.", 401)
@@ -46,19 +60,17 @@ def obtener_usuario_autenticado():
     if cuenta_persistida is None:
         logger.warning("Sesión sin cuenta persistida para el usuario %s.", usuario.id)
         return None, ("Token inválido.", 401)
-    cuenta_token = datos.get("cuenta_id")
-    if cuenta_token is not None:
-        try:
-            if int(cuenta_token) != int(cuenta_persistida):
-                logger.warning(
-                    "Token con cuenta_id=%s no coincide con la cuenta persistida=%s del usuario %s; sesión rechazada.",
-                    cuenta_token,
-                    cuenta_persistida,
-                    usuario.id,
-                )
-                return None, ("Token inválido.", 401)
-        except (TypeError, ValueError):
+    try:
+        if int(cuenta_token) != int(cuenta_persistida):
+            logger.warning(
+                "Token con cuenta_id=%s no coincide con la cuenta persistida=%s del usuario %s; sesión rechazada.",
+                cuenta_token,
+                cuenta_persistida,
+                usuario.id,
+            )
             return None, ("Token inválido.", 401)
+    except (TypeError, ValueError):
+        return None, ("Token inválido.", 401)
 
     if not usuario.activo:
         return None, ("Cuenta deshabilitada. Contacte al administrador.", 403)
