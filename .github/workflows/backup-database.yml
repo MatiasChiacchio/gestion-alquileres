@@ -62,12 +62,6 @@ jobs:
       BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
 
     steps:
-      - name: Instalar cliente MySQL (mysqldump) y GPG
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends default-mysql-client gnupg
-
       - name: Validar secrets requeridos
         run: |
           set -euo pipefail
@@ -81,6 +75,12 @@ jobs:
           if [ "$faltantes" -ne 0 ]; then
             exit 1
           fi
+
+      - name: Instalar cliente MySQL (mysqldump) y GPG
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends default-mysql-client gnupg
 
       - name: Generar volcado comprimido y cifrado (AES-256)
         id: dump
