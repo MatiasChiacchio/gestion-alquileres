@@ -1,0 +1,114 @@
+# ============================================================================
+# Aviso diario de contratos próximos a vencer (Resend + TiDB Serverless)
+# ============================================================================
+# Ejecuta `flask procesar-vencimientos-contratos` de forma idempotente:
+#   - Programado: todos los días a las 12:00 UTC (09:00 en Argentina).
+#   - Manual: workflow_dispatch con anticipación en días configurable (1..365).
+#
+# Credenciales: nunca se versionan. Se leen de los secrets del repositorio
+# (Settings > Secrets and variables > Actions):
+#   TIDB_HOST, TIDB_PORT, TIDB_USER, TIDB_PASSWORD, TIDB_NAME
+#   (o DATABASE_URL, que tiene prioridad si está definida),
+#   RESEND_API_KEY y MAIL_FROM.
+# ============================================================================
+name: Procesar vencimientos de contratos
+
+on:
+  schedule:
+    # Todos los días a las 12:00 UTC (09:00 en Argentina).
+    - cron: '0 12 * * *'
+  workflow_dispatch:
+    inputs:
+      dias:
+        description: 'Anticipación en días para avisar vencimientos (1..365)'
+        required: false
+        default: '30'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: procesar-vencimientos
+  cancel-in-progress: false
+
+jobs:
+  notificar:
+    name: Vencimientos -> Resend
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      FLASK_APP: 'run.py'
+      RENTASIMPLE_SKIP_BOOTSTRAP: '1'
+      APP_TIMEZONE: ${{ vars.APP_TIMEZONE || 'America/Argentina/Buenos_Aires' }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      TIDB_HOST: ${{ secrets.TIDB_HOST }}
+      TIDB_PORT: ${{ secrets.TIDB_PORT }}
+      TIDB_USER: ${{ secrets.TIDB_USER }}
+      TIDB_PASSWORD: ${{ secrets.TIDB_PASSWORD }}
+      TIDB_NAME: ${{ secrets.TIDB_NAME }}
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      MAIL_FROM: ${{ secrets.MAIL_FROM }}
+
+    steps:
+      - name: Descargar el repositorio
+        uses: actions/checkout@v7
+
+      - name: Preparar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Instalar dependencias del backend
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -r backend/requirements.txt
+
+      - name: Validar credenciales y parámetros
+        env:
+          DIAS: ${{ github.event.inputs.dias || '30' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${RESEND_API_KEY}" ]; then
+            echo "::error::Falta configurar el secret RESEND_API_KEY (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          if [ -n "${DATABASE_URL}" ]; then
+            echo "Usando DATABASE_URL de los secrets."
+          elif [ -n "${TIDB_HOST}" ] && [ -n "${TIDB_USER}" ] && [ -n "${TIDB_NAME}" ]; then
+            echo "DATABASE_URL ausente: se compondrá desde los secrets TIDB_*."
+          else
+            echo "::error::Configurá DATABASE_URL o los secrets TIDB_HOST/TIDB_USER/TIDB_NAME (y TIDB_PASSWORD)."
+            exit 1
+          fi
+          if ! [[ "${DIAS}" =~ ^[0-9]+$ ]] || [ "${DIAS}" -lt 1 ] || [ "${DIAS}" -gt 365 ]; then
+            echo "::error::El parámetro 'dias' debe ser un entero entre 1 y 365 (recibido: '${DIAS}')."
+            exit 1
+          fi
+
+      - name: Resolver conexión TiDB y procesar vencimientos
+        working-directory: backend
+        env:
+          DIAS: ${{ github.event.inputs.dias || '30' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DATABASE_URL}" ]; then
+            url_resuelta="$(python -c "from scripts.sync_indices_manual import resolver_database_url; print(resolver_database_url() or '')")"
+            if [ -z "${url_resuelta}" ]; then
+              echo "::error::No se pudo resolver la URL de conexión a TiDB."
+              exit 1
+            fi
+            echo "::add-mask::${url_resuelta}"
+            export DATABASE_URL="${url_resuelta}"
+          fi
+
+          python -m flask procesar-vencimientos-contratos --dias "${DIAS}" 2>&1 | tee salida_vencimientos.txt
+          {
+            echo "### Procesamiento de vencimientos (--dias ${DIAS})"
+            echo '```'
+            cat salida_vencimientos.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

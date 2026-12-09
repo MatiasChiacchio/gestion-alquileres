@@ -4,6 +4,7 @@ from functools import wraps
 
 import jwt
 from flask import current_app, g, jsonify, request
+from sqlalchemy.orm import joinedload
 
 from app import db
 from app.models.usuario import Usuario
@@ -12,11 +13,12 @@ logger = logging.getLogger(__name__)
 
 
 def _cargar_usuario_actual(usuario_id) -> Usuario | None:
-    """Carga la entidad del usuario por id; None si no existe o es inválido."""
+    """Carga la entidad del usuario junto con su cuenta; None si no existe o es inválido."""
     try:
-        return db.session.get(Usuario, int(usuario_id))
+        uid = int(usuario_id)
     except (TypeError, ValueError):
         return None
+    return db.session.get(Usuario, uid, options=(joinedload(Usuario.cuenta),))
 
 
 def obtener_usuario_autenticado():

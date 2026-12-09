@@ -3,6 +3,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
+from sqlalchemy import event
 from werkzeug.security import generate_password_hash
 
 from app import db
@@ -293,3 +294,33 @@ def test_enviar_aviso_vencimiento_contrato_valida_email_y_envia(app, db_session)
 
     with pytest.raises(ValueError, match="email válido"):
         email_service.enviar_aviso_vencimiento_contrato(contrato_sin_mail)
+
+
+def test_obtener_usuario_autenticado_carga_cuenta_en_una_sola_consulta(app, db_session):
+    """La validación Bearer carga usuario + cuenta con joinedload en 1 solo SELECT."""
+    from app.utils.auth import obtener_usuario_autenticado
+
+    _, usuario = _crear_escenario_auth(db_session, "joinedload")
+    token = auth_service.generar_token(usuario)
+    # Limpia la identity map para forzar lectura real desde BD sin caché de sesión.
+    db_session.expunge_all()
+
+    consultas = []
+
+    def _registrar_sql(_conn, _cursor, statement, _parameters, _context, _executemany):
+        consultas.append(statement)
+
+    event.listen(db.engine, "before_cursor_execute", _registrar_sql)
+    try:
+        with app.test_request_context(
+            "/api/auth/me", headers={"Authorization": f"Bearer {token}"}
+        ):
+            cargado, error = obtener_usuario_autenticado()
+    finally:
+        event.remove(db.engine, "before_cursor_execute", _registrar_sql)
+
+    assert error is None
+    assert cargado is not None
+    assert cargado.cuenta is not None and cargado.cuenta.activo is True
+    assert len(consultas) == 1
+    assert "JOIN" in consultas[0].upper()
