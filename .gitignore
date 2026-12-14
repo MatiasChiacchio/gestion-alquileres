@@ -292,3 +292,6 @@ backend/certs/
 *.ca
 generar_srs.py
 generar_sad.py
+
+# Configuración local de agentes
+.agents/
