@@ -76,6 +76,9 @@ jobs:
             echo "::error::Falta configurar el secret RESEND_API_KEY (Settings > Secrets and variables > Actions)."
             exit 1
           fi
+          if [ -z "${MAIL_FROM}" ]; then
+            echo "::warning::Secret MAIL_FROM no configurado; se usará el remitente por defecto de Config.MAIL_FROM."
+          fi
           if [ -n "${DATABASE_URL}" ]; then
             echo "Usando DATABASE_URL de los secrets."
           elif [ -n "${TIDB_HOST}" ] && [ -n "${TIDB_USER}" ] && [ -n "${TIDB_NAME}" ]; then
@@ -105,7 +108,7 @@ jobs:
             export DATABASE_URL="${url_resuelta}"
           fi
 
-          python -m flask procesar-vencimientos-contratos --dias "${DIAS}" 2>&1 | tee salida_vencimientos.txt
+          python -m flask procesar-vencimientos-contratos --dias "${DIAS}" --fallar-con-errores 2>&1 | tee salida_vencimientos.txt
           {
             echo "### Procesamiento de vencimientos (--dias ${DIAS})"
             echo '```'

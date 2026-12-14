@@ -13,7 +13,14 @@ def registrar_comandos(app) -> None:
         type=click.IntRange(min=1),
         help="Anticipación en días para avisar vencimientos.",
     )
-    def procesar_vencimientos(dias: int):
+    @click.option(
+        "--fallar-con-errores",
+        is_flag=True,
+        default=False,
+        show_default=True,
+        help="Finaliza con código de error si hubo envíos fallidos.",
+    )
+    def procesar_vencimientos(dias: int, fallar_con_errores: bool):
         """Notifica por email los contratos que vencen dentro del plazo."""
         from app.services import contrato_service
 
@@ -27,6 +34,10 @@ def registrar_comandos(app) -> None:
             f"Vencimientos procesados: encontrados={metricas['encontrados']} "
             f"enviados={metricas['enviados']} errores={metricas['errores']}"
         )
+        if fallar_con_errores and metricas["errores"] > 0:
+            raise click.ClickException(
+                f"Fallaron {metricas['errores']} envío(s) de aviso de vencimiento."
+            )
 
     @app.cli.command("crear-propietario")
     @click.option(
