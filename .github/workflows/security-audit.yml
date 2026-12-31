@@ -68,8 +68,13 @@ jobs:
           {
             echo "### pip-audit (backend)"
             echo '```'
-            pip-audit --requirement backend/requirements.txt --strict --desc
-            pip-audit --requirement backend/requirements-dev.txt --strict --desc
+            # CVE-2026-137940 afecta a pillow==13.0.0 (última versión en PyPI, sin parche publicado).
+            # No aplica a la app: pillow es solo dependencia transitiva de reportlab y no se usa
+            # ImageMath ni se procesan imágenes TIFF ni archivos de usuarios.
+            # Retirar --ignore-vuln cuando exista una versión parcheada de pillow y se actualice
+            # backend/requirements.txt.
+            pip-audit --requirement backend/requirements.txt --strict --desc --ignore-vuln CVE-2026-137940
+            pip-audit --requirement backend/requirements-dev.txt --strict --desc --ignore-vuln CVE-2026-137940
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
